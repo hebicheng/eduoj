@@ -52,27 +52,27 @@ const STATUS_LABEL: Record<string, string> = { active: '活跃', pending: '未�
 
 const fmtDate = (iso?: string) => (iso ? iso.slice(0, 10) : '-');
 
-/** 解析 CSV 为导入条目（列：学号,姓名,角色,邮箱,班级,密码；跳过表头/空行） */
+/** 解析 CSV 为导入条目（列：学号,姓名,邮箱,班级,密码；跳过表头/空行；密码必填） */
 function parseImportCsv(text: string): UserImportItem[] {
-  const roleMap: Record<string, Role> = {
-    学生: 'user', 教师: 'teacher', 管理员: 'admin', 超管: 'super', 超级管理员: 'super',
-    user: 'user', teacher: 'teacher', admin: 'admin', super: 'super',
-  };
   const items: UserImportItem[] = [];
+  let lineNo = 0;
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line) continue;
+    lineNo += 1;
     const cols = line.split(/[,，\t]/).map((c) => c.trim());
     if (cols[0] === '学号' || cols[0] === '姓名' || cols[0] === 'studentNo') continue;
-    const [studentNo, realName, role, email, className, password] = cols;
+    const [studentNo, realName, email, className, password] = cols;
     if (!realName) continue;
+    if (!password) {
+      throw new Error(`第 ${lineNo} 行「${realName}」缺少初始密码，密码不允许留空`);
+    }
     items.push({
       realName,
       studentNo: studentNo || undefined,
-      role: role ? roleMap[role] : undefined,
       email: email || undefined,
       className: className || undefined,
-      password: password || undefined,
+      password,
     });
   }
   return items;
@@ -107,11 +107,9 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
 
   const [editing, setEditing] = useState<User | null>(null);
   const [addOpen, setAddOpen] = useState(false);
-  const [createResult, setCreateResult] = useState<UserCreateResult | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importItems, setImportItems] = useState<UserImportItem[]>([]);
   const [importFileName, setImportFileName] = useState('');
-  const [importResult, setImportResult] = useState<UserCreateResult[] | null>(null);
   const [resetResult, setResetResult] = useState<{ username: string; password: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -142,22 +140,17 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
 
   const createOne = async (values: { realName: string; studentNo?: string; email?: string; role: Role; className?: string; password?: string }) => {
     try {
-      const res = await api.createUser({
+      await api.createUser({
         username: values.studentNo || `u${Date.now()}`,
         realName: values.realName,
         studentNo: values.studentNo || undefined,
         email: values.email || undefined,
         role: values.role,
         className: values.className || undefined,
-        password: values.password || undefined,
+        password: values.password,
       });
-      if (res.password) {
-        // 系统随机生成的密码：展示给管理员转告用户
-        setCreateResult(res);
-      } else {
-        toast('success', '账号已创建');
-        setAddOpen(false);
-      }
+      toast('success', '账号已创建');
+      setAddOpen(false);
       load(1, roleTab, statusFilter, keyword);
     } catch {
       toast('error', '创建失败，用户名可能已存在');
@@ -168,10 +161,16 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      const items = parseImportCsv(String(reader.result ?? ''));
-      setImportItems(items);
-      setImportFileName(file.name);
-      if (items.length === 0) toast('error', '未解析到有效行，请检查模板格式');
+      try {
+        const items = parseImportCsv(String(reader.result ?? ''));
+        setImportItems(items);
+        setImportFileName(file.name);
+        if (items.length === 0) toast('error', '未解析到有效行，请检查模板格式');
+      } catch (err) {
+        setImportItems([]);
+        setImportFileName('');
+        toast('error', err instanceof Error ? err.message : 'CSV 解析失败');
+      }
     };
     reader.readAsText(file, 'utf-8');
   };
@@ -180,8 +179,10 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
     if (importItems.length === 0) return;
     try {
       const created = await api.importUsers({ users: importItems });
-      setImportResult(created);
       toast('success', `成功导入 ${created.length} 名用户`);
+      setImportOpen(false);
+      setImportItems([]);
+      setImportFileName('');
       load(1, roleTab, statusFilter, keyword);
     } catch {
       toast('error', '导入失败，请检查数据格式');
@@ -336,87 +337,40 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
       </Modal>
 
       {/* ── 添加用户 ── */}
-      <Modal title="添加用户" open={addOpen} onClose={() => { setAddOpen(false); setCreateResult(null); }}>
-        {createResult ? (
-          <div className="flex col gap-12">
-            <div className="import-preview" style={{ padding: '14px 16px' }}>
-              <div className="t-sm fw6" style={{ marginBottom: 10 }}>账号已创建，初始密码（仅显示一次，请立即告知用户）：</div>
-              <div className="flex items-center gap-10" style={{ marginBottom: 10 }}>
-                <span className="avatar sm" style={{ background: AVATAR_BG[createResult.user.role] ?? AVATAR_BG.user }}>
-                  {(createResult.user.realName || createResult.user.username).slice(0, 1)}
-                </span>
-                <div>
-                  <b className="t-sm">{createResult.user.realName}</b>
-                  <div className="muted t-xs">{createResult.user.studentNo || createResult.user.username}</div>
-                </div>
-              </div>
-              <div className="flex items-center gap-8">
-                <code style={{ fontSize: 16, color: 'var(--brand-ink)', padding: '7px 12px', background: 'var(--panel-2)', borderRadius: 8 }}>{createResult.password}</code>
-                <Button className="btn-ghost btn-sm" icon={<Copy />} onClick={() => { navigator.clipboard?.writeText(createResult.password ?? ''); toast('success', '密码已复制'); }}>
-                  复制
-                </Button>
-              </div>
-            </div>
-            <Button className="btn-primary btn-block" icon={<Check />} onClick={() => { setAddOpen(false); setCreateResult(null); }}>完成</Button>
-          </div>
-        ) : (
-          <QuickAddForm onSubmit={createOne} submitLabel="创建账号" />
-        )}
+      <Modal title="添加用户" open={addOpen} onClose={() => setAddOpen(false)}>
+        <QuickAddForm onSubmit={createOne} submitLabel="创建账号" />
       </Modal>
 
       {/* ── 批量导入 ── */}
       <Modal title="批量导入用户" open={importOpen}
-        onClose={() => { setImportOpen(false); setImportItems([]); setImportFileName(''); setImportResult(null); }}>
-        {importResult ? (
-          <div className="flex col gap-12">
-            <p className="t-sm muted">导入完成。随机生成的初始密码仅显示一次，请立即转告对应学生/教师。</p>
+        onClose={() => { setImportOpen(false); setImportItems([]); setImportFileName(''); }}>
+        <div className="import-zone" onClick={() => fileRef.current?.click()}>
+          <Upload />
+          <b>点击选择 CSV 文件</b>
+          <small>模板：学号 · 姓名 · 邮箱 · 班级 · 密码（班级可留空，密码必填）</small>
+        </div>
+        <input ref={fileRef} type="file" accept=".csv,text/csv" style={{ display: 'none' }}
+          onChange={(e) => pickFile(e.target.files?.[0])} />
+        <Button className="btn-ghost btn-sm mt-8" icon={<Download />}
+          onClick={() => downloadCsv('eduoj-import-template.csv', ['学号', '姓名', '邮箱', '班级', '密码'], [['2026010001', '示例学生', 'stu@edu.cn', '计算机2601', '初始密码']])}>
+          下载导入模板
+        </Button>
+        {importItems.length > 0 ? (
+          <>
             <div className="import-preview">
-              <table><thead><tr><th>姓名</th><th>用户名</th><th>初始密码</th></tr></thead>
-                <tbody>{importResult.map((r, i) => (
-                  <tr key={i}>
-                    <td>{r.user.realName}</td>
-                    <td className="mono">{r.user.username}</td>
-                    <td>{r.password ? <code style={{ color: 'var(--brand-ink)' }}>{r.password}</code> : '已设置'}</td>
-                  </tr>
+              <table><thead><tr><th>姓名</th><th>学号</th><th>邮箱</th><th>班级</th><th>初始密码</th></tr></thead>
+                <tbody>{importItems.map((item, i) => (
+                  <tr key={i}><td>{item.realName}</td><td>{item.studentNo || '-'}</td>
+                    <td>{item.email || '-'}</td><td>{item.className || '-'}</td>
+                    <td>已设置</td></tr>
                 ))}</tbody></table>
             </div>
-            <Button className="btn-primary btn-block" icon={<Check />}
-              onClick={() => { setImportOpen(false); setImportItems([]); setImportFileName(''); setImportResult(null); }}>
-              完成
-            </Button>
-          </div>
-        ) : (
-          <>
-            <div className="import-zone" onClick={() => fileRef.current?.click()}>
-              <Upload />
-              <b>点击选择 CSV 文件</b>
-              <small>模板：学号 · 姓名 · 角色 · 邮箱 · 班级 · 密码（密码留空则随机生成）</small>
+            <div className="flex justify-between mt-12" style={{ alignItems: 'center' }}>
+              <span className="muted t-sm">{importFileName}</span>
+              <Button className="btn-primary btn-sm" icon={<Upload />} onClick={doImport}>导入 {importItems.length} 人</Button>
             </div>
-            <input ref={fileRef} type="file" accept=".csv,text/csv" style={{ display: 'none' }}
-              onChange={(e) => pickFile(e.target.files?.[0])} />
-            <Button className="btn-ghost btn-sm mt-8" icon={<Download />}
-              onClick={() => downloadCsv('eduoj-import-template.csv', ['学号', '姓名', '角色', '邮箱', '班级', '密码'], [['2026010001', '示例学生', '学生', 'stu@edu.cn', '计算机2601', '']])}>
-              下载导入模板
-            </Button>
-            {importItems.length > 0 ? (
-              <>
-                <div className="import-preview">
-                  <table><thead><tr><th>姓名</th><th>学号</th><th>角色</th><th>邮箱</th><th>班级</th><th>初始密码</th></tr></thead>
-                    <tbody>{importItems.map((item, i) => (
-                      <tr key={i}><td>{item.realName}</td><td>{item.studentNo || '-'}</td>
-                        <td>{item.role ? ROLE_LABEL[item.role] : '学生'}</td>
-                        <td>{item.email || '-'}</td><td>{item.className || '-'}</td>
-                        <td>{item.password ? '已设置' : '随机'}</td></tr>
-                    ))}</tbody></table>
-                </div>
-                <div className="flex justify-between mt-12" style={{ alignItems: 'center' }}>
-                  <span className="muted t-sm">{importFileName}</span>
-                  <Button className="btn-primary btn-sm" icon={<Upload />} onClick={doImport}>导入 {importItems.length} 人</Button>
-                </div>
-              </>
-            ) : null}
           </>
-        )}
+        ) : null}
       </Modal>
     </div>
   );
@@ -457,7 +411,7 @@ function QuickAddForm({ onSubmit, submitLabel }: {
       </div>
       <div className="form-2col">
         <div className="form-field"><label>邮箱</label><input className="input" type="email" placeholder="campus.edu.cn" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
-        <div className="form-field"><label>初始密码</label><input className="input" type="text" placeholder="留空则随机生成" value={password} onChange={(e) => setPassword(e.target.value)} /></div>
+        <div className="form-field"><label>初始密码</label><input className="input" type="text" placeholder="必填" value={password} onChange={(e) => setPassword(e.target.value)} required /></div>
       </div>
       <div className="form-2col">
         <div className="form-field">

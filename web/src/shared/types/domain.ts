@@ -117,12 +117,6 @@ export interface UserImportItem {
   password?: string;
 }
 
-/** 创建/导入用户结果：password 为随机生成的初始密码明文（仅此一次），显式设置时为 null */
-export interface UserCreateResult {
-  user: User;
-  password: string | null;
-}
-
 export interface Problem {
   /** 题目业务 ID 字符串(带 "P" 前缀,用于展示). */
   id: string;

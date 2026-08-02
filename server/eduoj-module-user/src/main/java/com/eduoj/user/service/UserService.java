@@ -5,7 +5,6 @@ import com.eduoj.common.error.ApiException;
 import com.eduoj.common.error.ErrorCode;
 import com.eduoj.common.security.AuthPrincipal;
 import com.eduoj.common.security.Capability;
-import com.eduoj.user.dto.UserCreateResult;
 import com.eduoj.user.dto.UserListResult;
 import com.eduoj.user.dto.UserView;
 import com.eduoj.user.entity.UserEntity;
@@ -99,13 +98,13 @@ public class UserService {
     }
 
     /** POST /api/users — 创建用户（status=active，角色默认 USER）。返回含初始密码明文（随机时） */
-    public UserCreateResult create(AuthPrincipal me, Map<String, Object> payload) {
+    public UserView create(AuthPrincipal me, Map<String, Object> payload) {
         requireCan(me, Capability.USER_CREATE_ALL);
         return createUserInternal(me, payload, false);
     }
 
     /** POST /api/users/import — 批量导入。支持 {names:[...]} 与 {users:[{realName,studentNo,role,email,className,department,password}]} */
-    public List<UserCreateResult> importUsers(AuthPrincipal me, Map<String, Object> payload) {
+    public List<UserView> importUsers(AuthPrincipal me, Map<String, Object> payload) {
         requireCan(me, Capability.USER_CREATE_ALL);
         List<Map<String, Object>> items = new ArrayList<>();
         if (payload.get("users") instanceof List<?> rawUsers) {
@@ -179,7 +178,7 @@ public class UserService {
 
     // ── internal ──
 
-    private UserCreateResult createUserInternal(AuthPrincipal me, Map<String, Object> payload, boolean autoUsername) {
+    private UserView createUserInternal(AuthPrincipal me, Map<String, Object> payload, boolean autoUsername) {
         String username = str(payload, "username");
         if ((username == null || username.isBlank()) && !autoUsername) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "用户名不能为空");
@@ -200,10 +199,11 @@ public class UserService {
         String roleRaw = str(payload, "role");
         List<String> roles = List.of(roleRaw == null || roleRaw.isBlank() ? "USER" : normalizeRole(roleRaw));
         String realName = str(payload, "realName");
-        // 初始密码：显式提供则使用（管理员代设，响应不重复暴露）；否则随机生成并随响应返回明文一次
+        // 初始密码必填（管理员直接设置，不允许随机/留空，避免用户无法登录）
         String rawPwd = str(payload, "password");
-        boolean explicit = rawPwd != null && !rawPwd.isBlank();
-        String randomPwd = explicit ? null : randomPassword();
+        if (rawPwd == null || rawPwd.isBlank()) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "初始密码不能为空");
+        }
 
         UserEntity u = new UserEntity();
         u.setUsername(finalUsername);
@@ -214,14 +214,14 @@ public class UserService {
         u.setClassName(blankToNull(str(payload, "className")));
         u.setDepartment(blankToNull(str(payload, "department")));
         u.setRoles(roles);
-        u.setPasswordHash(explicit ? passwordEncoder.encode(rawPwd.trim()) : passwordEncoder.encode(randomPwd));
+        u.setPasswordHash(passwordEncoder.encode(rawPwd.trim()));
         u.setStatus("active");
         u.setRating(0);
         u.setSolved(0);
         u.setSubmissions(0);
         u.setRegisteredAt(OffsetDateTime.now());
         userMapper.insert(u);
-        return new UserCreateResult(UserView.from(u), randomPwd);
+        return UserView.from(u);
     }
 
     private static String normalizeRole(String role) {

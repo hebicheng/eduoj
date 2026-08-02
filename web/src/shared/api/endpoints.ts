@@ -1,5 +1,5 @@
 import { http } from './http';
-import type { AckView, AuditLog, Comment, Contest, ContestPersistPayload, Course, Discussion, Homework, Problem, ProblemBankProgress, ProblemListMeta, ProblemSolveEnvelope, Role, RunResult, Solution, Submission, SubmissionSummary, Testcase, TestcaseEntry, User, UserActivityPoint, UserCreateResult, UserImportItem, UserListResult, UserRecentProblem, UserRecommendedProblem, UserStats, UserSubmissionActivity, UserTopicMastery } from '../types';
+import type { AckView, AuditLog, Comment, Contest, ContestPersistPayload, Course, Discussion, Homework, Problem, ProblemBankProgress, ProblemListMeta, ProblemSolveEnvelope, Role, RunResult, Solution, Submission, SubmissionSummary, Testcase, TestcaseEntry, User, UserActivityPoint, UserImportItem, UserListResult, UserRecentProblem, UserRecommendedProblem, UserStats, UserSubmissionActivity, UserTopicMastery } from '../types';
 import { normalizeProblemIdLike } from '../lib/problemIdentity';
 
 /** 用户管理列表查询参数 */
@@ -219,13 +219,13 @@ export const api = {
     const data = await http.get<UserSubmissionActivity[]>('/api/users/me/submission-activity', { days });
     return Array.isArray(data) ? data : [];
   },
-  createUser: (payload: Partial<User>) => http.post<UserCreateResult>('/api/users', payload),
+  createUser: (payload: Partial<User>) => http.post<User>('/api/users', payload),
   updateUser: (targetId: string, patch: Partial<User>) => http.patch<User>(`/api/users/${targetId}`, patch),
   disableUser: (targetId: string, disabled: boolean) => http.post<User>(`/api/users/${targetId}/disable`, { disabled }),
   assignRole: (targetId: string, role: Role) => http.post<User>(`/api/users/${targetId}/roles`, { role }),
   resetUserPassword: (targetId: string) => http.post<{ id: string; username: string; password: string }>(`/api/users/${targetId}/reset-password`),
   importUsers: (payload: { users: UserImportItem[] } | { names: string[] }) =>
-    http.post<UserCreateResult[]>('/api/users/import', payload),
+    http.post<User[]>('/api/users/import', payload),
 
   systemData: () => http.get<SystemData>('/api/system/config'),
   saveSystemConfig: (patch: Partial<SystemConfig> = {}) => http.patch<SystemConfig>('/api/system/config', patch),
