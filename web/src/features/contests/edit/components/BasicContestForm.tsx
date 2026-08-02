@@ -1,0 +1,146 @@
+import { Badge, Card, MarkdownToolbarEditor, Switch } from '../../../../shared/ui';
+import type { Contest } from '../../../../shared/types';
+import { contestVisibilityMeta } from '../../components/contestManageCells';
+import type { ContestDraft } from '../types';
+import { fromDatetimeLocal, toDatetimeLocal, visibilityHint } from '../utils/draft';
+
+export function BasicContestForm({
+  draft,
+  setDraft,
+  formatLocked = false,
+}: {
+  draft: ContestDraft;
+  setDraft: (draft: ContestDraft) => void;
+  formatLocked?: boolean;
+  contestId?: string;
+}) {
+  return (
+    <div className="flex col gap-16">
+      <Card className="card-pad contest-edit-card">
+        <h3>基本信息</h3>
+        <div className="edit-form-grid mt-16">
+          <label className="form-field">
+            <span>比赛标题</span>
+            <input
+              className="input"
+              value={draft.title}
+              placeholder="例如：春季校赛热身赛"
+              onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+            />
+          </label>
+          <div className="form-field">
+            <span>赛制</span>
+            <div className="segmented">
+              {(['ACM', 'OI'] as Contest['format'][]).map((format) => (
+                <button
+                  key={format}
+                  type="button"
+                  className={draft.format === format ? 'active' : ''}
+                  disabled={formatLocked && draft.format !== format}
+                  onClick={() => setDraft({
+                    ...draft,
+                    format,
+                    competitive: {
+                      ...draft.competitive,
+                      judgeReportMode: format === 'OI' ? 'batch' : 'realtime',
+                      resultVisibility: format === 'OI' ? 'full' : 'cases',
+                      oiScoring: format === 'OI' ? (draft.competitive.oiScoring ?? 'best_total') : draft.competitive.oiScoring,
+                    },
+                  })}
+                >
+                  {format}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className={`form-field${draft.visibility === 'password' ? '' : ' span-2'}`}>
+            <span>可见性</span>
+            <div className="segmented">
+              {(['public', 'password', 'private'] as Contest['visibility'][]).map((visibility) => (
+                <button
+                  key={visibility}
+                  type="button"
+                  className={draft.visibility === visibility ? 'active' : ''}
+                  onClick={() => setDraft({
+                    ...draft,
+                    visibility,
+                    password: visibility === 'password' ? draft.password : '',
+                  })}
+                >
+                  {contestVisibilityMeta(visibility).label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {draft.visibility === 'password' ? (
+            <label className="form-field">
+              <span>口令配置</span>
+              <input
+                className="input"
+                value={draft.password ?? ''}
+                placeholder="输入比赛口令（保存后可回显）"
+                onChange={(e) => setDraft({ ...draft, password: e.target.value })}
+              />
+            </label>
+          ) : null}
+          <label className="form-field">
+            <span>开始时间</span>
+            <input
+              className="input"
+              type="datetime-local"
+              value={toDatetimeLocal(draft.startAt)}
+              onChange={(e) => setDraft({ ...draft, startAt: fromDatetimeLocal(e.target.value) })}
+            />
+          </label>
+          <label className="form-field">
+            <span>结束时间</span>
+            <input
+              className="input"
+              type="datetime-local"
+              value={toDatetimeLocal(draft.endAt)}
+              onChange={(e) => setDraft({ ...draft, endAt: fromDatetimeLocal(e.target.value) })}
+            />
+          </label>
+          <div className="form-field span-2">
+            <span>比赛说明（Markdown）</span>
+            <MarkdownToolbarEditor
+              value={draft.description}
+              onChange={(description) => setDraft({ ...draft, description })}
+              height={220}
+              minHeight={160}
+              maxHeight={520}
+              placeholder="补充赛制说明、注意事项与奖励信息，支持 Markdown"
+            />
+          </div>
+        </div>
+        <p className="muted mt-12">{visibilityHint(draft.visibility)}</p>
+      </Card>
+
+      {/* v2: 无报名机制,进入即参赛;报名与进入区块已移除 */}
+
+      <Card className="card-pad contest-edit-card">
+        <h3>高级选项</h3>
+        <div className="work-item mt-8">
+          <div>
+            <b>计入 Rating</b>
+            <p className="muted">仅对正式参赛且完成终榜确认的比赛生效。</p>
+          </div>
+          <div className="sp" />
+          <Switch checked={draft.rated ?? false} onChange={(checked) => setDraft({ ...draft, rated: checked })} label="计入 Rating" />
+        </div>
+        <div className="work-item">
+          <div>
+            <b>允许赛后虚拟参赛</b>
+            <p className="muted">比赛结束后，未参赛用户可开启虚拟场次。</p>
+          </div>
+          <div className="sp" />
+          <Switch checked={draft.allowVirtual} onChange={(checked) => setDraft({ ...draft, allowVirtual: checked })} label="允许虚拟参赛" />
+        </div>
+        <div className="flex items-center gap-8 mt-8">
+          <Badge tone="gray">ACM / OI</Badge>
+          <span className="muted t-sm">一期支持 ACM / OI；CF/LC 后续开放。</span>
+        </div>
+      </Card>
+    </div>
+  );
+}

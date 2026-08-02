@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>两数之和 · EduOJ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/oj.css">
+<style>
+  body{overflow:hidden}
+  .pnav{height:52px;background:var(--panel);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:14px;padding:0 14px;position:relative;z-index:20}
+  .pnav .home{display:flex;align-items:center;gap:9px;font-weight:750;font-size:15px;letter-spacing:-.3px}
+  .pnav .home .mark{width:28px;height:28px;border-radius:8px;background:linear-gradient(140deg,#6d72ff,#4b4fd6);display:grid;place-items:center;color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
+  .pnav .home .mark [data-lucide]{width:16px;height:16px}
+  .pnav .home .name span{color:var(--brand)}
+  .pnav .sep{width:1px;height:22px;background:var(--border)}
+  .pnav .pswitch{display:flex;align-items:center;gap:4px}
+  .pnav .pname{font-weight:600;font-size:14px;margin:0 4px}
+  .pnav .sp{flex:1}
+  .ctx-pill{display:flex;align-items:center;gap:8px;background:var(--tle-soft);color:var(--tle-ink);padding:5px 12px;border-radius:999px;font-size:12.5px;font-weight:650}
+  .ctx-pill [data-lucide]{width:14px;height:14px}
+  .ctx-pill .dot{width:7px;height:7px;border-radius:50%;background:var(--tle);box-shadow:0 0 0 3px rgba(232,146,12,.18)}
+  .timerbox{display:flex;align-items:center;gap:7px;font-weight:650;font-size:13.5px;color:var(--ink)}
+  .timerbox [data-lucide]{width:15px;height:15px;color:var(--ink-3)}
+  .timerbox .t{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+  .stage{height:calc(100vh - 52px);display:flex;padding:10px;gap:0}
+  .pane{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius-lg);box-shadow:var(--shadow-sm);display:flex;flex-direction:column;overflow:hidden;min-width:300px}
+  .left{flex:0 0 44%}
+  .gutter{flex:0 0 12px;cursor:col-resize;display:grid;place-items:center}
+  .gutter::after{content:"";width:3px;height:38px;border-radius:3px;background:#d7dbe2}
+  .gutter:hover::after{background:var(--brand)}
+  .right{flex:1;display:flex;flex-direction:column;gap:10px;min-width:360px}
+
+  .ptabs{display:flex;align-items:center;gap:2px;border-bottom:1px solid var(--line);padding:0 8px;background:var(--panel-2);flex:none}
+  .ptab{padding:12px 12px;font-size:13.5px;color:var(--ink-2);border-bottom:2px solid transparent;margin-bottom:-1px;font-weight:550;display:inline-flex;align-items:center;gap:7px}
+  .ptab [data-lucide]{width:15px;height:15px}
+  .ptab.active{color:var(--brand-ink);border-bottom-color:var(--brand);font-weight:650}
+  .ptab:hover{color:var(--ink)}
+  .ptab .cnt{font-size:11px;background:#f1f2f4;color:var(--ink-2);padding:1px 7px;border-radius:999px;font-weight:650}
+
+  .scroll{overflow-y:auto;flex:1}
+  .prob{padding:24px 28px 64px;max-width:760px}
+  .prob h1{font-size:21px;font-weight:780;letter-spacing:-.4px;display:flex;align-items:baseline;gap:11px;margin-bottom:14px}
+  .prob h1 .pid{color:var(--ink-4);font-weight:700}
+  .meta-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px}
+  .stat-line{display:flex;align-items:center;gap:16px;color:var(--ink-2);font-size:12.5px;margin-bottom:22px}
+  .stat-line b{color:var(--ink);font-weight:700}
+  .stat-line .seg{display:flex;align-items:center;gap:7px}
+  .stat-line [data-lucide]{width:14px;height:14px;color:var(--ink-3)}
+
+  .desc{line-height:1.8;color:#333a44;font-size:14.5px}
+  .desc p{margin:0 0 14px}
+  .desc code{font-family:var(--mono);background:#f3f4f6;padding:2px 6px;border-radius:5px;font-size:12.5px;color:#a8430f}
+  .desc strong{color:var(--ink);font-weight:680}
+  .eg{background:var(--panel-2);border:1px solid var(--line);border-radius:11px;padding:14px 16px;margin:0 0 14px}
+  .eg .lbl{font-weight:700;font-size:12.5px;margin-bottom:9px;color:var(--ink);display:flex;align-items:center;gap:7px}
+  .eg .lbl [data-lucide]{width:14px;height:14px;color:var(--ink-3)}
+  .eg pre{font-family:var(--mono);font-size:12.5px;line-height:1.75;white-space:pre-wrap;color:#2b3138}
+  .eg pre .k{color:var(--ink-3)}
+  .constraints{margin:6px 0 0}
+  .constraints li{margin:7px 0 7px 20px;font-family:var(--mono);font-size:12.5px;color:#3a4048}
+  .sec-title{font-weight:750;font-size:15px;margin:26px 0 13px;display:flex;align-items:center;gap:9px}
+  .sec-title::before{content:"";width:3px;height:15px;border-radius:3px;background:var(--brand)}
+  .sec-title .free{font-weight:500;font-size:12px;color:var(--ink-3);margin-left:auto}
+
+  .hint{border:1px solid var(--brand-soft-2);background:var(--brand-soft);border-radius:11px;overflow:hidden;margin-bottom:10px}
+  .hint summary{list-style:none;cursor:pointer;padding:12px 15px;display:flex;align-items:center;gap:9px;font-weight:650;color:var(--brand-ink);font-size:13.5px}
+  .hint summary::-webkit-details-marker{display:none}
+  .hint summary [data-lucide]{width:16px;height:16px}
+  .hint summary .arw{margin-left:auto;transition:.2s;color:var(--brand)}
+  .hint[open] summary .arw{transform:rotate(90deg)}
+  .hint .body{padding:0 15px 14px 40px;color:#45414f;line-height:1.75;font-size:13.5px}
+  .hint .body code{font-family:var(--mono);background:#fff;padding:1px 5px;border-radius:4px;color:#a8430f}
+
+  /* editor */
+  .ed-top{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--panel-2);flex:none}
+  .lang-sel{display:flex;align-items:center;gap:8px;border:1px solid var(--border);background:#fff;padding:7px 11px;border-radius:9px;font-size:13px;font-weight:650;color:var(--ink)}
+  .lang-sel:hover{background:var(--panel-2)}
+  .lang-sel [data-lucide]{width:15px;height:15px;color:var(--ink-3)}
+  .lang-sel .dd{width:14px;height:14px;color:var(--ink-3)}
+  .ed-top .sp{flex:1}
+  .ed-tool{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;color:var(--ink-3)}
+  .ed-tool [data-lucide]{width:16px;height:16px}
+  .ed-tool:hover{background:#f0f1f3;color:var(--ink)}
+
+  .editor{flex:1;display:flex;background:var(--code-bg);overflow:auto}
+  .gutter-num{padding:16px 0;text-align:right;color:#5a6473;font-family:var(--mono);font-size:13.5px;line-height:1.62;user-select:none;background:var(--code-bg-2);min-width:52px;padding-right:14px;white-space:pre}
+  .code{flex:1;padding:16px 18px;font-family:var(--mono);font-size:13.5px;line-height:1.62;color:var(--code-ink);white-space:pre;tab-size:4;outline:none;caret-color:#fff;min-height:100%}
+  .code .kw{color:#c678dd}.code .ty{color:#56b6c2}.code .fn{color:#61afef}.code .st{color:#98c379}.code .cm{color:#5c6370;font-style:italic}.code .nm{color:#d19a66}
+
+  .console{flex:none;border-top:1px solid var(--line);background:var(--panel)}
+  .console .ctabs{display:flex;align-items:center;gap:4px;padding:7px 10px;border-bottom:1px solid var(--line)}
+  .ctab{font-size:12.5px;color:var(--ink-2);padding:6px 11px;border-radius:8px;font-weight:600;display:inline-flex;align-items:center;gap:7px}
+  .ctab [data-lucide]{width:14px;height:14px}
+  .ctab.active{background:#eef0f2;color:var(--ink)}
+  .console .cbody{padding:15px 16px 16px;max-height:210px;overflow:auto}
+  .verdict{display:flex;align-items:center;gap:11px;margin-bottom:15px}
+  .verdict [data-lucide]{width:22px;height:22px;color:var(--ac)}
+  .verdict .big{font-size:17px;font-weight:780;color:var(--ac)}
+  .verdict .sub{color:var(--ink-2);font-size:12.5px}
+  .verdict .sub b{color:var(--ink);font-weight:700}
+  .runstat{display:flex;gap:24px;margin-bottom:15px}
+  .runstat .it{font-size:12px;color:var(--ink-3)}
+  .runstat .it b{display:block;color:var(--ink);font-size:15px;font-weight:780;margin-top:3px;font-family:var(--mono)}
+  .case-tabs{display:flex;gap:7px;margin-bottom:11px;flex-wrap:wrap}
+  .case-pill{font-size:12px;font-family:var(--mono);padding:5px 11px;border-radius:8px;background:#fff;border:1px solid var(--border);display:flex;align-items:center;gap:6px;color:var(--ink-2)}
+  .case-pill::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--ac)}
+  .case-pill.active{outline:2px solid var(--brand-ring);border-color:var(--brand)}
+  .io-block{font-family:var(--mono);font-size:12.5px;background:var(--panel-2);border:1px solid var(--line);border-radius:9px;padding:10px 13px;margin-bottom:8px;color:#2b3138}
+  .io-block .k{color:var(--ink-3);font-size:10.5px;margin-bottom:5px;text-transform:uppercase;letter-spacing:.5px;font-family:var(--sans);font-weight:700}
+
+  .ed-foot{flex:none;display:flex;align-items:center;gap:10px;padding:11px 13px;border-top:1px solid var(--line);background:#fff}
+  .ed-foot .note{color:var(--ink-3);font-size:12px;display:flex;align-items:center;gap:7px}
+  .ed-foot .note [data-lucide]{width:14px;height:14px;color:var(--tle)}
+  .ed-foot .sp{flex:1}
+</style>
+</head>
+<body>
+
+<nav class="pnav">
+  <a class="home" href="index.html"><span class="mark"><i data-lucide="braces"></i></span><span class="name">Edu<span>OJ</span></span></a>
+  <div class="sep"></div>
+  <div class="pswitch">
+    <button class="btn btn-icon btn-sm btn-ghost"><i data-lucide="chevron-left"></i></button>
+    <a href="problems.html" class="btn btn-icon btn-sm btn-ghost" title="题目列表"><i data-lucide="list"></i></a>
+    <button class="btn btn-icon btn-sm btn-ghost"><i data-lucide="chevron-right"></i></button>
+  </div>
+  <span class="pname">1. 两数之和</span>
+  <span class="badge ac"><i data-lucide="check"></i>已通过</span>
+  <div class="sp"></div>
+  <div class="ctx-pill"><span class="dot"></span><i data-lucide="presentation"></i>数据结构 · 第 3 次课堂练习</div>
+  <div class="timerbox"><i data-lucide="timer"></i>剩余 <span class="t">28:14</span></div>
+  <div class="sep"></div>
+  <span class="avatar sm">陈</span>
+</nav>
+
+<div class="stage" id="stage">
+  <!-- LEFT -->
+  <section class="pane left" id="leftPane">
+    <div class="ptabs">
+      <div class="ptab active"><i data-lucide="file-text"></i>题目描述</div>
+      <div class="ptab"><i data-lucide="lightbulb"></i>题解<span class="cnt">36</span></div>
+      <div class="ptab"><i data-lucide="messages-square"></i>讨论<span class="cnt">8</span></div>
+      <div class="ptab"><i data-lucide="history"></i>提交记录</div>
+    </div>
+    <div class="scroll">
+      <div class="prob">
+        <h1><span class="pid">1.</span>两数之和</h1>
+        <div class="meta-row">
+          <span class="diff easy">简单</span>
+          <span class="tag kp"><i data-lucide="target" style="width:12px;height:12px"></i>散列查找</span>
+          <span class="tag">数组</span>
+          <span class="tag">哈希表</span>
+        </div>
+        <div class="stat-line">
+          <span class="seg"><i data-lucide="check-circle-2"></i>通过率 <b>52.3%</b></span>
+          <span class="seg"><i data-lucide="send"></i>提交 <b>1.24 万</b></span>
+          <span class="seg"><i data-lucide="users"></i>本班完成 <b>27 / 40</b></span>
+        </div>
+
+        <div class="desc">
+          <p>给定一个整数数组 <code>nums</code> 和一个目标值 <code>target</code>，请你在该数组中找出 <strong>和为目标值</strong> 的那 <strong>两个</strong> 整数，并返回它们的数组下标。</p>
+          <p>你可以假设每种输入只会对应一个答案，并且你不能使用两次相同的元素。你可以按任意顺序返回答案。</p>
+
+          <div class="eg">
+            <div class="lbl"><i data-lucide="terminal"></i>示例 1</div>
+            <pre><span class="k">输入：</span>nums = [2,7,11,15], target = 9
+<span class="k">输出：</span>[0,1]
+<span class="k">解释：</span>因为 nums[0] + nums[1] == 9 ，返回 [0, 1] 。</pre>
+          </div>
+          <div class="eg">
+            <div class="lbl"><i data-lucide="terminal"></i>示例 2</div>
+            <pre><span class="k">输入：</span>nums = [3,2,4], target = 6
+<span class="k">输出：</span>[1,2]</pre>
+          </div>
+
+          <div class="sec-title">提示</div>
+          <ul class="constraints">
+            <li>2 ≤ nums.length ≤ 10⁴</li>
+            <li>-10⁹ ≤ nums[i] ≤ 10⁹</li>
+            <li>-10⁹ ≤ target ≤ 10⁹</li>
+            <li>只会存在一个有效答案</li>
+          </ul>
+
+          <div class="sec-title">分级提示 <span class="free">教师为本次课堂练习开放</span></div>
+          <details class="hint">
+            <summary><i data-lucide="lightbulb"></i>提示 1 · 思路方向<i data-lucide="chevron-right" class="arw"></i></summary>
+            <div class="body">暴力枚举所有数对是 O(n²)。能否用一次遍历，把"已经见过的数"记下来，让查找变成 O(1)？</div>
+          </details>
+          <details class="hint">
+            <summary><i data-lucide="lightbulb"></i>提示 2 · 数据结构<i data-lucide="chevron-right" class="arw"></i></summary>
+            <div class="body">用哈希表存储 <code>值 → 下标</code>。遍历到 <code>x</code> 时，查表里有没有 <code>target - x</code>。</div>
+          </details>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="gutter" id="gutter"></div>
+
+  <!-- RIGHT -->
+  <section class="right">
+    <div class="pane" style="flex:1">
+      <div class="ed-top">
+        <button class="lang-sel"><i data-lucide="code-2"></i>Python3 <i data-lucide="chevron-down" class="dd"></i></button>
+        <div class="sp"></div>
+        <button class="ed-tool" title="格式化"><i data-lucide="align-left"></i></button>
+        <button class="ed-tool" title="重置代码"><i data-lucide="rotate-ccw"></i></button>
+        <button class="ed-tool" title="设置"><i data-lucide="settings-2"></i></button>
+        <button class="ed-tool" title="全屏"><i data-lucide="maximize-2"></i></button>
+      </div>
+      <div class="editor">
+        <div class="gutter-num">1
+2
+3
+4
+5
+6
+7
+8
+9</div>
+<div class="code" contenteditable="true" spellcheck="false"><span class="kw">class</span> <span class="ty">Solution</span>:
+    <span class="kw">def</span> <span class="fn">twoSum</span>(self, nums: List[<span class="ty">int</span>], target: <span class="ty">int</span>) -> List[<span class="ty">int</span>]:
+        seen = {}
+        <span class="kw">for</span> i, x <span class="kw">in</span> <span class="fn">enumerate</span>(nums):
+            <span class="kw">if</span> target - x <span class="kw">in</span> seen:
+                <span class="kw">return</span> [seen[target - x], i]
+            seen[x] = i
+        <span class="kw">return</span> []
+</div>
+      </div>
+
+      <div class="console">
+        <div class="ctabs">
+          <div class="ctab active"><i data-lucide="check-circle-2"></i>测试结果</div>
+          <div class="ctab"><i data-lucide="square-terminal"></i>测试用例</div>
+          <div class="sp" style="flex:1"></div>
+          <button class="ed-tool" title="收起"><i data-lucide="chevron-down"></i></button>
+        </div>
+        <div class="cbody">
+          <div class="verdict">
+            <i data-lucide="badge-check"></i>
+            <span class="big">通过</span>
+            <span class="sub">运行用时击败 <b>96.4%</b> · 内存击败 <b>78.1%</b> 提交</span>
+          </div>
+          <div class="runstat">
+            <div class="it">执行用时<b>48 ms</b></div>
+            <div class="it">内存消耗<b>15.3 MB</b></div>
+            <div class="it">通过测试点<b>10 / 10</b></div>
+            <div class="it">语言<b style="font-size:13px">Python3</b></div>
+          </div>
+          <div class="case-tabs">
+            <span class="case-pill active">Case 1</span>
+            <span class="case-pill">Case 2</span>
+            <span class="case-pill">Case 3</span>
+            <span class="case-pill">Case 4</span>
+            <span class="case-pill">…</span>
+            <span class="case-pill">Case 10</span>
+          </div>
+          <div class="io-block"><div class="k">输入</div>nums = [2,7,11,15], target = 9</div>
+          <div class="io-block"><div class="k">你的输出</div>[0,1]</div>
+          <div class="io-block"><div class="k">期望输出</div>[0,1]</div>
+        </div>
+      </div>
+
+      <div class="ed-foot">
+        <span class="note"><i data-lucide="shield-alert"></i>课堂练习模式：切屏与复制粘贴将被记录</span>
+        <div class="sp"></div>
+        <button class="btn btn-ghost"><i data-lucide="play"></i>运行</button>
+        <button class="btn btn-primary"><i data-lucide="upload"></i>提交</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="assets/oj.js"></script>
+<script>
+  const gutter=document.getElementById('gutter'),left=document.getElementById('leftPane'),stage=document.getElementById('stage');
+  let drag=false;
+  gutter.addEventListener('mousedown',()=>{drag=true;document.body.style.userSelect='none';document.body.style.cursor='col-resize'});
+  window.addEventListener('mouseup',()=>{drag=false;document.body.style.userSelect='';document.body.style.cursor=''});
+  window.addEventListener('mousemove',e=>{
+    if(!drag)return;
+    const r=stage.getBoundingClientRect();
+    let pct=(e.clientX-r.left)/r.width*100;
+    pct=Math.max(28,Math.min(68,pct));
+    left.style.flex='0 0 '+pct+'%';
+  });
+  document.querySelectorAll('.ptab').forEach(t=>t.addEventListener('click',()=>{
+    document.querySelectorAll('.ptab').forEach(x=>x.classList.remove('active'));t.classList.add('active');
+  }));
+  document.querySelectorAll('.ctab').forEach(t=>t.addEventListener('click',()=>{
+    document.querySelectorAll('.ctab').forEach(x=>x.classList.remove('active'));t.classList.add('active');
+  }));
+  document.querySelectorAll('.case-pill').forEach(p=>p.addEventListener('click',()=>{
+    document.querySelectorAll('.case-pill').forEach(x=>x.classList.remove('active'));p.classList.add('active');
+  }));
+  window.ojIcons();
+</script>
+</body>
+</html>

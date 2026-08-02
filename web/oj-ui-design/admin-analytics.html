@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>教学监督 · EduOJ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/oj.css">
+<style>
+  .grid-kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+  @media(max-width:1100px){.grid-kpi{grid-template-columns:repeat(2,1fr)}}
+  .kpi{padding:15px 17px}
+  .kpi .lbl{font-size:12.5px;font-weight:550;color:var(--ink-2);display:flex;align-items:center;gap:8px;margin-bottom:12px}
+  .kpi .lbl .ico{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:var(--brand-soft);color:var(--brand)}
+  .kpi .lbl .ico [data-lucide]{width:15px;height:15px}
+  .kpi .val{font-size:25px;font-weight:780;letter-spacing:-.5px;font-variant-numeric:tabular-nums;line-height:1}
+  .kpi .val small{font-size:13px;font-weight:600;color:var(--ink-3);margin-left:4px}
+  .kpi .delta{font-size:11.5px;font-weight:650;margin-top:7px}
+
+  /* school-wide heatmap: rows=知识点, cols=学院 */
+  .heat-sch{display:grid;gap:4px;font-size:12px}
+  .heat-sch .hrow{display:grid;grid-template-columns:110px repeat(12,1fr);gap:4px;align-items:center}
+  .heat-sch .hhead{color:var(--ink-3);font-size:10.5px;font-weight:650;text-align:center;padding-bottom:2px;line-height:1.3}
+  .heat-sch .rlbl{font-size:12.5px;font-weight:600;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .heat-sch .cell{height:34px;border-radius:6px;display:grid;place-items:center;font-family:var(--mono);
+    font-size:11px;font-weight:650;color:#fff;font-variant-numeric:tabular-nums}
+  .heat-legend{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--ink-3)}
+  .heat-legend .scale{display:flex;height:10px;border-radius:5px;overflow:hidden;width:160px}
+  .heat-legend .scale i{flex:1}
+
+  .chart-box{position:relative;height:260px}
+  .chart-box.sm{height:220px}
+
+  .scope-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+
+  .wk-table .progress{width:80px}
+
+  .teacher-row{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+  .teacher-row:last-child{border-bottom:none}
+  .teacher-row .meta{flex:1;min-width:0}
+  .teacher-row .meta .n{font-size:13px;font-weight:650;color:var(--ink)}
+  .teacher-row .meta .sub{font-size:11.5px;color:var(--ink-3);margin-top:2px}
+  .teacher-row .stat{font-size:12.5px;font-weight:650;color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .teacher-row .stat b{font-size:14px;color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ADMIN SIDEBAR -->
+  <aside class="sidebar">
+    <div class="brand"><span class="mark"><i data-lucide="braces"></i></span><span class="name">Edu<span>OJ</span></span></div>
+    <nav class="nav-group">
+      <div class="lbl">管理</div>
+      <a class="nav-item" href="admin-dashboard.html"><i data-lucide="layout-dashboard"></i>管理工作台</a>
+      <a class="nav-item" href="admin-users.html"><i data-lucide="users"></i>用户管理</a>
+      <a class="nav-item" href="admin-problem.html"><i data-lucide="file-pen-line"></i>题目库管理</a>
+      <a class="nav-item" href="admin-contest.html"><i data-lucide="trophy"></i>比赛管理</a>
+      <a class="nav-item" href="admin-course.html"><i data-lucide="building-2"></i>课程管理</a>
+      <a class="nav-item active" href="admin-analytics.html"><i data-lucide="gauge"></i>教学监督</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">返回学习</div>
+      <a class="nav-item" href="index.html"><i data-lucide="arrow-left"></i>学生视图</a>
+      <a class="nav-item" href="problems.html"><i data-lucide="list-checks"></i>浏览题库</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">切换角色</div>
+      <a class="nav-item" href="index.html"><i data-lucide="user-round"></i>学生</a>
+      <a class="nav-item" href="teacher.html"><i data-lucide="graduation-cap"></i>教师</a>
+      <a class="nav-item" href="admin-dashboard.html"><i data-lucide="shield"></i>管理员</a>
+      <a class="nav-item" href="admin-system.html"><i data-lucide="shield-check"></i>超管</a>
+    </nav>
+    <div class="foot">
+      <div class="user-mini">
+        <span class="avatar sm" style="background:linear-gradient(135deg,#f6c744,#e8920c)">张</span>
+        <span class="meta"><b>张明远</b><small>教务处 · 管理员</small></span>
+        <i data-lucide="chevrons-up-down"></i>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb"><span>管理</span><i data-lucide="chevron-right"></i><span>教学监督</span></div>
+      <div class="sp"></div>
+      <div class="searchbox"><i data-lucide="search"></i><input placeholder="搜索教师、课程、班级"><span class="kbd">⌘K</span></div>
+      <span class="badge admin"><i data-lucide="shield"></i>管理员</span>
+      <button class="btn btn-icon btn-ghost"><i data-lucide="bell"></i></button>
+    </header>
+
+    <main class="content narrow">
+      <div class="page-head">
+        <div>
+          <h2>教学监督</h2>
+          <p>全校学情总览 · 12 个学院 · 156 门课程 · 数据截至今日</p>
+        </div>
+        <div class="sp"></div>
+        <button class="btn btn-ghost btn-sm"><i data-lucide="download"></i>导出学情报告</button>
+        <button class="btn btn-primary btn-sm"><i data-lucide="file-plus-2"></i>新建督导任务</button>
+      </div>
+
+      <!-- Scope selector -->
+      <div class="card card-pad mb-16">
+        <div class="scope-row">
+          <span class="t-sm muted-2" style="font-weight:600">数据范围</span>
+          <div class="segmented" id="scopeSeg">
+            <button class="active">全校</button>
+            <button>学院</button>
+            <button>课程</button>
+            <button>班级</button>
+          </div>
+          <select class="select" style="width:170px">
+            <option>全部学院</option>
+            <option>计算机科学与技术学院</option>
+            <option>软件学院</option>
+            <option>电子信息工程学院</option>
+            <option>数学科学学院</option>
+            <option>物理学院</option>
+            <option>自动化学院</option>
+            <option>机械工程学院</option>
+            <option>经济管理学院</option>
+            <option>外国语学院</option>
+            <option>化学化工学院</option>
+            <option>生命科学学院</option>
+            <option>建筑与艺术学院</option>
+          </select>
+          <div class="sp"></div>
+          <div class="range-pills">
+            <button>本周</button>
+            <button class="active">本月</button>
+            <button>本学期</button>
+            <button>自定义</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- KPI row -->
+      <div class="grid-kpi mb-16">
+        <div class="card kpi">
+          <div class="lbl"><span class="ico"><i data-lucide="target"></i></span>平均完成率</div>
+          <div class="val">78<small>%</small></div>
+          <div class="delta up"><i data-lucide="trending-up" style="width:12px;height:12px"></i> +4.1% 较上月</div>
+        </div>
+        <div class="card kpi">
+          <div class="lbl"><span class="ico" style="background:var(--ac-soft);color:var(--ac-ink)"><i data-lucide="book-open"></i></span>活跃课程率</div>
+          <div class="val">92<small>%</small></div>
+          <div class="delta up"><i data-lucide="trending-up" style="width:12px;height:12px"></i> +2.3% 较上月</div>
+        </div>
+        <div class="card kpi">
+          <div class="lbl"><span class="ico" style="background:var(--wa-soft);color:var(--wa-ink)"><i data-lucide="shield-alert"></i></span>待关注班级</div>
+          <div class="val">8<small>个</small></div>
+          <div class="delta down"><i data-lucide="trending-up" style="width:12px;height:12px;color:var(--wa)"></i> 较上月 +2</div>
+        </div>
+        <div class="card kpi">
+          <div class="lbl"><span class="ico" style="background:var(--tle-soft);color:var(--tle-ink)"><i data-lucide="send"></i></span>本月提交</div>
+          <div class="val">42,180<small>次</small></div>
+          <div class="delta up"><i data-lucide="trending-up" style="width:12px;height:12px"></i> +12.4% 较上月</div>
+        </div>
+      </div>
+
+      <!-- School-wide heatmap -->
+      <div class="card mb-16">
+        <div class="card-hd">
+          <i data-lucide="grid-3x3" style="color:var(--brand)"></i>
+          <h3>各学院知识点掌握度热力图</h3>
+          <div class="sp"></div>
+          <span class="badge gray">基于测验、作业、训练加权综合</span>
+        </div>
+        <div class="card-bd">
+          <div class="heat-sch" id="heatSchool"></div>
+          <div class="flex items-center justify-between mt-16">
+            <span class="t-xs muted">行 = 知识点 · 列 = 学院 · 数值为该学院学生平均掌握度 %</span>
+            <div class="heat-legend">
+              <span>弱</span>
+              <span class="scale">
+                <i style="background:#e5484d"></i><i style="background:#ec6a4a"></i><i style="background:#e8920c"></i>
+                <i style="background:#c9b020"></i><i style="background:#7faf2e"></i><i style="background:#15915c"></i>
+              </span>
+              <span>强</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Two-col: bar chart + teacher workload -->
+      <div class="grid grid-2 mb-16">
+        <div class="card">
+          <div class="card-hd">
+            <i data-lucide="bar-chart-3" style="color:var(--brand)"></i>
+            <h3>各学院平均正确率</h3>
+            <div class="sp"></div>
+            <span class="t-xs muted">本月 · 12 个学院</span>
+          </div>
+          <div class="card-bd"><div class="chart-box"><canvas id="barCollege"></canvas></div></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <i data-lucide="graduation-cap" style="color:var(--brand)"></i>
+            <h3>教师工作量概览</h3>
+            <div class="sp"></div>
+            <a href="#" class="t-sm" style="color:var(--brand-ink);font-weight:600">查看全部教师</a>
+          </div>
+          <div class="card-bd">
+            <div id="teacherList"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Flagged classes table -->
+      <div class="card">
+        <div class="card-hd">
+          <i data-lucide="shield-alert" style="color:var(--wa)"></i>
+          <h3>待关注班级</h3>
+          <div class="sp"></div>
+          <span class="badge wa"><i data-lucide="alert-triangle"></i>8 个班级存在风险</span>
+          <span class="t-xs muted">完成率 &lt; 60% 或出勤率 &lt; 70%</span>
+        </div>
+        <table class="table wk-table">
+          <thead>
+            <tr>
+              <th>班级</th>
+              <th>课程</th>
+              <th>任课教师</th>
+              <th style="width:140px">完成率</th>
+              <th class="num" style="width:90px">平均出勤</th>
+              <th style="width:180px">风险标签</th>
+              <th style="width:100px">操作</th>
+            </tr>
+          </thead>
+          <tbody id="flaggedBody"></tbody>
+        </table>
+      </div>
+
+    </main>
+  </div>
+</div>
+
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="assets/oj.js"></script>
+<script>
+  /* ---------- School-wide heatmap: 知识点 × 学院 ---------- */
+  const colleges = ['计科','软工','电信','数学','物理','自动化','机械','经管','外语','化学','生科','建筑'];
+  const kps = ['线性表','栈与队列','树与二叉树','图论','查找算法','排序算法','递归分治','动态规划','字符串','哈希表'];
+  // mastery % per kp per college (10 rows × 12 cols)
+  const heatSchoolData = [
+    [91,88,85,82,78,80,76,72,68,74,70,66], // 线性表
+    [87,84,80,78,74,76,72,68,64,70,66,62], // 栈与队列
+    [82,78,74,72,68,70,66,62,58,64,60,56], // 树与二叉树
+    [72,68,64,62,58,60,56,52,48,54,50,46], // 图论
+    [84,80,76,74,70,72,68,64,60,66,62,58], // 查找算法
+    [80,76,72,70,66,68,64,60,56,62,58,54], // 排序算法
+    [76,72,68,66,62,64,60,56,52,58,54,50], // 递归分治
+    [68,64,60,58,54,56,52,48,44,50,46,42], // 动态规划
+    [83,79,75,73,69,71,67,63,59,65,61,57], // 字符串
+    [79,75,71,69,65,67,63,59,55,61,57,53], // 哈希表
+  ];
+  function heatColor(v){
+    const stops = [[0,'#e5484d'],[35,'#ec6a4a'],[50,'#e8920c'],[65,'#c9b020'],[80,'#7faf2e'],[100,'#15915c']];
+    for(let i=stops.length-1;i>=0;i--){ if(v>=stops[i][0]) return stops[i][1]; }
+    return stops[0][1];
+  }
+  let hhtml = `<div class="hrow"><div></div>${colleges.map(c=>`<div class="hhead">${c}</div>`).join('')}</div>`;
+  kps.forEach((t,ri)=>{
+    hhtml += `<div class="hrow"><div class="rlbl" title="${t}">${t}</div>` +
+      heatSchoolData[ri].map(v=>`<div class="cell" style="background:${heatColor(v)}">${v}</div>`).join('') +
+      `</div>`;
+  });
+  document.getElementById('heatSchool').innerHTML = hhtml;
+
+  /* ---------- Chart.js: 各学院平均正确率 ---------- */
+  Chart.defaults.font.family = "'Inter','PingFang SC',sans-serif";
+  Chart.defaults.font.size = 11.5;
+  Chart.defaults.color = '#8b94a3';
+  const collegeFull = ['计算机','软件','电信','数学','物理','自动化','机械','经管','外语','化学','生科','建筑'];
+  const collegeAcc  = [82,78,74,71,68,73,65,70,66,72,69,67];
+  new Chart(document.getElementById('barCollege'),{
+    type:'bar',
+    data:{
+      labels:collegeFull,
+      datasets:[{
+        label:'平均正确率 %',
+        data:collegeAcc,
+        backgroundColor:collegeAcc.map(v=> v>=78?'rgba(21,145,92,.85)': v>=70?'rgba(90,95,224,.8)': v>=66?'rgba(232,146,12,.85)':'rgba(229,72,77,.85)'),
+        borderRadius:6, maxBarThickness:32
+      }]
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{display:false}, tooltip:{callbacks:{label:c=>' 正确率 '+c.parsed.y+'%'}}},
+      scales:{
+        y:{beginAtZero:false,min:50,max:100,ticks:{callback:v=>v+'%'},grid:{color:'#eef0f3'}},
+        x:{grid:{display:false},ticks:{font:{size:11}}}
+      }
+    }
+  });
+
+  /* ---------- 待关注班级 ---------- */
+  const flagged = [
+    ['计科2303','数据结构','李芳','52','62%',[['wa','进度滞后'],['tle','参与度低']]],
+    ['软工2201','算法设计','赵鹏飞','48','58%',[['wa','进度滞后']]],
+    ['电信2302','数据结构','陈志强','55','65%',[['tle','参与度低']]],
+    ['机械2203','C语言程序设计','周敏','44','55%',[['wa','进度滞后'],['tle','参与度低']]],
+    ['外语2301','信息技术基础','吴晓明','58','68%',[['tle','参与度低']]],
+    ['建筑2202','Python程序设计','孙丽华','51','61%',[['wa','进度滞后']]],
+    ['经管2304','数据库原理','郑伟','56','67%',[['tle','参与度低']]],
+    ['化学2201','C语言程序设计','黄建国','47','59%',[['wa','进度滞后'],['tle','参与度低']]],
+  ];
+  document.getElementById('flaggedBody').innerHTML = flagged.map(r=>{
+    const [cls,course,teacher,pct,att,badges] = r;
+    const col = pct<50?'var(--wa)':pct<60?'var(--tle)':'var(--brand)';
+    return `<tr>
+      <td><b style="font-size:13px">${cls}</b></td>
+      <td class="muted-2">${course}</td>
+      <td>${teacher}</td>
+      <td><span class="acc-mini"><span class="progress"><i style="width:${pct}%;background:${col}"></i></span><span class="muted t-xs tabnum" style="width:34px">${pct}%</span></span></td>
+      <td class="num tabnum">${att}</td>
+      <td>${badges.map(b=>`<span class="badge ${b[0]}" style="margin-right:4px">${b[1]}</span>`).join('')}</td>
+      <td><a href="#" class="btn btn-ghost btn-sm" style="padding:5px 10px;font-size:12px"><i data-lucide="eye" style="width:13px;height:13px"></i>查看详情</a></td>
+    </tr>`;
+  }).join('');
+
+  /* ---------- 教师工作量 ---------- */
+  const teachers = [
+    {name:'王建国',init:'王',g:'g4',courses:3,students:142,homework:8,rate:94,sub:'数据结构 / 算法分析'},
+    {name:'李芳',init:'李',g:'g2',courses:2,students:96,homework:6,rate:88,sub:'数据结构 / 离散数学'},
+    {name:'赵鹏飞',init:'赵',g:'g5',courses:4,students:188,homework:12,rate:76,sub:'算法设计 / 编译原理'},
+    {name:'陈志强',init:'陈',g:'g3',courses:2,students:84,homework:5,rate:91,sub:'数据结构 / 操作系统'},
+    {name:'周敏',init:'周',g:'g2',courses:3,students:120,homework:9,rate:82,sub:'C语言 / 程序设计基础'},
+  ];
+  document.getElementById('teacherList').innerHTML = teachers.map(t=>{
+    const rateCol = t.rate>=90?'var(--ac-ink)':t.rate>=80?'var(--brand-ink)':'var(--tle-ink)';
+    return `<div class="teacher-row">
+      <span class="avatar sm ${t.g}">${t.init}</span>
+      <div class="meta">
+        <div class="n">${t.name}</div>
+        <div class="sub">${t.sub}</div>
+      </div>
+      <div style="text-align:right">
+        <div class="stat">${t.courses} 门课<b> · ${t.students}人</b></div>
+        <div class="t-xs muted" style="margin-top:2px">作业 ${t.homework} 次 · 批改完成率 <b style="color:${rateCol}">${t.rate}%</b></div>
+      </div>
+    </div>`;
+  }).join('');
+
+  window.ojIcons();
+</script>
+</body>
+</html>

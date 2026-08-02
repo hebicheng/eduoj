@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>排行榜 · EduOJ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/oj.css">
+<style>
+  .rk-layout{display:grid;grid-template-columns:1fr 260px;gap:20px;align-items:start}
+  @media(max-width:1080px){.rk-layout{grid-template-columns:1fr}}
+
+  /* rating tier colors */
+  .tier-gray{color:#8b94a3}
+  .tier-green{color:#15915c}
+  .tier-blue{color:#2f6feb}
+  .tier-purple{color:#8338e0}
+  .tier-orange{color:#e8920c}
+
+  /* podium */
+  .podium{display:grid;grid-template-columns:1fr 1.12fr 1fr;gap:14px;align-items:end;margin-bottom:22px}
+  @media(max-width:760px){.podium{grid-template-columns:1fr}}
+  .pod{position:relative;text-align:center;padding:20px 16px 18px;display:flex;flex-direction:column;align-items:center;gap:7px}
+  .pod.first{padding-top:30px;padding-bottom:24px;border-color:#f2d98b;box-shadow:0 12px 32px rgba(224,162,0,.14),var(--shadow-sm);background:linear-gradient(170deg,#fffaef,#fff)}
+  .pod .crown{position:absolute;top:-13px;left:50%;transform:translateX(-50%);width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:#fff;box-shadow:var(--shadow-sm)}
+  .pod.first .crown{background:linear-gradient(140deg,#f6cf5a,#e0a200)}
+  .pod.second .crown{background:linear-gradient(140deg,#c3cad4,#9aa3af)}
+  .pod.third .crown{background:linear-gradient(140deg,#dd9c6a,#c97b3b)}
+  .pod .crown [data-lucide]{width:17px;height:17px}
+  .pod .pname{font-weight:750;font-size:16px;letter-spacing:-.2px;margin-top:3px}
+  .pod .pclass{font-size:12px;color:var(--ink-3)}
+  .pod .prate{font-family:var(--mono);font-weight:750;font-size:20px;font-variant-numeric:tabular-nums;line-height:1}
+  .pod .ptier{font-size:11.5px;font-weight:700}
+  .pod .pstats{display:flex;gap:14px;margin-top:4px;font-size:12px;color:var(--ink-2)}
+  .pod .pstats b{font-variant-numeric:tabular-nums;color:var(--ink)}
+  .pod .ribbon{font-family:var(--mono);font-weight:800;font-size:13px;padding:2px 11px;border-radius:999px}
+  .pod.first .ribbon{background:#fdf3d0;color:#a87c00}
+  .pod.second .ribbon{background:#eef0f3;color:#717b89}
+  .pod.third .ribbon{background:#f6e6d8;color:#a76334}
+
+  .me-row{background:var(--brand-soft)!important;box-shadow:inset 3px 0 0 var(--brand)}
+  .me-row:hover{background:var(--brand-soft-2)!important}
+  .me-tag{font-size:10.5px;font-weight:800;color:#fff;background:var(--brand);border-radius:5px;padding:1px 6px;letter-spacing:.3px;margin-left:7px;vertical-align:middle}
+  .u-cell{display:flex;align-items:center;gap:11px}
+  .u-cell .meta{line-height:1.3;min-width:0}
+  .u-cell .meta b{font-weight:650;font-size:13.5px}
+  .u-cell .meta small{display:block;font-size:11.5px;color:var(--ink-3)}
+  .trend{font-family:var(--mono);font-weight:650;font-size:12.5px;display:inline-flex;align-items:center;gap:3px;font-variant-numeric:tabular-nums}
+  .trend [data-lucide]{width:14px;height:14px}
+  .trend.up{color:var(--ac)} .trend.down{color:var(--wa)} .trend.flat{color:var(--ink-4)}
+  .rate-cell{font-family:var(--mono);font-weight:750;font-variant-numeric:tabular-nums;font-size:14px}
+
+  .tier-legend .it{display:flex;align-items:center;gap:9px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}
+  .tier-legend .it:last-child{border-bottom:none}
+  .tier-legend .chip{font-size:11.5px;font-weight:700;padding:2px 9px;border-radius:7px;min-width:42px;text-align:center}
+  .tier-legend .it .rng{margin-left:auto;font-family:var(--mono);font-size:12px;color:var(--ink-3);font-variant-numeric:tabular-nums}
+  .chip.gray{background:#eef0f3;color:#717b89}
+  .chip.green{background:var(--ac-soft);color:var(--ac-ink)}
+  .chip.blue{background:var(--info-soft);color:var(--info)}
+  .chip.purple{background:#f1e9fd;color:#7b2fd0}
+  .chip.orange{background:var(--tle-soft);color:var(--tle-ink)}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span class="mark"><i data-lucide="braces"></i></span><span class="name">Edu<span>OJ</span></span></div>
+    <nav class="nav-group">
+      <div class="lbl">学习</div>
+      <a class="nav-item" href="index.html"><i data-lucide="layout-dashboard"></i>工作台</a>
+      <a class="nav-item" href="problems.html"><i data-lucide="list-checks"></i>题库</a>
+      <a class="nav-item" href="contests.html"><i data-lucide="trophy"></i>比赛</a>
+      <a class="nav-item" href="homework.html"><i data-lucide="notebook-pen"></i>作业<span class="tag-num">2</span></a>
+      <a class="nav-item" href="course.html"><i data-lucide="graduation-cap"></i>我的课程</a>
+      <a class="nav-item active" href="ranking.html"><i data-lucide="bar-chart-3"></i>排行榜</a>
+      <a class="nav-item" href="profile.html"><i data-lucide="user-round"></i>个人主页</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">教师</div>
+      <a class="nav-item" href="teacher.html"><i data-lucide="gauge"></i>教学看板</a>
+      <a class="nav-item" href="teacher-problem.html"><i data-lucide="file-pen-line"></i>题目管理</a>
+      <a class="nav-item" href="teacher-homework.html"><i data-lucide="clipboard-check"></i>作业与批改</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">切换角色</div>
+      <a class="nav-item" href="index.html"><i data-lucide="user-round"></i>学生</a>
+      <a class="nav-item" href="teacher.html"><i data-lucide="graduation-cap"></i>教师</a>
+      <a class="nav-item" href="admin-dashboard.html"><i data-lucide="shield"></i>管理员</a>
+      <a class="nav-item" href="admin-system.html"><i data-lucide="shield-check"></i>超管</a>
+    </nav>
+    <div class="foot">
+      <div class="user-mini">
+        <span class="avatar sm">陈</span>
+        <span class="meta"><b>陈思远</b><small>计算机2301 · 学生</small></span>
+        <i data-lucide="chevrons-up-down"></i>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb"><span>学习</span><i data-lucide="chevron-right"></i><span>排行榜</span></div>
+      <div class="sp"></div>
+      <div class="searchbox"><i data-lucide="search"></i><input placeholder="搜索题目、比赛、用户"><span class="kbd">⌘K</span></div>
+      <button class="btn btn-icon btn-ghost"><i data-lucide="bell"></i></button>
+    </header>
+
+    <main class="content narrow">
+      <div class="page-head">
+        <div>
+          <h2>排行榜</h2>
+          <p>计算机2301 · 共 38 名同学 · 数据更新于 2026-06-30 08:00</p>
+        </div>
+        <div class="sp"></div>
+        <div class="flex gap-10 wrap items-center">
+          <div class="segmented">
+            <button class="active" data-group="scope">班级</button>
+            <button data-group="scope">课程</button>
+            <button data-group="scope">全校</button>
+            <button data-group="scope">全球 Rating</button>
+          </div>
+          <div class="segmented">
+            <button data-group="period">周榜</button>
+            <button data-group="period">月榜</button>
+            <button class="active" data-group="period">总榜</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Podium -->
+      <div class="podium">
+        <div class="card pod second">
+          <span class="crown"><i data-lucide="medal"></i></span>
+          <span class="ribbon">#2</span>
+          <span class="avatar lg g2">林</span>
+          <div class="pname">林子涵</div>
+          <div class="pclass">计算机2301</div>
+          <div class="prate tier-orange">1932</div>
+          <div class="ptier tier-orange">候选大师 · 橙</div>
+          <div class="pstats"><span>通过 <b>402</b></span><span>比赛 <b>31</b></span></div>
+        </div>
+        <div class="card pod first">
+          <span class="crown"><i data-lucide="crown"></i></span>
+          <span class="ribbon">#1</span>
+          <span class="avatar lg">赵</span>
+          <div class="pname">赵明轩</div>
+          <div class="pclass">计算机2301</div>
+          <div class="prate tier-orange">2087</div>
+          <div class="ptier tier-orange">大师 · 橙</div>
+          <div class="pstats"><span>通过 <b>451</b></span><span>比赛 <b>34</b></span></div>
+        </div>
+        <div class="card pod third">
+          <span class="crown"><i data-lucide="medal"></i></span>
+          <span class="ribbon">#3</span>
+          <span class="avatar lg g3">孙</span>
+          <div class="pname">孙雨桐</div>
+          <div class="pclass">计算机2302</div>
+          <div class="prate tier-purple">1876</div>
+          <div class="ptier tier-purple">专家 · 紫</div>
+          <div class="pstats"><span>通过 <b>388</b></span><span>比赛 <b>29</b></span></div>
+        </div>
+      </div>
+
+      <div class="rk-layout">
+        <!-- Main table -->
+        <div class="card">
+          <div class="card-hd">
+            <i data-lucide="bar-chart-3" style="color:var(--brand)"></i>
+            <h3>班级总榜</h3>
+            <div class="sp"></div>
+            <button class="filter-pill btn-sm"><i data-lucide="sliders-horizontal"></i>排序：Rating</button>
+          </div>
+          <table class="table">
+            <thead>
+              <tr>
+                <th style="width:56px">排名</th>
+                <th>用户</th>
+                <th style="width:118px" class="num">Rating</th>
+                <th style="width:96px" class="num">通过题数</th>
+                <th style="width:88px" class="num">比赛场次</th>
+                <th style="width:104px" class="num">近期趋势</th>
+              </tr>
+            </thead>
+            <tbody id="rkrows"></tbody>
+          </table>
+        </div>
+
+        <!-- Right rail -->
+        <div class="flex col gap-16">
+          <div class="card card-pad tier-legend">
+            <div class="sec-h">Rating 段位说明</div>
+            <div class="it"><span class="chip gray">灰</span><span>新手 Newbie</span><span class="rng">&lt; 1200</span></div>
+            <div class="it"><span class="chip green">绿</span><span>进阶 Pupil</span><span class="rng">1200–1399</span></div>
+            <div class="it"><span class="chip blue">蓝</span><span>熟练 Specialist</span><span class="rng">1400–1599</span></div>
+            <div class="it"><span class="chip purple">紫</span><span>专家 Expert</span><span class="rng">1600–1899</span></div>
+            <div class="it"><span class="chip orange">橙</span><span>大师 Master</span><span class="rng">1900+</span></div>
+          </div>
+
+          <div class="card card-pad" style="background:linear-gradient(160deg,#eef0fe,#fff)">
+            <div class="flex items-center gap-10 mb-8">
+              <span style="width:32px;height:32px;border-radius:9px;display:grid;place-items:center;background:var(--brand);color:#fff"><i data-lucide="trending-up"></i></span>
+              <b>我的位置</b>
+            </div>
+            <p class="t-sm muted-2 mb-4">陈思远 · 本班第 <b class="tabnum" style="color:var(--ink)">9</b> 名</p>
+            <p class="t-sm muted-2 mb-12">距上一名 <b class="tabnum" style="color:var(--ink)">23</b> Rating，再 AC 2 道困难题有望进入前八。</p>
+            <a href="profile.html" class="btn btn-soft btn-block"><i data-lucide="user-round"></i>查看个人主页</a>
+          </div>
+
+          <div class="card card-pad">
+            <div class="sec-h">本周冲榜</div>
+            <div class="flex items-center justify-between t-sm" style="padding:7px 0;border-bottom:1px solid var(--line)">
+              <span>周可强</span><span class="trend up"><i data-lucide="arrow-up"></i>+86</span>
+            </div>
+            <div class="flex items-center justify-between t-sm" style="padding:7px 0;border-bottom:1px solid var(--line)">
+              <span>陈思远</span><span class="trend up"><i data-lucide="arrow-up"></i>+41</span>
+            </div>
+            <div class="flex items-center justify-between t-sm" style="padding:7px 0">
+              <span>吴沛霖</span><span class="trend up"><i data-lucide="arrow-up"></i>+38</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="assets/oj.js"></script>
+<script>
+  // [rank, name, av-initial, av-variant, class, rating, tierClass, tierLabel, solved, contests, trend('up'|'down'|'flat'), delta, isMe]
+  const rows = [
+    [1,'赵明轩','赵','','计算机2301',2087,'tier-orange','橙',451,34,'up',12,false],
+    [2,'林子涵','林','g2','计算机2301',1932,'tier-orange','橙',402,31,'up',28,false],
+    [3,'孙雨桐','孙','g3','计算机2302',1876,'tier-purple','紫',388,29,'down',15,false],
+    [4,'郑浩然','郑','g4','计算机2301',1798,'tier-purple','紫',356,27,'up',19,false],
+    [5,'黄思琪','黄','g5','计算机2302',1742,'tier-purple','紫',341,26,'up',8,false],
+    [6,'吴沛霖','吴','','计算机2301',1709,'tier-purple','紫',329,25,'up',38,false],
+    [7,'刘梓萱','刘','g2','计算机2303',1688,'tier-purple','紫',318,24,'flat',0,false],
+    [8,'周可强','周','g3','计算机2301',1670,'tier-purple','紫',311,23,'up',86,false],
+    [9,'陈思远','陈','','计算机2301',1647,'tier-purple','紫',316,23,'up',41,true],
+    [10,'徐若云','徐','g4','计算机2302',1612,'tier-purple','紫',298,22,'down',24,false],
+    [11,'高博文','高','g5','计算机2301',1574,'tier-blue','蓝',287,21,'up',16,false],
+    [12,'马天宇','马','','计算机2303',1538,'tier-blue','蓝',271,20,'down',9,false],
+    [13,'罗嘉怡','罗','g2','计算机2301',1491,'tier-blue','蓝',258,19,'up',22,false],
+    [14,'何欣怡','何','g3','计算机2302',1423,'tier-blue','蓝',241,18,'flat',0,false],
+    [15,'谢俊杰','谢','g4','计算机2301',1356,'tier-green','绿',219,16,'down',31,false],
+  ];
+  const medal = {1:'r1',2:'r2',3:'r3'};
+  const trendIco = {up:'arrow-up',down:'arrow-down',flat:'minus'};
+  document.getElementById('rkrows').innerHTML = rows.map(r=>{
+    const [rk,name,av,va,cls,rate,tc,tl,solved,cons,td,delta,me] = r;
+    const rankCell = rk<=3
+      ? `<span class="rank ${medal[rk]}"><i data-lucide="medal"></i></span>`
+      : `<span class="rank">${rk}</span>`;
+    const deltaTxt = td==='flat' ? '—' : (td==='up'?'+':'') + (td==='down'?'-':'') + delta;
+    return `<tr class="${me?'me-row':''}">
+      <td>${rankCell}</td>
+      <td>
+        <div class="u-cell">
+          <span class="avatar ${va}">${av}</span>
+          <span class="meta"><b>${name}${me?'<span class="me-tag">我</span>':''}</b><small>${cls}</small></span>
+        </div>
+      </td>
+      <td class="num"><span class="rate-cell ${tc}">${rate}</span></td>
+      <td class="num tabnum muted-2">${solved}</td>
+      <td class="num tabnum muted-2">${cons}</td>
+      <td class="num"><span class="trend ${td}"><i data-lucide="${trendIco[td]}"></i>${deltaTxt}</span></td>
+    </tr>`;
+  }).join('');
+  window.ojIcons();
+</script>
+</body>
+</html>

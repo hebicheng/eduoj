@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- module-submission 模块:P0 占位,按里程碑填充(见 docs/00-技术栈与工程结构.md §3.4) -->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.eduoj</groupId>
+    <artifactId>eduoj-server</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+  <artifactId>eduoj-module-submission</artifactId>
+  <dependencies>
+    <dependency><groupId>com.eduoj</groupId><artifactId>eduoj-common</artifactId></dependency>
+    <dependency><groupId>com.eduoj</groupId><artifactId>eduoj-infra</artifactId></dependency>
+    <!-- P0 临时：submission 需要查 problem 表(类型、答案);后续改为领域事件解耦 -->
+    <dependency><groupId>com.eduoj</groupId><artifactId>eduoj-module-problem</artifactId></dependency>
+    <dependency><groupId>com.eduoj</groupId><artifactId>eduoj-module-user</artifactId></dependency>
+    <dependency><groupId>com.eduoj</groupId><artifactId>eduoj-judge-adapter</artifactId></dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-amqp</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.security</groupId>
+      <artifactId>spring-security-web</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.projectlombok</groupId>
+      <artifactId>lombok</artifactId>
+      <scope>provided</scope>
+    </dependency>
+  </dependencies>
+</project>

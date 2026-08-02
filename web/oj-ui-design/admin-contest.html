@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>比赛管理 · EduOJ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/oj.css">
+<style>
+  /* layout: main table + right rail */
+  .clayout{display:grid;grid-template-columns:1fr 290px;gap:20px;align-items:start}
+  @media(max-width:1180px){.clayout{grid-template-columns:1fr}}
+
+  /* quick-create hero */
+  .create-hero{padding:20px 22px}
+  .create-hero .grid-cre{display:grid;grid-template-columns:1.4fr 1fr 1.2fr 0.8fr 1fr auto;gap:12px;align-items:end}
+  @media(max-width:1100px){.create-hero .grid-cre{grid-template-columns:1fr 1fr}}
+  @media(max-width:600px){.create-hero .grid-cre{grid-template-columns:1fr}}
+  .create-hero .field{margin-bottom:0}
+  .create-hero .field>label{font-size:12px;font-weight:650;color:var(--ink-2);margin-bottom:6px;display:block}
+  .create-hero .hero-head{display:flex;align-items:center;gap:10px;margin-bottom:16px}
+  .create-hero .hero-head .ic{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;background:var(--brand-soft);color:var(--brand)}
+  .create-hero .hero-head .ic [data-lucide]{width:17px;height:17px}
+  .create-hero .hero-head b{font-size:14.5px;font-weight:700}
+  .create-hero .hero-head span{color:var(--ink-3);font-size:12.5px}
+
+  /* contest table */
+  .ctable .cname{min-width:220px}
+  .ctable .cname .cn-link{font-weight:650;color:var(--ink);display:flex;align-items:center;gap:8px}
+  .ctable .cname .cn-link:hover{color:var(--brand)}
+  .ctable .cname .cn-link [data-lucide]{width:14px;height:14px;color:var(--ink-3);flex:none}
+  .ctable .cname .cn-sub{display:block;font-size:11.5px;color:var(--ink-3);margin-top:3px;font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .ctable .range{font-size:12.5px;color:var(--ink-2);line-height:1.5;font-variant-numeric:tabular-nums}
+  .ctable .range .d{display:block;font-weight:600;color:var(--ink)}
+  .ctable .num{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:600;font-size:13.5px}
+  .ctable .creator{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink-2)}
+  .ctable .creator .avatar{width:24px;height:24px;font-size:10px;border-radius:50%}
+
+  /* status badges */
+  .badge.live{background:var(--wa);color:#fff}
+  .badge.live::before{content:"";width:6px;height:6px;border-radius:50%;background:#fff;animation:pulse 1.4s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+
+  /* action dropdown */
+  .act-wrap{position:relative}
+  .act-btn{display:inline-flex;align-items:center;gap:5px;padding:6px 11px;border-radius:8px;border:1px solid var(--border);background:var(--panel);font-size:12.5px;font-weight:550;color:var(--ink-2);transition:.12s}
+  .act-btn:hover{border-color:var(--border-strong);color:var(--ink)}
+  .act-btn [data-lucide]{width:14px;height:14px}
+  .act-menu{position:absolute;top:calc(100% + 4px);right:0;width:156px;background:var(--panel);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-pop);z-index:40;padding:5px;display:none}
+  .act-menu.open{display:block}
+  .act-menu a{display:flex;align-items:center;gap:9px;padding:8px 11px;font-size:13px;color:var(--ink-2);border-radius:7px;font-weight:500}
+  .act-menu a [data-lucide]{width:15px;height:15px;color:var(--ink-3)}
+  .act-menu a:hover{background:var(--panel-2);color:var(--ink)}
+  .act-menu a.danger{color:var(--wa-ink)}
+  .act-menu a.danger [data-lucide]{color:var(--wa)}
+  .act-menu .div{height:1px;background:var(--line);margin:4px 6px}
+
+  /* calendar mini */
+  .cal{padding:16px 18px}
+  .cal .cal-hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+  .cal .cal-hd b{font-size:14px;font-weight:700}
+  .cal .cal-hd .nav{display:flex;align-items:center;gap:4px}
+  .cal .cal-hd .nav button{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:var(--ink-3)}
+  .cal .cal-hd .nav button:hover{background:var(--panel-2);color:var(--ink)}
+  .cal .cal-hd .nav button [data-lucide]{width:14px;height:14px}
+  .cal .weekdays{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;margin-bottom:6px}
+  .cal .weekdays span{text-align:center;font-size:11px;font-weight:600;color:var(--ink-4);padding:4px 0}
+  .cal .days{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+  .cal .days .d{position:relative;aspect-ratio:1;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:8px;font-size:12px;font-weight:600;color:var(--ink-2);font-variant-numeric:tabular-nums;cursor:default}
+  .cal .days .d:hover{background:var(--panel-2)}
+  .cal .days .d.other{color:var(--ink-4);font-weight:500}
+  .cal .days .d.today{color:var(--brand-ink);background:var(--brand-soft)}
+  .cal .days .d.has::after{content:"";position:absolute;bottom:4px;width:4px;height:4px;border-radius:50%;background:var(--brand)}
+  .cal .days .d.has.many::after{width:14px;border-radius:3px;background:repeating-linear-gradient(90deg,var(--brand) 0 3px,transparent 3px 5px)}
+  .cal .days .d.today.has::after{background:#fff}
+  .cal .cal-legend{display:flex;align-items:center;gap:14px;margin-top:14px;font-size:11.5px;color:var(--ink-3)}
+  .cal .cal-legend .dot{width:6px;height:6px;border-radius:50%;background:var(--brand)}
+
+  /* upcoming list under calendar */
+  .up-list{display:flex;flex-direction:column;gap:10px}
+  .up-item{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;transition:.12s}
+  .up-item:hover{border-color:var(--border-strong);background:var(--panel-2)}
+  .up-item .dt{flex:none;text-align:center;width:38px}
+  .up-item .dt .day{font-family:var(--mono);font-size:17px;font-weight:780;color:var(--brand-ink);line-height:1;font-variant-numeric:tabular-nums}
+  .up-item .dt .wd{font-size:10.5px;color:var(--ink-4);font-weight:600;margin-top:3px;text-transform:uppercase}
+  .up-item .b{flex:1;min-width:0}
+  .up-item .b .t{font-size:13px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .up-item .b .m{font-size:11.5px;color:var(--ink-3);margin-top:2px}
+  .up-item .badge{flex:none}
+
+  /* stat mini */
+  .stat-mini{padding:14px 18px;display:flex;align-items:center;gap:12px}
+  .stat-mini .ic{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;flex:none}
+  .stat-mini .ic [data-lucide]{width:17px;height:17px}
+  .stat-mini .b .l{font-size:11.5px;color:var(--ink-3);font-weight:550}
+  .stat-mini .b .v{font-family:var(--mono);font-size:18px;font-weight:780;letter-spacing:-.4px;font-variant-numeric:tabular-nums;line-height:1.1}
+
+  /* empty state for drafts */
+  .empty-sm{text-align:center;padding:32px 20px;color:var(--ink-3)}
+  .empty-sm [data-lucide]{width:30px;height:30px;color:var(--ink-4);margin-bottom:10px}
+  .empty-sm .t{font-size:13px;font-weight:600;color:var(--ink-2);margin-bottom:4px}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ADMIN SIDEBAR -->
+  <aside class="sidebar">
+    <div class="brand"><span class="mark"><i data-lucide="braces"></i></span><span class="name">Edu<span>OJ</span></span></div>
+    <nav class="nav-group">
+      <div class="lbl">管理</div>
+      <a class="nav-item" href="admin-dashboard.html"><i data-lucide="layout-dashboard"></i>管理工作台</a>
+      <a class="nav-item" href="admin-users.html"><i data-lucide="users"></i>用户管理</a>
+      <a class="nav-item" href="admin-problem.html"><i data-lucide="file-pen-line"></i>题目库管理</a>
+      <a class="nav-item active" href="admin-contest.html"><i data-lucide="trophy"></i>比赛管理</a>
+      <a class="nav-item" href="admin-course.html"><i data-lucide="building-2"></i>课程管理</a>
+      <a class="nav-item" href="admin-analytics.html"><i data-lucide="gauge"></i>教学监督</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">返回学习</div>
+      <a class="nav-item" href="index.html"><i data-lucide="arrow-left"></i>学生视图</a>
+      <a class="nav-item" href="problems.html"><i data-lucide="list-checks"></i>浏览题库</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">切换角色</div>
+      <a class="nav-item" href="index.html"><i data-lucide="user-round"></i>学生</a>
+      <a class="nav-item" href="teacher.html"><i data-lucide="graduation-cap"></i>教师</a>
+      <a class="nav-item" href="admin-dashboard.html"><i data-lucide="shield"></i>管理员</a>
+      <a class="nav-item" href="admin-system.html"><i data-lucide="shield-check"></i>超管</a>
+    </nav>
+    <div class="foot">
+      <div class="user-mini">
+        <span class="avatar sm" style="background:linear-gradient(135deg,#f6c744,#e8920c)">张</span>
+        <span class="meta"><b>张明远</b><small>教务处 · 管理员</small></span>
+        <i data-lucide="chevrons-up-down"></i>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb"><span>管理</span><i data-lucide="chevron-right"></i><span>比赛管理</span></div>
+      <div class="sp"></div>
+      <div class="searchbox"><i data-lucide="search"></i><input placeholder="搜索比赛名称、创建者、赛制"><span class="kbd">⌘K</span></div>
+      <span class="badge admin"><i data-lucide="shield"></i>管理员</span>
+      <button class="btn btn-icon btn-ghost"><i data-lucide="bell"></i></button>
+    </header>
+
+    <main class="content narrow">
+      <!-- page head -->
+      <div class="page-head">
+        <div>
+          <h2>比赛管理</h2>
+          <p>创建与配置平台级比赛 · 当前 8 场进行中</p>
+        </div>
+        <div class="sp"></div>
+        <button class="btn btn-ghost btn-sm"><i data-lucide="upload"></i>批量导入</button>
+        <button class="btn btn-ghost btn-sm"><i data-lucide="download"></i>导出数据</button>
+        <button class="btn btn-primary btn-sm" onclick="document.getElementById('cre-name').focus()"><i data-lucide="plus"></i>新建比赛</button>
+      </div>
+
+      <!-- quick-create hero -->
+      <div class="card create-hero mb-20">
+        <div class="hero-head">
+          <span class="ic"><i data-lucide="zap"></i></span>
+          <b>快速创建</b>
+          <span>填写核心参数即可创建比赛，详细配置可在创建后调整</span>
+        </div>
+        <div class="grid-cre">
+          <div class="field">
+            <label>比赛名称</label>
+            <input id="cre-name" class="input" placeholder="例：数据结构周赛 #08">
+          </div>
+          <div class="field">
+            <label>赛制</label>
+            <select class="select">
+              <option>ACM/ICPC</option>
+              <option>OI</option>
+              <option>OI</option>
+              <option>Codeforces</option>
+              <option>LeetCode</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>开始时间</label>
+            <input type="datetime-local" class="input">
+          </div>
+          <div class="field">
+            <label>时长</label>
+            <div class="flex items-center gap-6">
+              <input type="number" class="input" placeholder="180" style="width:100%">
+              <span class="t-xs muted" style="white-space:nowrap">分钟</span>
+            </div>
+          </div>
+          <div class="field">
+            <label>可见性</label>
+            <select class="select">
+              <option>公开</option>
+              <option>密码</option>
+              <option>私有</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>&nbsp;</label>
+            <button class="btn btn-primary btn-block"><i data-lucide="plus"></i>创建比赛</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- tabs -->
+      <div class="tabs mb-16">
+        <a class="tab active" href="#" data-tab="running"><i data-lucide="play"></i>进行中<span class="cnt">8</span></a>
+        <a class="tab" href="#" data-tab="upcoming"><i data-lucide="clock"></i>即将开始<span class="cnt">5</span></a>
+        <a class="tab" href="#" data-tab="ended"><i data-lucide="check-circle-2"></i>已结束<span class="cnt">23</span></a>
+        <a class="tab" href="#" data-tab="draft"><i data-lucide="file-pen-line"></i>草稿<span class="cnt">2</span></a>
+      </div>
+
+      <!-- main layout: table + right rail -->
+      <div class="clayout">
+        <!-- contest table -->
+        <div>
+          <div class="card">
+            <div class="card-hd">
+              <i data-lucide="trophy" style="color:var(--brand)"></i>
+              <h3 id="tabTitle">进行中的比赛</h3>
+              <div class="sp"></div>
+              <div class="segmented">
+                <button class="active" data-group="fmt">全部赛制</button>
+                <button data-group="fmt">ACM</button>
+                <button data-group="fmt">OI</button>
+                <button data-group="fmt">OI</button>
+              </div>
+            </div>
+            <div style="overflow-x:auto">
+              <table class="table ctable">
+                <thead>
+                  <tr>
+                    <th style="min-width:240px">比赛名称</th>
+                    <th>赛制</th>
+                    <th>时间范围</th>
+                    <th class="num">参赛人数</th>
+                    <th class="num">题数</th>
+                    <th>状态</th>
+                    <th>创建者</th>
+                    <th style="width:110px">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="ctBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- freeze note -->
+          <div class="callout info mt-16">
+            <i data-lucide="lock"></i>
+            <div><b>封榜机制：</b>比赛最后 1 小时自动封榜，期间提交结果暂不公开。管理员可手动提前封榜，最终排名以赛后解封为准。</div>
+          </div>
+        </div>
+
+        <!-- right rail -->
+        <div class="flex col gap-16">
+          <!-- stats -->
+          <div class="grid grid-2" style="gap:12px">
+            <div class="card stat-mini">
+              <span class="ic" style="background:var(--brand-soft);color:var(--brand)"><i data-lucide="calendar-plus"></i></span>
+              <div class="b"><div class="l">本月新增</div><div class="v">12 场</div></div>
+            </div>
+            <div class="card stat-mini">
+              <span class="ic" style="background:var(--ac-soft);color:var(--ac-ink)"><i data-lucide="users"></i></span>
+              <div class="b"><div class="l">累计参赛</div><div class="v">3,420</div></div>
+            </div>
+          </div>
+
+          <!-- calendar -->
+          <div class="card cal">
+            <div class="cal-hd">
+              <b>比赛日历</b>
+              <div class="nav">
+                <button><i data-lucide="chevron-left"></i></button>
+                <span class="t-sm fw6" style="padding:0 6px;min-width:96px;text-align:center">2026 年 7 月</span>
+                <button><i data-lucide="chevron-right"></i></button>
+              </div>
+            </div>
+            <div class="weekdays">
+              <span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span>
+            </div>
+            <div class="days" id="calDays"></div>
+            <div class="cal-legend">
+              <span class="dot"></span>有比赛 · 色块数量表示当日场次
+            </div>
+          </div>
+
+          <!-- upcoming -->
+          <div class="card card-pad">
+            <div class="flex items-center gap-10 mb-12">
+              <i data-lucide="clock" style="color:var(--tle)"></i>
+              <b style="font-size:14px">未来 7 天</b>
+              <div class="sp"></div>
+              <span class="badge info">5 场</span>
+            </div>
+            <div class="up-list" id="upList"></div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="assets/oj.js"></script>
+<script>
+  // contest data
+  const CONTESTS = [
+    {id:7, name:'数据结构周赛 #07', slug:'ds-weekly-07', fmt:'ACM/ICPC', start:'06/30 14:00', end:'06/30 17:00', players:128, probs:6, status:'live', creator:'李教务', avatar:'李', g:'g5'},
+    {id:12, name:'期中编程能力测验', slug:'midterm-2026', fmt:'OI', start:'07/02 09:00', end:'07/02 12:00', players:256, probs:5, status:'upcoming', creator:'张明远', avatar:'张', g:'g4'},
+    {id:9, name:'算法竞赛集训 #3', slug:'acm-train-3', fmt:'ACM/ICPC', start:'07/01 19:00', end:'07/01 22:00', players:64, probs:8, status:'live', creator:'王建国', avatar:'王', g:'g2'},
+    {id:15, name:'LeetCode 双周赛模拟', slug:'lc-biweekly-sim', fmt:'LeetCode', start:'07/05 21:30', end:'07/05 23:00', players:0, probs:4, status:'draft', creator:'赵老师', avatar:'赵', g:'g3'},
+    {id:3, name:'新生程序设计大赛', slug:'frosh-contest', fmt:'ACM/ICPC', start:'06/28 13:00', end:'06/28 18:00', players:312, probs:12, status:'ended', creator:'李教务', avatar:'李', g:'g5'},
+    {id:11, name:'图论专项训练', slug:'graph-drill', fmt:'OI', start:'07/03 14:00', end:'07/03 17:30', players:88, probs:4, status:'upcoming', creator:'陈老师', avatar:'陈', g:'g5'},
+    {id:8, name:'动态规划周赛', slug:'dp-weekly', fmt:'ACM/ICPC', start:'06/30 19:00', end:'06/30 22:00', players:96, probs:6, status:'live', creator:'王建国', avatar:'王', g:'g2'},
+    {id:14, name:'Codeforces 模拟赛 #12', slug:'cf-sim-12', fmt:'Codeforces', start:'07/04 22:00', end:'07/05 00:00', players:0, probs:6, status:'draft', creator:'张明远', avatar:'张', g:'g4'},
+    {id:5, name:'校赛选拔赛', slug:'campus-select', fmt:'ACM/ICPC', start:'06/25 14:00', end:'06/25 19:00', players:184, probs:10, status:'ended', creator:'张明远', avatar:'张', g:'g4'},
+    {id:10, name:'字符串算法专题', slug:'string-drill', fmt:'OI', start:'07/01 09:00', end:'07/01 12:00', players:72, probs:5, status:'live', creator:'刘老师', avatar:'刘', g:'g3'},
+    {id:13, name:'计算几何入门赛', slug:'geo-intro', fmt:'ACM/ICPC', start:'07/06 14:00', end:'07/06 17:00', players:45, probs:6, status:'upcoming', creator:'王建国', avatar:'王', g:'g2'},
+    {id:2, name:'2025 秋季总决赛', slug:'fall-final-25', fmt:'ACM/ICPC', start:'12/15 13:00', end:'12/15 18:00', players:224, probs:13, status:'ended', creator:'李教务', avatar:'李', g:'g5'},
+    {id:6, name:'数论与组合数学', slug:'number-theory', fmt:'OI', start:'06/29 14:00', end:'06/29 17:00', players:58, probs:4, status:'ended', creator:'陈老师', avatar:'陈', g:'g5'},
+    {id:4, name:'寒假集训摸底', slug:'winter-baseline', fmt:'OI', start:'01/12 09:00', end:'01/12 12:00', players:142, probs:5, status:'ended', creator:'张明远', avatar:'张', g:'g4'},
+    {id:16, name:'ICPC 区域赛模拟', slug:'icpc-region-sim', fmt:'ACM/ICPC', start:'07/08 12:00', end:'07/08 17:00', players:0, probs:13, status:'upcoming', creator:'李教务', avatar:'李', g:'g5'},
+  ];
+
+  const FMT_BADGE = {
+    'ACM/ICPC':'brand',
+    'OI':'info',
+    'OI':'gray',
+    'Codeforces':'brand',
+    'LeetCode':'gray',
+  };
+  const FMT_LABEL = {
+    'ACM/ICPC':'ACM/ICPC',
+    'OI':'OI',
+    'OI':'OI',
+    'Codeforces':'CF',
+    'LeetCode':'LC',
+  };
+
+  const STATUS_META = {
+    live:{label:'进行中', cls:'live'},
+    upcoming:{label:'即将开始', cls:'info'},
+    ended:{label:'已结束', cls:'gray'},
+    draft:{label:'草稿', cls:'gray'},
+  };
+
+  let currentTab = 'running';
+
+  function filterByTab(tab){
+    if(tab==='draft') return CONTESTS.filter(c=>c.status==='draft');
+    return CONTESTS.filter(c=>c.status===tab);
+  }
+
+  function renderTable(tab){
+    const list = filterByTab(tab);
+    const titleMap = {running:'进行中的比赛', upcoming:'即将开始的比赛', ended:'已结束的比赛', draft:'草稿箱'};
+    document.getElementById('tabTitle').textContent = titleMap[tab] + ' · ' + list.length + ' 场';
+    const tbody = document.getElementById('ctBody');
+    if(list.length===0){
+      tbody.innerHTML = `<tr><td colspan="8"><div class="empty-sm"><i data-lucide="inbox"></i><div class="t">暂无比赛</div><div class="t-xs">当前分类下没有比赛</div></div></td></tr>`;
+      return;
+    }
+    tbody.innerHTML = list.map(c=>{
+      const st = STATUS_META[c.status];
+      const fmtCls = FMT_BADGE[c.fmt] || 'gray';
+      const fmtLbl = FMT_LABEL[c.fmt] || c.fmt;
+      return `<tr>
+        <td>
+          <a class="cn-link" href="contest.html"><i data-lucide="trophy"></i>${c.name}</a>
+          <span class="cn-sub">${c.slug}</span>
+        </td>
+        <td><span class="badge ${fmtCls}">${fmtLbl}</span></td>
+        <td>
+          <span class="range"><span class="d">${c.start}</span>${c.end}</span>
+        </td>
+        <td class="num">${c.players||'—'}</td>
+        <td class="num">${c.probs}</td>
+        <td><span class="badge ${st.cls}">${st.label}</span></td>
+        <td><span class="creator"><span class="avatar ${c.g}">${c.creator[0]}</span>${c.creator}</span></td>
+        <td><div class="act-wrap">
+          <button class="act-btn" onclick="toggleMenu(this)"><i data-lucide="more-horizontal"></i>操作</button>
+          <div class="act-menu">
+            <a href="#"><i data-lucide="pencil-line"></i>编辑配置</a>
+            <a href="#"><i data-lucide="list-checks"></i>题目管理</a>
+            <a href="contest.html"><i data-lucide="bar-chart-3"></i>查看榜单</a>
+            <a href="#"><i data-lucide="lock"></i>封榜 / 解封</a>
+            <div class="div"></div>
+            <a href="#"><i data-lucide="download"></i>导出成绩</a>
+            <a href="#" class="danger" onclick="return false"><i data-lucide="trash-2"></i>删除比赛</a>
+          </div>
+        </div></td>
+      </tr>`;
+    }).join('');
+  }
+
+  function toggleMenu(btn){
+    const menu = btn.nextElementSibling;
+    const open = menu.classList.contains('open');
+    document.querySelectorAll('.act-menu.open').forEach(m=>m.classList.remove('open'));
+    if(!open) menu.classList.add('open');
+  }
+  document.addEventListener('click', e=>{
+    if(!e.target.closest('.act-wrap')) document.querySelectorAll('.act-menu.open').forEach(m=>m.classList.remove('open'));
+  });
+
+  // tabs
+  document.querySelectorAll('.tabs .tab').forEach(tab=>{
+    tab.addEventListener('click', e=>{
+      e.preventDefault();
+      document.querySelectorAll('.tabs .tab').forEach(t=>t.classList.remove('active'));
+      tab.classList.add('active');
+      currentTab = tab.dataset.tab;
+      renderTable(currentTab);
+    });
+  });
+
+  // calendar: July 2026 (1 = Thursday). Show days with contests.
+  // Map: which days in July 2026 have contests (from data + a few synthetic)
+  const calEvents = {
+    1:['算法竞赛集训 #3','字符串算法专题'],
+    2:['期中编程能力测验'],
+    3:['图论专项训练'],
+    4:['Codeforces 模拟赛 #12'],
+    5:['LeetCode 双周赛模拟'],
+    6:['计算几何入门赛'],
+    8:['ICPC 区域赛模拟'],
+  };
+  function renderCal(){
+    // July 2026: 1=Thu. Build grid Mon-Sun.
+    const firstDay = 4; // 0=Mon, 3=Thu => 4th index (Mon=0 => Thu=3). Let's compute: 2026-07-01 is Wednesday.
+    // Actually 2026-07-01 = Wednesday. Mon=0 => Wed=2. So firstDay=2.
+    const startDow = 2; // Wed
+    const daysInMonth = 31;
+    const cells = [];
+    for(let i=0;i<startDow;i++) cells.push({empty:true});
+    for(let d=1;d<=daysInMonth;d++) cells.push({day:d, events:calEvents[d]||null});
+    // trailing to fill last row
+    while(cells.length%7!==0) cells.push({empty:true});
+    document.getElementById('calDays').innerHTML = cells.map(c=>{
+      if(c.empty) return `<div class="d other"></div>`;
+      const today = c.day===1; // pretend today is July 1 for prototype
+      const has = c.events && c.events.length>0;
+      const cls = (today?'today ':'') + (has?(c.events.length>1?'has many':'has'):'');
+      return `<div class="d ${cls}" title="${has?c.events.join('、'):''}">${c.day}</div>`;
+    }).join('');
+  }
+
+  // upcoming list (next 7 days from July 1)
+  const UPCOMING = [
+    {day:1, wd:'周三', name:'算法竞赛集训 #3', fmt:'ACM/ICPC', meta:'19:00 – 22:00 · 64 人', status:'live'},
+    {day:1, wd:'周三', name:'字符串算法专题', fmt:'OI', meta:'09:00 – 12:00 · 72 人', status:'live'},
+    {day:2, wd:'周四', name:'期中编程能力测验', fmt:'OI', meta:'09:00 – 12:00 · 256 人', status:'upcoming'},
+    {day:3, wd:'周五', name:'图论专项训练', fmt:'OI', meta:'14:00 – 17:30 · 88 人', status:'upcoming'},
+    {day:6, wd:'周一', name:'计算几何入门赛', fmt:'ACM/ICPC', meta:'14:00 – 17:00 · 45 人', status:'upcoming'},
+  ];
+  function renderUpcoming(){
+    document.getElementById('upList').innerHTML = UPCOMING.map(u=>{
+      const st = STATUS_META[u.status];
+      return `<div class="up-item">
+        <div class="dt"><div class="day">${String(u.day).padStart(2,'0')}</div><div class="wd">${u.wd}</div></div>
+        <div class="b"><div class="t">${u.name}</div><div class="m">${u.meta}</div></div>
+        <span class="badge ${st.cls}">${st.label}</span>
+      </div>`;
+    }).join('');
+  }
+
+  // init
+  renderTable('running');
+  renderCal();
+  renderUpcoming();
+  window.ojIcons();
+</script>
+</body>
+</html>

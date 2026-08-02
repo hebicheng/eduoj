@@ -1,0 +1,378 @@
+import { Archive, BarChart3, Copy, Download, Eye, History, MoreHorizontal, Plus, Trash2, Trophy } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { api } from '../../shared/api';
+import { getToken } from '../../shared/auth/token';
+import { navigate } from '../../shared/lib/router';
+import { Badge, Button, Card, ConfirmDialog, Modal } from '../../shared/ui';
+import type { Contest, ContestAuditLog, User } from '../../shared/types';
+import { ContestIdentityCell, ContestStatusCell } from './components/contestManageCells';
+import type { ContestManageConfig } from './manageContestsConfig';
+
+type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
+type ContestTab = 'all' | 'running' | 'waiting' | 'ended' | 'archived';
+
+export function ManageContests({ config, user, toast }: { config: ContestManageConfig; user: User; toast: ToastFn }) {
+  const [contests, setContests] = useState<Contest[]>([]);
+  const [tab, setTab] = useState<ContestTab>('all');
+  const refresh = () => api.listContests({ scope: 'manage' }).then(setContests).catch((e) => toast('error', `加载失败：${e instanceof Error ? e.message : String(e)}`));
+  useEffect(() => { refresh(); }, [user.id, config.routeOwner]);
+
+  const filtered = useMemo(() => {
+    switch (tab) {
+      case 'all': return contests;
+      case 'running': return contests.filter((contest) => contest.status === 'running');
+      case 'waiting': return contests.filter((contest) => contest.status === 'waiting');
+      case 'ended': return contests.filter((contest) => contest.status === 'ended');
+      case 'archived': return contests.filter((contest) => contest.status === 'archived');
+      default: return contests;
+    }
+  }, [contests, tab]);
+
+  const counts = {
+    all: contests.length,
+    running: contests.filter((contest) => contest.status === 'running').length,
+    waiting: contests.filter((contest) => contest.status === 'waiting').length,
+    ended: contests.filter((contest) => contest.status === 'ended').length,
+    archived: contests.filter((contest) => contest.status === 'archived').length,
+  };
+
+  return (
+    <div>
+      <div className="page-head">
+        <div className="copy">
+          <h2>{config.title}</h2>
+          <p>{config.subtitle}</p>
+        </div>
+        <Button className="btn-ghost btn-sm" icon={<Download />} onClick={() => toast('info', '请在具体比赛的“更多操作”中导出成绩 CSV')}>
+          导出数据
+        </Button>
+        {config.canCreate ? (
+          <Button className="btn-primary btn-sm" icon={<Plus />} onClick={() => navigate('/admin/contests/new')}>新建比赛</Button>
+        ) : null}
+      </div>
+
+      <div className="metric-grid">
+        {config.metrics(contests).map((metric) => (
+          <div key={metric.label} className="metric">
+            <div className="label">{metric.icon}{metric.label}</div>
+            <div className="value">{metric.value}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="toolbar contest-manage-toolbar">
+        <div className="tabs contest-manage-tabs">
+          <button className={tab === 'all' ? 'active' : ''} onClick={() => setTab('all')}>All<span className="cnt">{counts.all}</span></button>
+          <button className={tab === 'running' ? 'active' : ''} onClick={() => setTab('running')}>进行中<span className="cnt">{counts.running}</span></button>
+          <button className={tab === 'waiting' ? 'active' : ''} onClick={() => setTab('waiting')}>未开始<span className="cnt">{counts.waiting}</span></button>
+          <button className={tab === 'ended' ? 'active' : ''} onClick={() => setTab('ended')}>已结束<span className="cnt">{counts.ended}</span></button>
+          <button className={tab === 'archived' ? 'active' : ''} onClick={() => setTab('archived')}>已归档<span className="cnt">{counts.archived}</span></button>
+        </div>
+      </div>
+
+      <Card>
+        <div className="contest-manage-table-wrap">
+          {filtered.length > 0 ? (
+            <table className="table contest-manage-table">
+              <colgroup>
+                <col className="col-contest" />
+                <col className="col-meta" />
+                <col className="col-status" />
+                <col className="col-participants" />
+                <col className="col-schedule" />
+                <col className="col-actions" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>比赛</th>
+                  <th>赛制与可见性</th>
+                  <th>状态</th>
+                  <th>规模</th>
+                  <th>赛程</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((contest) => (
+                  <tr key={contest.id}>
+                    <td><ContestIdentityCell contest={contest} /></td>
+                    <td>{config.renderMetaCell(contest)}</td>
+                    <td><ContestStatusCell contest={contest} /></td>
+                    <td>{config.renderParticipationCell(contest)}</td>
+                    <td>{config.renderScheduleCell(contest)}</td>
+                    <td><ContestActions contest={contest} toast={toast} refresh={refresh} superMode={config.scope === 'super'} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <div className="empty-state">
+              <Trophy />
+              <b>{emptyTitle(tab)}</b>
+              <span>{emptyDetail(tab, config.scope)}</span>
+            </div>
+          )}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function ContestActions({ contest, toast, refresh, superMode }: { contest: Contest; toast: ToastFn; refresh: () => void; superMode: boolean }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  // position:fixed —— 脱离表格 stacking context 与 overflow 裁剪，避免被其他条目遮挡
+  const [menuStyle, setMenuStyle] = useState<{ top: number; right: number } | null>(null);
+  // v2: 无 publish
+  const [confirmAction, setConfirmAction] = useState<'archive' | 'delete' | null>(null);
+  const [auditOpen, setAuditOpen] = useState(false);
+  const [auditRows, setAuditRows] = useState<ContestAuditLog[]>([]);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLDivElement | null>(null);
+  const managePath = `${superMode ? '/super' : '/admin'}/contests/${contest.id}/edit`;
+
+  const syncMenuPosition = () => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    setMenuStyle({
+      top: rect.bottom + 6,
+      // 右对齐按钮，避免菜单向右溢出视口
+      right: window.innerWidth - rect.right,
+    });
+  };
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    syncMenuPosition();
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (!menuRef.current?.contains(target) && !triggerRef.current?.contains(target)) {
+        setMenuOpen(false);
+      }
+    };
+    const onWindowChange = () => syncMenuPosition();
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('resize', onWindowChange);
+    window.addEventListener('scroll', onWindowChange, true);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('resize', onWindowChange);
+      window.removeEventListener('scroll', onWindowChange, true);
+    };
+  }, [menuOpen]);
+
+  // v2: 无 publish,创建即 waiting
+  const runAction = async (action: 'archive' | 'delete') => {
+    try {
+      if (action === 'archive') {
+        await api.archiveContest(contest.id);
+        toast('success', '比赛已归档');
+      } else {
+        await api.deleteContest(contest.id);
+        toast('success', '比赛已删除');
+      }
+      refresh();
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : String(e));
+    } finally {
+      setConfirmAction(null);
+    }
+  };
+
+  return (
+    <>
+      <div className="row-actions contest-actions-compact">
+        {/* v2: 无 draft/publish,所有状态均显示管理 */}
+        <Button className="btn-sm btn-ghost" icon={<BarChart3 />} onClick={() => navigate(managePath)}>管理</Button>
+        <div className={`dc-menu-wrap ${menuOpen ? 'active' : ''}`}>
+          <div ref={triggerRef}>
+            <Button
+              className="btn-icon btn-sm btn-ghost"
+              title="更多操作"
+              icon={<MoreHorizontal />}
+              onClick={() => setMenuOpen((value) => !value)}
+            />
+          </div>
+          {menuOpen && menuStyle ? createPortal(
+            <div className="dc-menu contest-action-menu" ref={menuRef} style={{ position: 'fixed', top: menuStyle.top, right: menuStyle.right }}>
+              <button className="dc-menu-item" onClick={() => { setMenuOpen(false); navigate(`/contests/${contest.id}`); }}>
+                <Eye width={14} height={14} /><span>查看比赛</span>
+              </button>
+              {!superMode ? (
+                <button className="dc-menu-item" onClick={async () => {
+                  setMenuOpen(false);
+                  try {
+                    const copied = await api.copyContest(contest.id);
+                    toast('success', `已复制为草稿：${copied.title || contest.title}`);
+                    refresh();
+                  } catch (e) {
+                    toast('error', e instanceof Error ? e.message : String(e));
+                  }
+                }}>
+                  <Copy width={14} height={14} /><span>复制比赛</span>
+                </button>
+              ) : null}
+              <button className="dc-menu-item" onClick={async () => {
+                setMenuOpen(false);
+                setAuditOpen(true);
+                setAuditLoading(true);
+                try {
+                  const rows = await api.listContestAudits(contest.id, { limit: 30 });
+                  setAuditRows(rows || []);
+                  if (!rows?.length) toast('info', '暂无运维审计记录');
+                } catch (e) {
+                  setAuditRows([]);
+                  toast('error', e instanceof Error ? e.message : String(e));
+                } finally {
+                  setAuditLoading(false);
+                }
+              }}>
+                <History width={14} height={14} /><span>运维审计</span>
+              </button>
+              {contest.status === 'running' || contest.status === 'ended' ? (
+                <button className="dc-menu-item" onClick={async () => {
+                  setMenuOpen(false);
+                  try {
+                    await api.recomputeContestStandings(contest.id);
+                    toast('success', '榜单已重算');
+                  } catch (e) {
+                    toast('error', e instanceof Error ? e.message : String(e));
+                  }
+                }}>
+                  <BarChart3 width={14} height={14} /><span>重算榜单</span>
+                </button>
+              ) : null}
+              {contest.status === 'running' || contest.status === 'ended' || contest.status === 'archived' ? (
+                <button className="dc-menu-item" onClick={() => {
+                  setMenuOpen(false);
+                  const token = getToken() || '';
+                  const url = api.exportContestStandingsUrl(contest.id);
+                  // 使用隐藏 a + fetch blob 以带 Authorization
+                  void (async () => {
+                    try {
+                      const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+                      if (!res.ok) throw new Error(await res.text() || `导出失败 (${res.status})`);
+                      const blob = await res.blob();
+                      const objectUrl = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = objectUrl;
+                      a.download = `contest-${contest.id}-standings.csv`;
+                      document.body.appendChild(a);
+                      a.click();
+                      a.remove();
+                      URL.revokeObjectURL(objectUrl);
+                      toast('success', '成绩已导出');
+                    } catch (e) {
+                      toast('error', e instanceof Error ? e.message : String(e));
+                    }
+                  })();
+                }}>
+                  <Download width={14} height={14} /><span>导出成绩 CSV</span>
+                </button>
+              ) : null}
+              {/* v2: 仅 waiting(未开始)和 ended 可删除 */}
+              {contest.status === 'waiting' || contest.status === 'ended' ? (
+                <button className="dc-menu-item danger" onClick={() => { setMenuOpen(false); setConfirmAction('delete'); }}>
+                  <Trash2 width={14} height={14} /><span>删除比赛</span>
+                </button>
+              ) : null}
+              {contest.status !== 'archived' ? (
+                <button className="dc-menu-item danger" onClick={() => { setMenuOpen(false); setConfirmAction('archive'); }}>
+                  <Archive width={14} height={14} /><span>归档比赛</span>
+                </button>
+              ) : null}
+            </div>,
+            document.body,
+          ) : null}
+        </div>
+      </div>
+
+      {/* v2: 移除发布确认框 */}
+      <ConfirmDialog
+        open={confirmAction === 'archive'}
+        title="归档比赛"
+        detail="归档后比赛会从主工作列表移入历史区。当前版本后端尚未提供恢复接口，请确认这是最终操作。"
+        confirmText="确认归档"
+        danger
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={() => { void runAction('archive'); }}
+      />
+      <ConfirmDialog
+        open={confirmAction === 'delete'}
+        title="删除比赛"
+        detail="删除后不可恢复，将同时清理赛题关联与报名记录。仅草稿/已归档可删除。"
+        confirmText="确认删除"
+        danger
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={() => { void runAction('delete'); }}
+      />
+      <Modal
+        title={`运维审计 · ${contest.title}`}
+        open={auditOpen}
+        onClose={() => setAuditOpen(false)}
+        wide
+        footer={<Button className="btn-ghost btn-sm" onClick={() => setAuditOpen(false)}>关闭</Button>}
+      >
+        {auditLoading ? (
+          <div className="muted">正在加载审计记录…</div>
+        ) : !auditRows.length ? (
+          <div className="muted">暂无运维审计记录</div>
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th style={{ width: 170 }}>时间</th>
+                  <th style={{ width: 140 }}>操作人</th>
+                  <th style={{ width: 120 }}>动作</th>
+                  <th>详情</th>
+                </tr>
+              </thead>
+              <tbody>
+                {auditRows.map((row) => (
+                  <tr key={row.id}>
+                    <td className="mono t-xs">{row.createdAt ? new Date(row.createdAt).toLocaleString('zh-CN') : '—'}</td>
+                    <td>{row.actorRealName || row.actorUsername || row.actorId || 'system'}</td>
+                    <td><span className="badge ghost">{row.action}</span></td>
+                    <td className="muted t-xs mono">{row.detail ? JSON.stringify(row.detail) : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Modal>
+    </>
+  );
+}
+
+function emptyTitle(tab: ContestTab) {
+  return ({
+    running: '当前没有进行中的比赛',
+    waiting: '当前没有未开始的比赛',
+    ended: '当前没有已结束的比赛',
+    archived: '当前没有已归档的比赛',
+    all: '当前还没有比赛',
+  } as const)[tab];
+}
+
+function emptyDetail(tab: ContestTab, scope: 'admin' | 'super') {
+  if (scope === 'super') {
+    return ({
+      running: '开赛后的全站比赛会出现在这里，便于赛中统一治理。',
+      waiting: '已创建但尚未开始的比赛会出现在这里。',
+      ended: '结束但未归档的比赛会保留在这里。',
+      archived: '归档后的历史比赛会汇总在这里。',
+      all: '全站比赛列表会在这里展示。',
+    } as const)[tab];
+  }
+  return ({
+    running: '你已创建并正在进行的比赛会出现在这里。',
+    waiting: '已创建但尚未开始的比赛会出现在这里。',
+    ended: '结束后的比赛会保留在这里，便于复盘与复用。',
+    archived: '归档后的历史比赛会汇总在这里。',
+    all: '你创建和维护的全部比赛都会汇总在这里。',
+  } as const)[tab];
+}

@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>工作台 · EduOJ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/oj.css">
+<style>
+  .dash{display:grid;grid-template-columns:1fr 320px;gap:20px;align-items:start;margin-top:20px}
+  @media(max-width:1080px){.dash{grid-template-columns:1fr}}
+  .greet{display:flex;align-items:flex-end;gap:14px;margin-bottom:20px}
+  .greet h2{font-size:24px;font-weight:800;letter-spacing:-.6px}
+  .greet p{color:var(--ink-3);font-size:13.5px;margin-top:5px;display:flex;align-items:center;gap:7px}
+  .greet p [data-lucide]{width:15px;height:15px;color:var(--tle)}
+  .greet .sp{flex:1}
+
+  /* in-progress list rows */
+  .task-row{display:flex;align-items:center;gap:13px;padding:14px 18px;border-bottom:1px solid var(--line)}
+  .task-row:last-child{border-bottom:none}
+  .task-row .tico{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;flex:none;background:var(--brand-soft);color:var(--brand)}
+  .task-row .tico.c{background:var(--tle-soft);color:var(--tle-ink)}
+  .task-row .body{min-width:0;flex:1}
+  .task-row .body b{font-size:14px;font-weight:650;display:block}
+  .task-row .body small{color:var(--ink-3);font-size:12.5px;display:flex;align-items:center;gap:6px;margin-top:3px}
+  .task-row .body small [data-lucide]{width:13px;height:13px;color:var(--ink-4)}
+
+  /* recommended problems */
+  .rec-row{display:flex;align-items:center;gap:12px;padding:13px 18px;border-bottom:1px solid var(--line);transition:.1s}
+  .rec-row:last-child{border-bottom:none}
+  .rec-row:hover{background:var(--panel-2)}
+  .rec-row .t{flex:1;min-width:0}
+  .rec-row .t a{font-weight:600;font-size:13.5px}
+  .rec-row .t a:hover{color:var(--brand)}
+  .rec-row .t .m{display:flex;align-items:center;gap:7px;margin-top:5px;flex-wrap:wrap}
+
+  /* daily highlight */
+  .daily{background:linear-gradient(155deg,var(--brand-2),#6d72ff);color:#fff;border:none;overflow:hidden;position:relative}
+  .daily::after{content:"";position:absolute;right:-30px;top:-30px;width:150px;height:150px;border-radius:50%;background:rgba(255,255,255,.08)}
+  .daily .lbl{font-size:11px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;color:rgba(255,255,255,.72);display:flex;align-items:center;gap:7px}
+  .daily .lbl [data-lucide]{width:15px;height:15px}
+  .daily h3{font-size:19px;font-weight:780;letter-spacing:-.3px;margin:12px 0 6px}
+  .daily .meta{font-size:12.5px;color:rgba(255,255,255,.8);position:relative;z-index:1}
+  .daily .dchips{display:flex;gap:7px;margin:14px 0 16px;position:relative;z-index:1}
+  .daily .dchips span{background:rgba(255,255,255,.16);color:#fff;font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:7px}
+  .daily .btn-white{background:#fff;color:var(--brand-ink);position:relative;z-index:1}
+  .daily .btn-white:hover{background:#f3f3ff}
+
+  /* mini bar chart */
+  .bars{display:flex;align-items:flex-end;gap:9px;height:96px;padding:6px 2px 0}
+  .bars .col{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end}
+  .bars .col .bar{width:100%;border-radius:5px 5px 2px 2px;background:var(--brand-soft-2);min-height:4px;transition:.15s}
+  .bars .col.today .bar{background:var(--brand)}
+  .bars .col small{font-size:10.5px;color:var(--ink-4);font-weight:600}
+  .bars .col b{font-size:11px;color:var(--ink-3);font-variant-numeric:tabular-nums}
+
+  /* announcements */
+  .ann{display:flex;gap:11px;padding:13px 0;border-bottom:1px solid var(--line)}
+  .ann:last-child{border-bottom:none;padding-bottom:0}
+  .ann .av{flex:none}
+  .ann .c b{font-size:13px;font-weight:650}
+  .ann .c p{font-size:12.5px;color:var(--ink-2);line-height:1.55;margin:4px 0 5px}
+  .ann .c small{font-size:11.5px;color:var(--ink-4);display:flex;align-items:center;gap:5px}
+  .ann .c small [data-lucide]{width:12px;height:12px}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span class="mark"><i data-lucide="braces"></i></span><span class="name">Edu<span>OJ</span></span></div>
+    <nav class="nav-group">
+      <div class="lbl">学习</div>
+      <a class="nav-item active" href="index.html"><i data-lucide="layout-dashboard"></i>工作台</a>
+      <a class="nav-item" href="problems.html"><i data-lucide="list-checks"></i>题库</a>
+      <a class="nav-item" href="contests.html"><i data-lucide="trophy"></i>比赛</a>
+      <a class="nav-item" href="homework.html"><i data-lucide="notebook-pen"></i>作业<span class="tag-num">2</span></a>
+      <a class="nav-item" href="course.html"><i data-lucide="graduation-cap"></i>我的课程</a>
+      <a class="nav-item" href="ranking.html"><i data-lucide="bar-chart-3"></i>排行榜</a>
+      <a class="nav-item" href="profile.html"><i data-lucide="user-round"></i>个人主页</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">教师</div>
+      <a class="nav-item" href="teacher.html"><i data-lucide="gauge"></i>教学看板</a>
+      <a class="nav-item" href="teacher-problem.html"><i data-lucide="file-pen-line"></i>题目管理</a>
+      <a class="nav-item" href="teacher-homework.html"><i data-lucide="clipboard-check"></i>作业与批改</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">切换角色</div>
+      <a class="nav-item" href="index.html"><i data-lucide="user-round"></i>学生</a>
+      <a class="nav-item" href="teacher.html"><i data-lucide="graduation-cap"></i>教师</a>
+      <a class="nav-item" href="admin-dashboard.html"><i data-lucide="shield"></i>管理员</a>
+      <a class="nav-item" href="admin-system.html"><i data-lucide="shield-check"></i>超管</a>
+    </nav>
+    <div class="foot">
+      <div class="user-mini">
+        <span class="avatar sm">陈</span>
+        <span class="meta"><b>陈思远</b><small>计算机2301 · 学生</small></span>
+        <i data-lucide="chevrons-up-down"></i>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb"><span>学习</span><i data-lucide="chevron-right"></i><span>工作台</span></div>
+      <div class="sp"></div>
+      <div class="searchbox"><i data-lucide="search"></i><input placeholder="搜索题目、比赛、用户"><span class="kbd">⌘K</span></div>
+      <button class="btn btn-icon btn-ghost"><i data-lucide="bell"></i></button>
+    </header>
+
+    <main class="content narrow">
+      <div class="greet">
+        <div>
+          <h2>下午好，陈思远</h2>
+          <p><i data-lucide="flame"></i>6 月 30 日 · 周二 · 你已连续打卡 12 天</p>
+        </div>
+        <div class="sp"></div>
+        <a href="problems.html" class="btn btn-primary"><i data-lucide="play"></i>开始刷题</a>
+      </div>
+
+      <!-- stat tiles -->
+      <div class="grid grid-4">
+        <div class="card stat">
+          <div class="top"><span class="ico"><i data-lucide="circle-check"></i></span>已解决题目</div>
+          <div class="num">316<span class="delta up">+5 本周</span></div>
+        </div>
+        <div class="card stat">
+          <div class="top"><span class="ico"><i data-lucide="trending-up"></i></span>当前 Rating</div>
+          <div class="num">1647<span class="delta up">+23</span></div>
+        </div>
+        <div class="card stat">
+          <div class="top"><span class="ico"><i data-lucide="send"></i></span>本月提交</div>
+          <div class="num">142<span class="delta up">通过率 68%</span></div>
+        </div>
+        <div class="card stat">
+          <div class="top"><span class="ico"><i data-lucide="medal"></i></span>班级排名</div>
+          <div class="num">4<span class="delta" style="color:var(--ink-3)">/ 40</span></div>
+        </div>
+      </div>
+
+      <div class="dash">
+        <!-- LEFT -->
+        <div class="flex col gap-16">
+          <div class="card">
+            <div class="card-hd">
+              <i data-lucide="loader" style="color:var(--brand)"></i>
+              <h3>进行中</h3>
+              <div class="sp"></div>
+              <span class="muted t-xs">2 项作业 · 1 场比赛</span>
+            </div>
+            <div class="task-row">
+              <span class="tico"><i data-lucide="notebook-pen"></i></span>
+              <div class="body">
+                <b>作业六 · 二叉树的遍历与重建</b>
+                <small><i data-lucide="graduation-cap"></i>数据结构 · 王立群老师 <span class="dot-sep">·</span> 完成 3 / 5 题</small>
+              </div>
+              <span class="badge tle"><i data-lucide="clock"></i>还剩 1 天</span>
+              <a href="homework.html" class="btn btn-sm btn-soft">继续</a>
+            </div>
+            <div class="task-row">
+              <span class="tico"><i data-lucide="notebook-pen"></i></span>
+              <div class="body">
+                <b>作业五 · 栈与队列的应用</b>
+                <small><i data-lucide="graduation-cap"></i>数据结构 · 王立群老师 <span class="dot-sep">·</span> 完成 4 / 6 题</small>
+              </div>
+              <span class="badge gray"><i data-lucide="calendar"></i>还剩 4 天</span>
+              <a href="homework.html" class="btn btn-sm btn-soft">继续</a>
+            </div>
+            <div class="task-row">
+              <span class="tico c"><i data-lucide="trophy"></i></span>
+              <div class="body">
+                <b>第 9 届校赛 · 个人排位赛 (第 3 场)</b>
+                <small><i data-lucide="users"></i>已报名 286 人 <span class="dot-sep">·</span> 当前排名 第 31 名</small>
+              </div>
+              <span class="badge live">进行中</span>
+              <a href="contest.html" class="btn btn-sm btn-primary">继续</a>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-hd">
+              <i data-lucide="target" style="color:var(--brand)"></i>
+              <h3>推荐练习</h3>
+              <div class="sp"></div>
+              <span class="muted t-xs">根据你的薄弱知识点</span>
+            </div>
+            <div id="recs"></div>
+          </div>
+        </div>
+
+        <!-- RIGHT -->
+        <div class="flex col gap-16">
+          <div class="card card-pad daily">
+            <div class="lbl"><i data-lucide="zap"></i>每日一题</div>
+            <h3>最长回文子串</h3>
+            <div class="meta">已有 1,284 人尝试 · 通过率 39.2%</div>
+            <div class="dchips"><span>中等</span><span>动态规划</span><span>字符串</span></div>
+            <a href="problem.html" class="btn btn-white btn-block"><i data-lucide="play"></i>去挑战</a>
+          </div>
+
+          <div class="card">
+            <div class="card-hd">
+              <i data-lucide="bar-chart-3" style="color:var(--brand)"></i>
+              <h3>提交活动</h3>
+              <div class="sp"></div>
+              <span class="muted t-xs">近 7 天</span>
+            </div>
+            <div class="card-bd">
+              <div class="bars" id="bars"></div>
+            </div>
+          </div>
+
+          <div class="card card-pad">
+            <div class="flex items-center gap-10 mb-12">
+              <i data-lucide="megaphone" style="color:var(--brand)"></i>
+              <b class="t-sm">公告</b>
+            </div>
+            <div class="ann">
+              <span class="avatar sm g4 av">王</span>
+              <div class="c">
+                <b>王立群</b>
+                <p>作业六将于本周四 23:59 截止，请尽快完成二叉树重建部分，重建题为本章重点考点。</p>
+                <small><i data-lucide="clock"></i>2 小时前 · 数据结构</small>
+              </div>
+            </div>
+            <div class="ann">
+              <span class="avatar sm g5 av">李</span>
+              <div class="c">
+                <b>李慧敏</b>
+                <p>第 9 届校赛个人排位赛第 3 场今晚 20:00 开始，排位前 16 名晋级总决赛，欢迎参与。</p>
+                <small><i data-lucide="clock"></i>昨天 · 竞赛组</small>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="assets/oj.js"></script>
+<script>
+  const recs = [
+    ['图论 · 拓扑排序','course-schedule','mid','中等','图论',31.4],
+    ['课程表 II','course-schedule-2','mid','中等','拓扑排序',42.8],
+    ['岛屿数量','num-islands','mid','中等','并查集',48.6],
+    ['零钱兑换','coin-change','mid','中等','动态规划',39.1],
+  ];
+  document.getElementById('recs').innerHTML = recs.map(r=>{
+    const [title,,dk,dl,kp,acc] = r;
+    return `<div class="rec-row">
+      <span class="ddot ${dk}"></span>
+      <div class="t">
+        <a href="problem.html">${title}</a>
+        <div class="m"><span class="diff ${dk}">${dl}</span><span class="tag kp">${kp}</span><span class="muted t-xs tabnum">正确率 ${acc}%</span></div>
+      </div>
+      <a href="problem.html" class="btn btn-sm btn-ghost"><i data-lucide="chevron-right"></i></a>
+    </div>`;
+  }).join('');
+
+  const sub = [
+    ['周三',6,38],['周四',11,69],['周五',4,25],['周六',16,100],
+    ['周日',9,56],['周一',13,81],['今天',7,44]
+  ];
+  document.getElementById('bars').innerHTML = sub.map((s,i)=>{
+    const [d,n,h] = s;
+    const today = i===sub.length-1 ? ' today' : '';
+    return `<div class="col${today}"><b>${n}</b><div class="bar" style="height:${h}%"></div><small>${d}</small></div>`;
+  }).join('');
+
+  window.ojIcons();
+</script>
+</body>
+</html>

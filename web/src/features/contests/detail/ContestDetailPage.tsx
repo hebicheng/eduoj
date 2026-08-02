@@ -1,0 +1,714 @@
+import { contestIsFrozen } from '../components/contestManageCells';
+import {
+  BarChart3,
+  Calendar,
+  History,
+  ListChecks,
+  Megaphone,
+  MessageSquareText,
+  Minimize2,
+  Timer,
+  Trophy,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api } from '../../../shared/api';
+import { navigate } from '../../../shared/lib/router';
+import { normalizeProblemIdLike } from '../../../shared/lib/problemIdentity';
+import { Button, EmptyState, Modal } from '../../../shared/ui';
+import type { Contest, ContestAnnouncement, ContestClarification, ContestProblemListItem, Submission, User } from '../../../shared/types';
+import { contestProblemHref, formatCountdown, formatContestPeriod } from '../utils/contest';
+import { mapStandingBoard } from '../utils/standings';
+import type { ContestStandingBoard } from '../../../shared/types';
+import { AnnouncementsTab } from './components/AnnouncementsTab';
+import { ClarificationsTab } from './components/ClarificationsTab';
+import { OverviewTab } from './components/OverviewTab';
+import { ProblemsTab } from './components/ProblemsTab';
+import { StandingTab } from './components/StandingTab';
+import { SubmissionsTab } from './components/SubmissionsTab';
+
+type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
+type Tab = 'overview' | 'problems' | 'standing' | 'submissions' | 'announcements' | 'clarifications' | 'proctor';
+type SubmissionQuery = { pageNo: number; pageSize: number; problemId?: string; verdict?: string; keyword?: string; scope?: 'official' | 'admin_test' };
+
+const EXAM_EVENT_COPY: Record<string, { title: string; description: string; risk?: boolean }> = {
+  entered: { title: '进入考试', description: '考生确认进入考试工作台。' },
+  reentered: { title: '重新进入', description: '考生恢复已有考试会话。' },
+  client_registered: { title: '客户端登记', description: '本场会话登记了一个浏览器客户端。' },
+  concurrent_client_detected: { title: '多端同时在线', description: '检测到同一会话存在其他活跃浏览器客户端。', risk: true },
+  network_changed: { title: '网络变化', description: '考试期间观测到的网络身份发生变化。', risk: true },
+  client_changed: { title: '设备画像变化', description: '浏览器或操作系统信息发生变化。', risk: true },
+  page_hidden: { title: '页面切入后台', description: '考试页面被切换到后台或隐藏。', risk: true },
+  page_visible: { title: '页面恢复前台', description: '考试页面重新变为可见。' },
+  window_blurred: { title: '窗口失焦', description: '浏览器焦点离开考试窗口。', risk: true },
+  window_focused: { title: '窗口重新聚焦', description: '浏览器焦点回到考试窗口。' },
+  paste_detected: { title: '检测到粘贴', description: '考试工作台中发生了粘贴操作。', risk: true },
+  navigation_attempted: { title: '尝试离开页面', description: '考试工作台记录到导航/离开尝试。', risk: true },
+  page_unloaded: { title: '页面卸载', description: '页面正在关闭或跳转离开。', risk: true },
+  network_offline: { title: '网络断开', description: '浏览器报告网络连接已断开。', risk: true },
+  network_online: { title: '网络恢复', description: '浏览器报告网络连接已恢复。' },
+  handed_in: { title: '交卷', description: '考生主动交卷，会话已结束。' },
+  auto_ended: { title: '考试自动结束', description: '比赛/考试时间结束，系统自动结束会话。' },
+};
+
+function examEventCopy(type: string) {
+  return EXAM_EVENT_COPY[type] ?? { title: type, description: '考试工作台审计事件。' };
+}
+
+function examEventDetail(detail?: Record<string, unknown>) {
+  if (!detail || !Object.keys(detail).length) return '';
+  return Object.entries(detail).map(([key, value]) => `${key}: ${typeof value === 'object' ? JSON.stringify(value) : String(value)}`).join('\n');
+}
+
+function tabFromLocation(): Tab {
+  const requested = new URLSearchParams(window.location.search).get('tab');
+  return requested === 'problems' || requested === 'standing' || requested === 'submissions' || requested === 'proctor'
+    || requested === 'announcements' || requested === 'clarifications'
+    ? requested
+    : 'overview';
+}
+
+function contestStatusBadge(status: Contest['status']) {
+  switch (status) {
+    case 'running':
+      return <span className="badge live">进行中</span>;
+    case 'waiting':
+      return <span className="badge upcoming">未开始</span>;
+    case 'ended':
+      return <span className="badge ended">已结束</span>;
+    case 'archived':
+      return <span className="badge ghost">已归档</span>;
+    default:
+      return <span className="badge ghost">{status}</span>;
+  }
+}
+
+export function ContestDetailPage({ user, contestId, courseId, toast }: { user: User; contestId: string; courseId?: string; toast: ToastFn }) {
+  const [contest, setContest] = useState<Contest | null>(null);
+  const [submissions, setSubmissions] = useState<Submission[]>([]);
+  const [submissionQuery, setSubmissionQuery] = useState<SubmissionQuery>({ pageNo: 1, pageSize: 20, scope: 'official' });
+  const submissionQueryRef = useRef(submissionQuery);
+  const [submissionTotal, setSubmissionTotal] = useState(0);
+  const [contestProblems, setContestProblems] = useState<ContestProblemListItem[]>([]);
+  const contestRef = useRef(contest);
+  useEffect(() => { contestRef.current = contest; }, [contest]);
+  useEffect(() => { submissionQueryRef.current = submissionQuery; }, [submissionQuery]);
+  const [tab, setTab] = useState<Tab>(tabFromLocation);
+  const tabRef = useRef(tab);
+  const phaseRef = useRef<Contest['status'] | null>(null);
+  useEffect(() => { tabRef.current = tab; }, [tab]);
+  const [now, setNow] = useState(() => Date.now());
+  const [pageFull, setPageFull] = useState(false);
+
+  const [announcements, setAnnouncements] = useState<ContestAnnouncement[]>([]);
+  const [clarifications, setClarifications] = useState<ContestClarification[]>([]);
+  const [pwdOpen, setPwdOpen] = useState(false);
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [pendingEnter, setPendingEnter] = useState(false);
+  const [examEntryProblemId, setExamEntryProblemId] = useState<string | null>(null);
+  const [standingBoard, setStandingBoard] = useState<ContestStandingBoard | null>(null);
+  const [standingLoading, setStandingLoading] = useState(false);
+  const [includeVirtual, setIncludeVirtual] = useState(false);
+  const [proctorRows, setProctorRows] = useState<Array<Record<string, unknown>>>([]);
+  const [proctorSummary, setProctorSummary] = useState<Record<string, number>>({});
+  const [proctorCandidateId, setProctorCandidateId] = useState<string | null>(null);
+  const [proctorEvents, setProctorEvents] = useState<Array<{ id: string; type: string; problemId?: string | null; problemLabel?: string | null; receivedAt?: string; detail?: Record<string, unknown> }>>([]);
+  const effectiveAccessRef = useRef<Contest['access'] | undefined>(undefined);
+
+  // 刷新提交记录(供轮询调用)
+  const refreshSubmissions = useCallback((query = submissionQueryRef.current) => {
+    const target = contestRef.current;
+    if (!target) return;
+    const eff = effectiveAccessRef.current;
+    const canLoadSubs = Boolean(eff?.canViewContent);
+    if (!canLoadSubs) {
+      setSubmissions([]);
+      setSubmissionTotal(0);
+      return;
+    }
+    api.listContestSubmissions(contestId, query)
+      .then((page) => {
+        setSubmissions(page.items);
+        setSubmissionTotal(page.total);
+        setSubmissionQuery((current) => ({ ...current, pageNo: page.pageNo, pageSize: page.pageSize }));
+      })
+      .catch(() => { setSubmissions([]); setSubmissionTotal(0); });
+  }, [contestId]);
+  const refreshAnnouncements = useCallback(() => {
+    if (contestRef.current?.access?.canViewContent) api.listContestAnnouncements(contestId).then(setAnnouncements).catch(() => setAnnouncements([]));
+  }, [contestId]);
+  const refreshClarifications = useCallback(() => {
+    if (contestRef.current?.access?.canViewContent) api.listContestClarifications(contestId).then(setClarifications).catch(() => setClarifications([]));
+  }, [contestId]);
+  const refreshContest = useCallback(() => {
+    return api.getContest(contestId).then((target) => {
+      setContest(target);
+      return target;
+    }).catch(() => undefined);
+  }, [contestId]);
+  const refreshContestProblems = useCallback(() => {
+    if (contestRef.current?.access?.canViewContent) api.listContestProblems(contestId).then(setContestProblems).catch(() => setContestProblems([]));
+  }, [contestId]);
+
+  const loadStandings = useCallback(() => {
+    if (!contestRef.current?.access?.canViewContent) {
+      setStandingBoard(null);
+      return;
+    }
+    setStandingLoading(true);
+    api.getContestStandings(contestId, { includeVirtual })
+      .then((board) => setStandingBoard(board))
+      .catch(() => setStandingBoard({ frozen: false, rows: [] }))
+      .finally(() => setStandingLoading(false));
+  }, [contestId, includeVirtual]);
+
+  useEffect(() => {
+    if (tab !== 'proctor' || !contest?.examMode || !effectiveAccessRef.current?.canManage) return;
+    const refresh = () => api.getContestExamProctor(contestId).then((data) => {
+      setProctorRows(data.rows);
+      setProctorSummary((data.summary as Record<string, number> | undefined) ?? {});
+    }).catch(() => {
+      setProctorRows([]);
+      setProctorSummary({});
+    });
+    refresh();
+    const timer = window.setInterval(refresh, 5_000);
+    return () => window.clearInterval(timer);
+  }, [contest?.examMode, contestId, tab]);
+
+  useEffect(() => {
+    if (!proctorCandidateId) { setProctorEvents([]); return; }
+    api.getContestExamProctorEvents(contestId, proctorCandidateId).then(setProctorEvents).catch(() => setProctorEvents([]));
+  }, [contestId, proctorCandidateId]);
+
+  useEffect(() => {
+    api.getContest(contestId).then((target) => {
+      setContest(target);
+      if (target.access?.canJoinVirtual) setIncludeVirtual(false);
+      // 直接进入:未参赛且可进入时自动 enter,创建报名记录(无需用户手动点按钮)
+      if (user && target.access?.canEnter && !target.access?.hasEntered && !target.access?.canManage) {
+        const doEnter = (pwd?: string) => api.enterContest(contestId, pwd ? { password: pwd } : {}).then((saved) => {
+          setContest(saved);
+        }).catch(() => { /* 静默失败:用户仍可浏览基础信息 */ });
+        // 口令比赛需要先弹出口令输入框
+        if (target.visibility === 'password' || target.hasPassword) {
+          setPendingEnter(true);
+          setPwdOpen(true);
+        } else {
+          doEnter();
+        }
+      }
+    }).catch((e) => toast('error', e instanceof Error ? e.message : String(e)));
+  }, [user, contestId]);
+
+  useEffect(() => {
+    if (!contest?.access?.canViewContent) {
+      setAnnouncements([]);
+      setClarifications([]);
+      setSubmissions([]);
+      setSubmissionTotal(0);
+      setStandingBoard(null);
+      return;
+    }
+    refreshAnnouncements();
+    refreshClarifications();
+    if (tab === 'problems') refreshContestProblems();
+    if (tab === 'standing') loadStandings();
+    if (tab === 'submissions') refreshSubmissions();
+  }, [contest?.access?.canViewContent, tab, loadStandings, refreshAnnouncements, refreshClarifications, refreshContestProblems, refreshSubmissions]);
+
+  // 倒计时实时更新:每秒 tick 一次触发重渲染
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // 公告、答疑始终轮询以维护角标；其余数据仅在对应 Tab 可见时轮询。
+  useEffect(() => {
+    const refreshVisibleData = () => {
+      refreshContest();
+      refreshAnnouncements();
+      refreshClarifications();
+      if (tabRef.current === 'problems') refreshContestProblems();
+      if (tabRef.current === 'standing') loadStandings();
+      if (tabRef.current === 'submissions') refreshSubmissions();
+    };
+    refreshVisibleData();
+    const pollTimer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      refreshVisibleData();
+    }, 20_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refreshVisibleData();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(pollTimer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [loadStandings, refreshAnnouncements, refreshClarifications, refreshContest, refreshContestProblems, refreshSubmissions]);
+
+  const activateTab = (nextTab: Tab) => {
+    const examMode = Boolean(contest?.examMode);
+    const canManage = Boolean(effectiveAccessRef.current?.canManage);
+    // 考试模式：提交/榜单/监考仅管理员；考生 URL 深链也拦掉
+    if (examMode && !canManage && (nextTab === 'standing' || nextTab === 'submissions' || nextTab === 'proctor')) {
+      nextTab = 'overview';
+    }
+    setTab(nextTab);
+    if (nextTab === 'overview') refreshContest();
+    if (nextTab === 'problems') refreshContestProblems();
+    if (nextTab === 'standing') loadStandings();
+    if (nextTab === 'submissions') refreshSubmissions();
+    if (nextTab === 'announcements') refreshAnnouncements();
+    if (nextTab === 'clarifications') refreshClarifications();
+  };
+
+  // 本地算 status + effectiveAccess:确保倒计时归零时立刻切换状态和可见性,无需等后端或刷新
+  const { status, effectiveAccess } = useMemo(() => {
+    // 先算 status
+    let status: Contest['status'];
+    if (!contest) {
+      status = 'waiting';
+    } else if (contest.status === 'archived') {
+      status = 'archived';
+    } else {
+      const startMs = new Date(contest.startAt).getTime();
+      const endMs = new Date(contest.endAt).getTime();
+      if (Number.isFinite(startMs) && now < startMs) status = 'waiting';
+      else if (Number.isFinite(endMs) && now >= endMs) status = 'ended';
+      else status = 'running';
+    }
+    // 再算 effectiveAccess
+    const orig = contest?.access;
+    let effectiveAccess: Contest['access'] | undefined;
+    if (!orig) {
+      effectiveAccess = orig;
+    } else if (status === 'waiting' && !orig.canManage) {
+      effectiveAccess = { ...orig, canViewProblems: false, canSubmit: false, reason: orig.reason || '比赛尚未开始' };
+    } else {
+      effectiveAccess = orig;
+    }
+    effectiveAccessRef.current = effectiveAccess;
+    return { status, effectiveAccess };
+  }, [contest, now]);
+
+  // 考试模式：非管理员若从 URL 落到提交/榜单/监考，回落到总览
+  useEffect(() => {
+    if (!contest?.examMode || effectiveAccess?.canManage) return;
+    if (tab === 'standing' || tab === 'submissions' || tab === 'proctor') {
+      setTab('overview');
+    }
+  }, [contest?.examMode, effectiveAccess?.canManage, tab]);
+
+
+  // 倒计时跨越开始/结束边界时，立即从后端重取权威 access，不能等待下一轮轮询。
+  useEffect(() => {
+    if (phaseRef.current === status) return;
+    const previousPhase = phaseRef.current;
+    phaseRef.current = status;
+    void refreshContest().then(() => {
+      if (previousPhase === null) return;
+      if (tabRef.current === 'problems') refreshContestProblems();
+      if (tabRef.current === 'standing') loadStandings();
+      if (tabRef.current === 'submissions') refreshSubmissions();
+      if (tabRef.current === 'announcements') refreshAnnouncements();
+      if (tabRef.current === 'clarifications') refreshClarifications();
+    });
+  }, [loadStandings, refreshAnnouncements, refreshClarifications, refreshContest, refreshContestProblems, refreshSubmissions, status]);
+
+  if (!contest) return <EmptyState title="正在加载比赛" />;
+
+  const probs = contestProblems;
+  const probLabels = probs.map((item) => item.label);
+  const probLabelMap = Object.fromEntries(probs.map((item) => [normalizeProblemIdLike(item.problemId), item.label]));
+  // v2: 虚拟参赛状态待后端返回,暂为 false
+  const isVirtualSession = false;
+  const virtualEndMs = 0;
+  const countdownTarget = isVirtualSession && virtualEndMs
+    ? virtualEndMs
+    : status === 'waiting'
+      ? new Date(contest.startAt).getTime()
+      : status === 'running'
+        ? new Date(contest.endAt).getTime()
+        : 0;
+  const contestStartMs = new Date(contest.startAt).getTime();
+  const contestEndMs = new Date(contest.endAt).getTime();
+  const contestDurationMs = Math.max(1, contestEndMs - contestStartMs);
+  const remainingProgress = status === 'running'
+    ? Math.max(0, Math.min(1, (contestEndMs - now) / contestDurationMs))
+    : status === 'waiting'
+      ? 1
+      : 0;
+  const ringDashOffset = 100 * (1 - remainingProgress);
+  const cd = formatCountdown(Math.max(0, countdownTarget - now));
+  const countdownLabel = isVirtualSession && virtualEndMs
+    ? (now < virtualEndMs ? '虚拟剩余' : '虚拟已结束')
+    : status === 'waiting'
+      ? '距开始剩余'
+      : status === 'running'
+        ? '距结束剩余'
+        : '比赛状态';
+  const frozen = contestIsFrozen(contest);
+  const boardMe = standingBoard?.me;
+  const myRank = boardMe?.rank ?? null;
+  const mySolved = boardMe?.solved ?? 0;
+  const myPenalty = contest.format === 'OI' ? (boardMe?.totalScore ?? 0) : (boardMe?.penalty ?? 0);
+  const needsPassword = contest.visibility === 'password' || Boolean(contest.hasPassword);
+  const contentLocked = !effectiveAccess?.canViewContent;
+
+  const runVirtualAction = async (pwd?: string) => {
+    setBusy(true);
+    try {
+      const body = pwd ? { password: pwd } : {};
+      const saved = await api.joinVirtualContest(contest.id, body);
+      setContest(saved);
+      setIncludeVirtual(true);
+      toast('success', '已创建虚拟参赛');
+      setPwdOpen(false);
+      setPassword('');
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startVirtualAction = () => {
+    if (needsPassword) {
+      setPwdOpen(true);
+      return;
+    }
+    void runVirtualAction();
+  };
+
+  const standings = mapStandingBoard(standingBoard, probs.map((item) => ({ label: item.label, problemId: item.problemId })));
+  const firstBy = probs.map((_, i) => {
+    const idx = standings.findIndex((r) => {
+      const c = r.cells[i];
+      return c?.state === 'ac' && Boolean(c.first);
+    });
+    if (idx >= 0) return idx;
+    let best = Infinity;
+    let who = -1;
+    standings.forEach((r, ri) => {
+      const c = r.cells[i];
+      if (c.state === 'ac' && (c.tm ?? 0) < best) { best = c.tm ?? 0; who = ri; }
+    });
+    return who;
+  });
+
+  const solveCount = (i: number) => standings.filter((row) => {
+    const cell = row.cells[i];
+    return cell.state === 'ac' || (cell.state === 'score' && cell.score > 0);
+  }).length;
+
+  return (
+    <div className={pageFull ? 'contest-fs' : undefined}>
+      {pageFull ? (
+        <div className="contest-fs-bar">
+          <Trophy style={{ width: 18, height: 18, color: 'var(--brand)' }} />
+          <b className="contest-fs-name">{contest.title}</b>
+          {contestStatusBadge(status)}
+          <span className="muted t-sm">{formatContestPeriod(contest.startAt, contest.endAt)}</span>
+          <span className="cd-pill cd-pill-inline">
+            <Timer style={{ width: 13, height: 13, verticalAlign: -2 }} />
+            {' '}
+            {status === 'waiting' || status === 'running' ? cd : '已结束'}
+          </span>
+          <span className="grow" />
+          <button className="btn btn-ghost btn-sm btn-icon" onClick={() => setPageFull(false)} title="退出全屏">
+            <Minimize2 style={{ width: 15, height: 15 }} />
+          </button>
+        </div>
+      ) : null}
+
+      <div className="contest-body-wrap">
+        <div className={pageFull ? 'card card-pad contest-head contest-head-hidden' : 'card card-pad contest-head'}>
+          <div className="chead">
+            <span className="cmark"><Trophy /></span>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="flex items-center gap-8 wrap">
+                <h2>{contest.title}</h2>
+                {contestStatusBadge(status)}
+              </div>
+              <div className="sub">
+                <span className="m"><Trophy />{contest.format} 赛制</span>
+                <span className="dot-sep" />
+                <span className="m"><Users />参赛 <b className="tabnum">{contest.participants}</b> 人</span>
+                <span className="dot-sep" />
+                <span className="m"><ListChecks />{probs.length} 题</span>
+                <span className="dot-sep" />
+                <span className="m"><Calendar />{formatContestPeriod(contest.startAt, contest.endAt)}</span>
+              </div>
+            </div>
+            <div className="cd-pill">
+              {status === 'running' ? (
+                <svg className="ring" viewBox="0 0 36 36" role="img" aria-label={`${Math.round(remainingProgress * 100)}% 比赛时间剩余`}>
+                  <circle cx="18" cy="18" r="15.9" fill="none" stroke="rgba(90,95,224,.18)" strokeWidth="3.4" />
+                  <circle cx="18" cy="18" r="15.9" fill="none" stroke="#5a5fe0" strokeWidth="3.4" strokeDasharray="100" strokeDashoffset={ringDashOffset} strokeLinecap="round" transform="rotate(-90 18 18)" className="contest-countdown-ring" />
+                </svg>
+              ) : null}
+              <div>
+                <div className="lbl"><Timer style={{ width: 13, height: 13, verticalAlign: -1 }} /> {countdownLabel}</div>
+                <div className="cd">{status === 'waiting' || status === 'running' ? cd : '已结束'}</div>
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-8 wrap mt-12">
+            {contest.access?.canJoinVirtual ? (
+              <Button className="btn-ghost btn-sm" icon={<History />} disabled={busy} onClick={startVirtualAction}>
+                虚拟参赛
+              </Button>
+            ) : null}
+            {effectiveAccess?.reason && !effectiveAccess?.canViewProblems ? <span className="muted t-sm">{effectiveAccess.reason}</span> : null}
+            {status === 'waiting' && !effectiveAccess?.canSubmit ? (
+              <span className="muted t-sm">比赛开始前可查看信息,开始后自动开放提交。</span>
+            ) : null}
+          </div>
+        </div>
+
+        {contentLocked ? (
+          <div className="card card-pad mt-20">
+            <h3>比赛内容已锁定</h3>
+            <p className="muted mt-8">输入正确口令并成功进入比赛后，题目、榜单、提交记录、公告和答疑才会开放。</p>
+            {user && effectiveAccess?.canEnter ? (
+              <Button className="btn-primary mt-16" onClick={() => { setPendingEnter(true); setPwdOpen(true); }}>输入口令进入比赛</Button>
+            ) : null}
+          </div>
+        ) : null}
+
+        {!contentLocked && pageFull ? null : !contentLocked ? (
+          <div className="tabs mt-20">
+            <button className={tab === 'overview' ? 'active' : ''} onClick={() => activateTab('overview')}><BarChart3 />总览</button>
+            <button className={tab === 'problems' ? 'active' : ''} onClick={() => activateTab('problems')}><ListChecks />题目</button>
+            {(!contest.examMode || effectiveAccess?.canManage) ? <button className={tab === 'standing' ? 'active' : ''} onClick={() => activateTab('standing')}><Trophy />排行榜</button> : null}
+            {(!contest.examMode || effectiveAccess?.canManage) ? <button className={tab === 'submissions' ? 'active' : ''} onClick={() => activateTab('submissions')}><History />提交记录</button> : null}
+            {!contest.examMode ? <button className={tab === 'announcements' ? 'active' : ''} onClick={() => activateTab('announcements')}>
+              <Megaphone />公告{announcements.length ? ` · ${announcements.length}` : ''}
+            </button> : null}
+            {!contest.examMode ? <button className={tab === 'clarifications' ? 'active' : ''} onClick={() => activateTab('clarifications')}>
+              <MessageSquareText />答疑{clarifications.length ? ` · ${clarifications.length}` : ''}
+            </button> : null}
+            {contest.examMode && effectiveAccess?.canManage ? <button className={tab === 'proctor' ? 'active' : ''} onClick={() => activateTab('proctor')}><Users />考试台</button> : null}
+          </div>
+        ) : null}
+
+        {!contentLocked && tab === 'overview' ? (
+          <OverviewTab contest={contest} />
+        ) : null}
+
+        {!contentLocked && tab === 'problems' ? (
+          status === 'waiting' && !effectiveAccess?.canManage ? (
+            <EmptyState title="比赛尚未开始" detail="比赛题目将在比赛开始后开放。" />
+          ) : (
+            <ProblemsTab contest={contest} problems={contestProblems} myRank={myRank} mySolved={mySolved} myPenalty={myPenalty} user={user} courseId={courseId} toast={toast} onContestChange={setContest} effectiveAccess={effectiveAccess} onOpenProblem={(problemId) => {
+              if (contest.examMode && !effectiveAccess?.canManage) setExamEntryProblemId(problemId);
+              else navigate(contestProblemHref(contest.id, problemId, courseId));
+            }} />
+          )
+        ) : null}
+
+        {!contentLocked && tab === 'proctor' && contest.examMode && effectiveAccess?.canManage ? (
+          <div className="mt-16 card card-pad">
+            <div className="flex items-center justify-between wrap gap-8">
+              <div>
+                <h3>考试台</h3>
+                <p className="muted t-sm">在线状态由心跳维护（约 15 秒一次，60 秒无心跳视为离线）。审计信号仅供人工复核，不会自动判定违规。</p>
+              </div>
+              <span className="muted t-sm">每 5 秒刷新 · 共 {proctorRows.length} 人</span>
+            </div>
+            <div className="exam-proctor-summary">
+              <div className="exam-proctor-summary-card"><span>在线</span><b>{Number(proctorSummary.online ?? proctorRows.filter((row) => row.online || (!row.offline && row.presence !== 'ended')).length)}</b></div>
+              <div className="exam-proctor-summary-card"><span>离线</span><b>{Number(proctorSummary.offline ?? proctorRows.filter((row) => row.presence === 'offline' || (row.offline && !row.handedIn)).length)}</b></div>
+              <div className="exam-proctor-summary-card"><span>已交卷</span><b>{Number(proctorSummary.handedIn ?? proctorRows.filter((row) => Boolean(row.handedIn) || row.status === 'ended').length)}</b></div>
+              <div className="exam-proctor-summary-card"><span>待复核</span><b>{Number(proctorSummary.needsReview ?? proctorRows.filter((row) => Number(row.riskEventCount ?? 0) > 0).length)}</b></div>
+            </div>
+            <div className="exam-proctor-grid">
+              {proctorRows.map((row) => {
+                const client = (row.client as Record<string, unknown> | undefined) ?? {};
+                const candidate = (row.candidate as Record<string, unknown> | undefined) ?? {};
+                const name = String(candidate.realName || candidate.username || row.userId);
+                const identity = [candidate.studentNo, candidate.className].filter(Boolean).join(' · ');
+                const riskCount = Number(row.riskEventCount ?? 0);
+                const presence = String(row.presence || (row.handedIn || row.status === 'ended' ? 'ended' : row.offline ? 'offline' : 'online'));
+                const stateLabel = presence === 'ended' ? '已交卷' : presence === 'offline' ? '离线' : '在线';
+                const currentLabel = row.currentProblemLabel
+                  ? String(row.currentProblemLabel)
+                  : row.currentProblemId == null
+                    ? '未打开'
+                    : `P${String(row.currentProblemId)}`;
+                return (
+                  <button
+                    key={String(row.userId)}
+                    className={`exam-proctor-card ${presence === 'offline' ? 'offline' : ''} ${presence === 'ended' ? 'ended' : ''} ${riskCount ? 'risk' : ''}`}
+                    onClick={() => setProctorCandidateId(String(row.userId))}
+                  >
+                    <div className="exam-proctor-card-top">
+                      <span className="exam-proctor-avatar">{name.slice(0, 1).toUpperCase()}</span>
+                      <div className="exam-proctor-name">
+                        <b>{name}</b>
+                        <span>{identity || String(candidate.username || `ID ${row.userId}`)}</span>
+                      </div>
+                      <span className={`exam-proctor-state ${presence}`}>{stateLabel}</span>
+                    </div>
+                    <div className="exam-proctor-card-meta">
+                      <div><span>当前题目</span><b>{currentLabel}</b></div>
+                      <div><span>最近心跳</span><b>{row.lastSeenAt == null ? '—' : new Date(String(row.lastSeenAt)).toLocaleTimeString('zh-CN', { hour12: false })}</b></div>
+                      <div><span>客户端</span><b>{String(client.browser ?? '—')} · {String(client.os ?? '—')}</b></div>
+                      <div><span>网络</span><b>{String(client.ip ?? '—')}</b></div>
+                    </div>
+                    <div className="exam-proctor-risk">
+                      <span>审计事件 {String(row.eventCount ?? 0)}</span>
+                      <b>{riskCount > 0 ? `${riskCount} 待复核` : '暂无风险'}</b>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            {!proctorRows.length ? <EmptyState title="暂无考生会话" detail="考生确认进入考试后会显示在这里。" /> : null}
+          </div>
+        ) : null}
+
+        {!contentLocked && tab === 'standing' && (!contest.examMode || effectiveAccess?.canManage) ? (
+          status === 'waiting' && !effectiveAccess?.canManage ? (
+            <EmptyState title="比赛尚未开始" detail="排行榜将在比赛开始后开放。" />
+          ) : (
+            <StandingTab
+              contest={contest}
+              probLabels={probLabels}
+              standings={standings}
+              frozen={frozen || Boolean(standingBoard?.frozen)}
+              firstBy={firstBy}
+              solveCount={solveCount}
+              pageFull={pageFull}
+              onToggleFull={() => setPageFull(true)}
+              onRefresh={loadStandings}
+              loading={standingLoading}
+              updatedAt={standingBoard?.updatedAt}
+              format={standingBoard?.format || contest.format}
+              includeVirtual={includeVirtual}
+              onIncludeVirtualChange={setIncludeVirtual}
+            />
+          )
+        ) : null}
+
+        {!contentLocked && tab === 'submissions' && (!contest.examMode || effectiveAccess?.canManage) ? (
+          status === 'waiting' && !effectiveAccess?.canManage ? (
+            <EmptyState title="比赛尚未开始" detail="正式提交记录将在比赛开始后开放。" />
+          ) : (
+            <SubmissionsTab
+              submissions={submissions}
+              contestId={contest.id}
+              courseId={courseId}
+              probLabels={probLabelMap}
+              total={submissionTotal}
+              pageNo={submissionQuery.pageNo}
+              pageSize={submissionQuery.pageSize}
+              scope={submissionQuery.scope ?? 'official'}
+              canManage={Boolean(effectiveAccess?.canManage)}
+              frozen={contest.frozen}
+              onPageChange={(pageNo) => {
+                const next = { ...submissionQueryRef.current, pageNo };
+                setSubmissionQuery(next);
+                refreshSubmissions(next);
+              }}
+              onFilterChange={(filters) => {
+                const next = { ...submissionQueryRef.current, ...filters, pageNo: 1 };
+                setSubmissionQuery(next);
+                refreshSubmissions(next);
+              }}
+              onScopeChange={(scope) => {
+                const next = { ...submissionQueryRef.current, scope, pageNo: 1 };
+                setSubmissionQuery(next);
+                refreshSubmissions(next);
+              }}
+            />
+          )
+        ) : null}
+
+        {!contentLocked && tab === 'announcements' ? (
+          <AnnouncementsTab contest={contest} announcements={announcements} user={user} toast={toast} onChange={setAnnouncements} />
+        ) : null}
+
+        {!contentLocked && tab === 'clarifications' ? (
+          <div style={{ marginTop: '16px' }}>
+            <ClarificationsTab contest={contest} problemLabels={probLabels} items={clarifications} user={user} toast={toast} onChange={setClarifications} onPromoted={refreshAnnouncements} effectiveAccess={effectiveAccess} />
+          </div>
+        ) : null}
+      </div>
+
+      <Modal
+        title={`考生 ${proctorCandidateId ?? ''} 的考试事件`}
+        open={Boolean(proctorCandidateId)}
+        onClose={() => setProctorCandidateId(null)}
+        footer={<Button className="btn-ghost" onClick={() => setProctorCandidateId(null)}>关闭</Button>}
+      >
+        <div className="exam-event-timeline">
+          {proctorEvents.map((event) => {
+            const copy = examEventCopy(event.type);
+            const detail = examEventDetail(event.detail);
+            const problemHint = event.problemLabel || (event.problemId != null ? `P${event.problemId}` : '');
+            return <div key={event.id} className={`exam-event ${copy.risk ? 'risk' : ''}`}><span className="exam-event-dot" /><div><div className="exam-event-head"><b>{copy.title}</b><time>{event.receivedAt ? new Date(event.receivedAt).toLocaleString('zh-CN', { hour12: false }) : '—'}</time></div><p className="exam-event-desc">{copy.description}{problemHint ? `（题目 ${problemHint}）` : ''}</p>{detail ? <pre className="exam-event-detail">{detail}</pre> : null}</div></div>;
+          })}
+          {!proctorEvents.length ? <EmptyState title="暂无事件" detail="该考生尚未产生可显示的审计事件。" /> : null}
+        </div>
+      </Modal>
+
+      <Modal
+        title="确认进入考试"
+        open={Boolean(examEntryProblemId)}
+        onClose={() => { if (!busy) setExamEntryProblemId(null); }}
+        footer={<><Button className="btn-ghost" disabled={busy} onClick={() => setExamEntryProblemId(null)}>取消</Button><Button className="btn-primary" disabled={busy} onClick={() => {
+          if (!examEntryProblemId) return;
+          const problemId = examEntryProblemId;
+          const clientInstanceId = localStorage.getItem(`contest-exam-client:${contest.id}`) || crypto.randomUUID();
+          localStorage.setItem(`contest-exam-client:${contest.id}`, clientInstanceId);
+          setBusy(true);
+          api.enterContestExam(contest.id, { clientInstanceId, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, language: navigator.language, screen: { width: window.screen.width, height: window.screen.height } })
+            .then(() => navigate(contestProblemHref(contest.id, problemId, courseId)))
+            .catch((error) => toast('error', error instanceof Error ? error.message : '无法进入考试'))
+            .finally(() => { setBusy(false); setExamEntryProblemId(null); });
+        }}>确认进入考试</Button></>}
+      >
+        <p className="muted">进入后将进入考试工作台；页面切换、失焦、粘贴和异常退出会被记录。比赛结束前不提供返回比赛外壳的正常入口。</p>
+      </Modal>
+
+      <Modal
+        title="输入比赛口令"
+        open={pwdOpen}
+        onClose={() => { if (!busy) { setPwdOpen(false); setPassword(''); setPendingEnter(false); } }}
+        footer={(
+          <>
+            <Button className="btn-ghost btn-sm" disabled={busy} onClick={() => { setPwdOpen(false); setPassword(''); setPendingEnter(false); }}>取消</Button>
+            <Button className="btn-primary btn-sm" disabled={busy || !password.trim()} onClick={() => {
+              const pwd = password.trim();
+              setPwdOpen(false);
+              setPassword('');
+              if (pendingEnter) {
+                setPendingEnter(false);
+                setBusy(true);
+                api.enterContest(contestId, { password: pwd })
+                  .then((saved) => {
+                    setContest(saved);
+                    toast('success', '已验证口令并进入比赛');
+                  })
+                  .catch((error) => toast('error', error instanceof Error ? error.message : '比赛口令错误'))
+                  .finally(() => setBusy(false));
+              } else {
+                void runVirtualAction(pwd);
+              }
+            }}>
+              {busy ? '提交中' : pendingEnter ? '确认进入' : '开始虚拟赛'}
+            </Button>
+          </>
+        )}
+      >
+        <p className="muted mb-12">该比赛需要口令验证。</p>
+        <input className="input" type="password" value={password} placeholder="请输入比赛口令" onChange={(e) => setPassword(e.target.value)} />
+      </Modal>
+    </div>
+  );
+}

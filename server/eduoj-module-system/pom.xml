@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 06 系统管理:P0 放 /api/system/config stub 让超管首页能加载;真实逻辑按里程碑填充 -->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.eduoj</groupId>
+    <artifactId>eduoj-server</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+  <artifactId>eduoj-module-system</artifactId>
+  <dependencies>
+    <dependency><groupId>com.eduoj</groupId><artifactId>eduoj-common</artifactId></dependency>
+    <dependency><groupId>com.eduoj</groupId><artifactId>eduoj-infra</artifactId></dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+  </dependencies>
+</project>

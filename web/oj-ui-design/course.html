@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>我的课程 · EduOJ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/oj.css">
+<style>
+  /* banner */
+  .banner{position:relative;overflow:hidden;border-radius:var(--radius-xl);border:1px solid var(--border);
+    box-shadow:var(--shadow-sm);background:var(--panel)}
+  .banner .strip{height:108px;background:linear-gradient(120deg,#6d72ff 0%,#4b4fd6 52%,#3f43c9 100%);position:relative}
+  .banner .strip::after{content:"";position:absolute;inset:0;
+    background:radial-gradient(520px 160px at 88% -30%,rgba(255,255,255,.28),transparent 60%)}
+  .banner .body{padding:0 24px 20px;display:flex;align-items:flex-end;gap:18px}
+  .banner .crest{width:78px;height:78px;border-radius:18px;flex:none;margin-top:-42px;position:relative;z-index:1;
+    background:linear-gradient(140deg,#ff8a5b,#e5484d);display:grid;place-items:center;color:#fff;
+    box-shadow:0 6px 18px rgba(0,0,0,.18),inset 0 0 0 3px rgba(255,255,255,.65)}
+  .banner .crest [data-lucide]{width:34px;height:34px}
+  .banner .info{flex:1;min-width:0;padding-bottom:2px}
+  .banner h2{font-size:22px;font-weight:800;letter-spacing:-.5px;margin-bottom:6px}
+  .banner .sub{display:flex;align-items:center;flex-wrap:wrap;gap:0;color:var(--ink-3);font-size:13px}
+  .banner .sub .it{display:inline-flex;align-items:center;gap:6px}
+  .banner .sub .it [data-lucide]{width:14px;height:14px}
+
+  .qstats{display:flex;gap:8px;flex-wrap:wrap;padding:16px 24px 0;border-top:1px solid var(--line);margin-top:18px}
+  .qs{flex:1;min-width:120px;padding:11px 14px;border-radius:12px;background:var(--panel-2);border:1px solid var(--line)}
+  .qs .k{font-size:11.5px;color:var(--ink-3);font-weight:600;display:flex;align-items:center;gap:6px;margin-bottom:7px}
+  .qs .k [data-lucide]{width:14px;height:14px;color:var(--brand)}
+  .qs .v{font-size:20px;font-weight:800;letter-spacing:-.4px;font-variant-numeric:tabular-nums}
+  .qs .v small{font-size:12px;font-weight:600;color:var(--ink-3)}
+
+  .col-grid{display:grid;grid-template-columns:1fr 320px;gap:20px;align-items:start;margin-top:20px}
+  @media(max-width:1080px){.col-grid{grid-template-columns:1fr}}
+
+  /* chapters */
+  .chap{display:flex;align-items:center;gap:14px;padding:14px 18px;border-bottom:1px solid var(--line);transition:.1s}
+  .chap:last-child{border-bottom:none}
+  .chap:hover{background:var(--panel-2)}
+  .chap .idx{width:30px;height:30px;border-radius:9px;flex:none;display:grid;place-items:center;font-weight:700;
+    font-size:13px;font-variant-numeric:tabular-nums}
+  .chap .idx.done{background:var(--ac-soft);color:var(--ac-ink)}
+  .chap .idx.cur{background:var(--brand-soft);color:var(--brand-ink)}
+  .chap .idx.todo{background:#f1f2f4;color:var(--ink-3)}
+  .chap .ct{flex:1;min-width:0}
+  .chap .ct b{font-size:14px;font-weight:650;display:block}
+  .chap .ct .m{font-size:12px;color:var(--ink-3);margin-top:2px;display:flex;align-items:center;gap:6px}
+  .chap .ct .m [data-lucide]{width:12px;height:12px}
+  .chap .right{display:flex;align-items:center;gap:12px;flex:none}
+  .chap .pset-link{font-size:12.5px;font-weight:600;color:var(--brand-ink);display:inline-flex;align-items:center;gap:5px}
+  .chap .pset-link [data-lucide]{width:14px;height:14px}
+  .chap .pset-link:hover{text-decoration:underline}
+
+  /* grade composition */
+  .gc{padding:11px 0;border-bottom:1px solid var(--line)}
+  .gc:last-child{border-bottom:none}
+  .gc .row{display:flex;align-items:center;justify-content:space-between;font-size:13px;margin-bottom:7px}
+  .gc .row .nm{font-weight:600;display:flex;align-items:center;gap:7px}
+  .gc .row .nm .w{font-size:11px;font-weight:700;color:var(--ink-3);background:#f1f2f4;border-radius:5px;padding:1px 6px}
+  .gc .row .sc{font-variant-numeric:tabular-nums;font-weight:700;color:var(--ink-2)}
+
+  /* announcements */
+  .ann{display:flex;gap:11px;padding:12px 0;border-bottom:1px solid var(--line)}
+  .ann:last-child{border-bottom:none;padding-bottom:0}
+  .ann .ai{width:30px;height:30px;border-radius:9px;flex:none;display:grid;place-items:center;
+    background:var(--brand-soft);color:var(--brand)}
+  .ann .ai [data-lucide]{width:15px;height:15px}
+  .ann .at b{font-size:13.5px;font-weight:650;display:block;margin-bottom:3px}
+  .ann .at p{font-size:12.5px;color:var(--ink-3);line-height:1.55}
+  .ann .at .d{font-size:11.5px;color:var(--ink-4);margin-top:4px;display:flex;align-items:center;gap:5px}
+  .ann .at .d [data-lucide]{width:11px;height:11px}
+
+  /* leaderboard */
+  .lb{display:flex;align-items:center;gap:11px;padding:10px 0;border-bottom:1px solid var(--line)}
+  .lb:last-child{border-bottom:none;padding-bottom:0}
+  .lb .nm{flex:1;min-width:0}
+  .lb .nm b{font-size:13.5px;font-weight:650}
+  .lb .nm small{font-size:11.5px;color:var(--ink-3);display:block}
+  .lb .sc{font-variant-numeric:tabular-nums;font-weight:750;font-size:14px}
+  .lb.me{background:var(--brand-soft);margin:0 -16px;padding:10px 16px;border-radius:10px;border-bottom:none}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span class="mark"><i data-lucide="braces"></i></span><span class="name">Edu<span>OJ</span></span></div>
+    <nav class="nav-group">
+      <div class="lbl">学习</div>
+      <a class="nav-item" href="index.html"><i data-lucide="layout-dashboard"></i>工作台</a>
+      <a class="nav-item" href="problems.html"><i data-lucide="list-checks"></i>题库</a>
+      <a class="nav-item" href="contests.html"><i data-lucide="trophy"></i>比赛</a>
+      <a class="nav-item" href="homework.html"><i data-lucide="notebook-pen"></i>作业<span class="tag-num">2</span></a>
+      <a class="nav-item active" href="course.html"><i data-lucide="graduation-cap"></i>我的课程</a>
+      <a class="nav-item" href="ranking.html"><i data-lucide="bar-chart-3"></i>排行榜</a>
+      <a class="nav-item" href="profile.html"><i data-lucide="user-round"></i>个人主页</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">教师</div>
+      <a class="nav-item" href="teacher.html"><i data-lucide="gauge"></i>教学看板</a>
+      <a class="nav-item" href="teacher-problem.html"><i data-lucide="file-pen-line"></i>题目管理</a>
+      <a class="nav-item" href="teacher-homework.html"><i data-lucide="clipboard-check"></i>作业与批改</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">切换角色</div>
+      <a class="nav-item" href="index.html"><i data-lucide="user-round"></i>学生</a>
+      <a class="nav-item" href="teacher.html"><i data-lucide="graduation-cap"></i>教师</a>
+      <a class="nav-item" href="admin-dashboard.html"><i data-lucide="shield"></i>管理员</a>
+      <a class="nav-item" href="admin-system.html"><i data-lucide="shield-check"></i>超管</a>
+    </nav>
+    <div class="foot">
+      <div class="user-mini">
+        <span class="avatar sm">陈</span>
+        <span class="meta"><b>陈思远</b><small>计算机2301 · 学生</small></span>
+        <i data-lucide="chevrons-up-down"></i>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb"><span>学习</span><i data-lucide="chevron-right"></i><span>我的课程</span></div>
+      <div class="sp"></div>
+      <div class="searchbox"><i data-lucide="search"></i><input placeholder="搜索章节、题单、公告"><span class="kbd">⌘K</span></div>
+      <button class="btn btn-icon btn-ghost"><i data-lucide="bell"></i></button>
+    </header>
+
+    <main class="content narrow">
+
+      <!-- course banner -->
+      <div class="banner">
+        <div class="strip"></div>
+        <div class="body">
+          <span class="crest"><i data-lucide="git-fork"></i></span>
+          <div class="info">
+            <h2>数据结构 (2026 春)</h2>
+            <div class="sub">
+              <span class="it"><i data-lucide="user-round"></i>任课教师 王建国</span>
+              <span class="dot-sep">·</span>
+              <span class="it"><i data-lucide="users"></i>班级 计算机2301</span>
+              <span class="dot-sep">·</span>
+              <span class="it"><i data-lucide="hash"></i>课程号 CS2024-DS</span>
+              <span class="dot-sep">·</span>
+              <span class="it"><i data-lucide="calendar"></i>周二 / 周四 3-4 节 · 实验楼 A-305</span>
+            </div>
+          </div>
+          <a href="homework.html" class="btn btn-primary"><i data-lucide="notebook-pen"></i>查看作业</a>
+        </div>
+        <div class="qstats">
+          <div class="qs">
+            <div class="k"><i data-lucide="book-open"></i>章节进度</div>
+            <div class="v">7<small> / 12 章</small></div>
+          </div>
+          <div class="qs">
+            <div class="k"><i data-lucide="notebook-pen"></i>作业</div>
+            <div class="v">5<small> / 8 次完成</small></div>
+          </div>
+          <div class="qs">
+            <div class="k"><i data-lucide="check-circle-2"></i>出勤率</div>
+            <div class="v">96<small>%</small></div>
+          </div>
+          <div class="qs">
+            <div class="k"><i data-lucide="award"></i>当前成绩</div>
+            <div class="v" style="color:var(--brand-ink)">B+<small> · 86.4</small></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-grid">
+        <!-- LEFT: chapters -->
+        <div class="flex col gap-16">
+          <div class="card">
+            <div class="card-hd">
+              <i data-lucide="book-open" style="color:var(--brand)"></i>
+              <h3>教学大纲 · 章节</h3>
+              <div class="sp"></div>
+              <span class="badge brand"><i data-lucide="trending-up"></i>已学 7 / 12</span>
+            </div>
+            <div id="chaps"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-hd">
+              <i data-lucide="megaphone" style="color:var(--brand)"></i>
+              <h3>课程公告</h3>
+              <div class="sp"></div>
+              <a href="#" class="t-sm fw6" style="color:var(--brand-ink)">全部</a>
+            </div>
+            <div class="card-bd">
+              <div class="ann">
+                <span class="ai"><i data-lucide="alert-triangle"></i></span>
+                <div class="at">
+                  <b>第 4 次作业（树与二叉树）即将截止</b>
+                  <p>请在 6 月 30 日 23:59 前完成提交，逾期进入补交期按 80% 计分。哈夫曼编码一题为本章重点，务必独立完成。</p>
+                  <div class="d"><i data-lucide="clock"></i>王建国 · 2 天前</div>
+                </div>
+              </div>
+              <div class="ann">
+                <span class="ai"><i data-lucide="calendar"></i></span>
+                <div class="at">
+                  <b>第 12 周实验课调整通知</b>
+                  <p>因实验楼 A-305 设备维护，本周四实验课调整至 A-412，时间不变。请提前到机房调试 C++ 评测环境。</p>
+                  <div class="d"><i data-lucide="clock"></i>教务办 · 4 天前</div>
+                </div>
+              </div>
+              <div class="ann">
+                <span class="ai"><i data-lucide="trophy"></i></span>
+                <div class="at">
+                  <b>期中算法竞赛报名开启</b>
+                  <p>面向本课程同学的「数据结构月赛」将于下周六举行，前 10 名计入比赛平时分（10%），欢迎报名。</p>
+                  <div class="d"><i data-lucide="clock"></i>王建国 · 1 周前</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT rail -->
+        <div class="flex col gap-16">
+          <!-- grade composition -->
+          <div class="card card-pad">
+            <div class="flex items-center justify-between mb-12">
+              <div class="sec-h" style="margin-bottom:0">成绩构成</div>
+              <span class="badge brand tabnum">加权 86.4</span>
+            </div>
+            <div id="grades"></div>
+            <div class="divider"></div>
+            <div class="flex items-center justify-between">
+              <span class="t-sm muted-2">综合等级</span>
+              <b class="t-lg" style="color:var(--brand-ink);letter-spacing:-.4px">B+</b>
+            </div>
+          </div>
+
+          <!-- mini leaderboard -->
+          <div class="card card-pad">
+            <div class="flex items-center justify-between mb-12">
+              <div class="sec-h" style="margin-bottom:0">课程排名</div>
+              <a href="ranking.html" class="t-sm fw6" style="color:var(--brand-ink)">完整榜单</a>
+            </div>
+            <div class="lb">
+              <span class="rank r1">1</span>
+              <span class="avatar sm g4">林</span>
+              <span class="nm"><b>林若曦</b><small>计算机2301</small></span>
+              <span class="sc" style="color:var(--ac-ink)">98.2</span>
+            </div>
+            <div class="lb">
+              <span class="rank r2">2</span>
+              <span class="avatar sm g5">赵</span>
+              <span class="nm"><b>赵梓涵</b><small>计算机2301</small></span>
+              <span class="sc">95.7</span>
+            </div>
+            <div class="lb">
+              <span class="rank r3">3</span>
+              <span class="avatar sm g3">孙</span>
+              <span class="nm"><b>孙浩然</b><small>计算机2301</small></span>
+              <span class="sc">93.1</span>
+            </div>
+            <div class="lb">
+              <span class="rank">4</span>
+              <span class="avatar sm g2">周</span>
+              <span class="nm"><b>周雨桐</b><small>计算机2301</small></span>
+              <span class="sc">90.5</span>
+            </div>
+            <div class="lb">
+              <span class="rank">5</span>
+              <span class="avatar sm">吴</span>
+              <span class="nm"><b>吴俊杰</b><small>计算机2301</small></span>
+              <span class="sc">88.9</span>
+            </div>
+            <div class="lb me">
+              <span class="rank">9</span>
+              <span class="avatar sm">陈</span>
+              <span class="nm"><b>陈思远 (我)</b><small>计算机2301</small></span>
+              <span class="sc" style="color:var(--brand-ink)">86.4</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </main>
+  </div>
+</div>
+
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="assets/oj.js"></script>
+<script>
+  // chapters: [status, idx, name, lessons, psetCount, psetSolved]  status: done/cur/todo
+  const chaps = [
+    ['done', 1, '绪论与算法复杂度', '3 课时', 8, 8],
+    ['done', 2, '线性表与顺序/链式存储', '4 课时', 12, 12],
+    ['done', 3, '栈与队列', '3 课时', 10, 9],
+    ['done', 4, '串与模式匹配 (KMP)', '3 课时', 9, 7],
+    ['cur',  5, '树与二叉树', '5 课时', 14, 5],
+    ['todo', 6, '图与最短路径', '5 课时', 16, 0],
+    ['todo', 7, '查找与散列表', '4 课时', 12, 0],
+    ['todo', 8, '内部排序算法', '4 课时', 15, 0],
+  ];
+  const stMap = {
+    done:['done','check','已完成','badge ac'],
+    cur: ['cur','circle-dot','进行中','badge tle'],
+    todo:['todo','circle','未开始','badge gray'],
+  };
+  document.getElementById('chaps').innerHTML = chaps.map(c=>{
+    const [st,idx,name,lessons,pn,ps] = c;
+    const [icls,bic,blab,bcls] = stMap[st];
+    const badge = `<span class="${bcls}"><i data-lucide="${bic}"></i>${blab}</span>`;
+    const idxCell = (st==='done')
+      ? `<span class="idx done"><i data-lucide="check"></i></span>`
+      : `<span class="idx ${icls}">${idx}</span>`;
+    return `<div class="chap">
+      ${idxCell}
+      <div class="ct">
+        <b>第 ${idx} 章 · ${name}</b>
+        <div class="m"><i data-lucide="clock"></i>${lessons}<span class="dot-sep">·</span>题单 ${ps}/${pn} 题已通过</div>
+      </div>
+      <div class="right">
+        ${badge}
+        <a class="pset-link" href="problems.html"><i data-lucide="list-checks"></i>题单<i data-lucide="chevron-right"></i></a>
+      </div>
+    </div>`;
+  }).join('');
+
+  // grade composition: [name, weight, score, pct(progress)]
+  const grades = [
+    ['作业', 30, 88, 88],
+    ['实验', 20, 84, 84],
+    ['比赛', 10, 72, 72],
+    ['期末', 40, '待考', 0],
+  ];
+  document.getElementById('grades').innerHTML = grades.map(g=>{
+    const [nm,w,sc,pct] = g;
+    const scTxt = (sc==='待考') ? `<span class="muted">待考</span>` : `${sc} 分`;
+    return `<div class="gc">
+      <div class="row">
+        <span class="nm">${nm}<span class="w">${w}%</span></span>
+        <span class="sc">${scTxt}</span>
+      </div>
+      <div class="progress thin"><i style="width:${pct}%"></i></div>
+    </div>`;
+  }).join('');
+
+  window.ojIcons();
+</script>
+</body>
+</html>

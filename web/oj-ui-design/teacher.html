@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>教学看板 · EduOJ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/oj.css">
+<style>
+  .dash-grid{display:grid;grid-template-columns:1fr 340px;gap:20px;align-items:start}
+  @media(max-width:1100px){.dash-grid{grid-template-columns:1fr}}
+  .chart-box{position:relative;height:260px}
+  .chart-box.sm{height:220px}
+
+  /* heatmap */
+  .heat{display:grid;gap:5px;font-size:12px}
+  .heat .hrow{display:grid;grid-template-columns:104px repeat(6,1fr);gap:5px;align-items:center}
+  .heat .hhead{color:var(--ink-3);font-size:11px;font-weight:650;text-align:center;padding-bottom:2px}
+  .heat .rlbl{font-size:12.5px;font-weight:600;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .heat .cell{height:36px;border-radius:7px;display:grid;place-items:center;font-family:var(--mono);
+    font-size:11.5px;font-weight:650;color:#fff;font-variant-numeric:tabular-nums}
+  .heat-legend{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--ink-3)}
+  .heat-legend .scale{display:flex;height:10px;border-radius:5px;overflow:hidden;width:160px}
+  .heat-legend .scale i{flex:1}
+
+  .mini-list .it{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+  .mini-list .it:last-child{border-bottom:none}
+  .mini-list .it .nm{font-size:13px;font-weight:600;color:var(--ink-2);width:88px;flex:none}
+  .mini-list .it .bar{flex:1;height:7px;border-radius:5px;background:#eceef1;overflow:hidden}
+  .mini-list .it .bar i{display:block;height:100%;border-radius:5px}
+  .mini-list .it .pv{font-family:var(--mono);font-size:12.5px;font-weight:700;width:40px;text-align:right;font-variant-numeric:tabular-nums}
+  .range-pills{display:inline-flex;background:#f1f2f4;border-radius:9px;padding:3px;gap:2px}
+  .range-pills button{padding:5px 11px;border-radius:7px;font-size:12.5px;font-weight:600;color:var(--ink-2)}
+  .range-pills button.active{background:#fff;color:var(--ink);box-shadow:var(--shadow-xs)}
+  .att-cell{display:flex;align-items:center;gap:6px}
+  .att-cell .dot{width:7px;height:7px;border-radius:50%;background:var(--ac)}
+  .att-cell .dot.warn{background:var(--tle)}
+  .att-cell .dot.cold{background:var(--ink-4)}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span class="mark"><i data-lucide="braces"></i></span><span class="name">Edu<span>OJ</span></span></div>
+    <nav class="nav-group">
+      <div class="lbl">教学</div>
+      <a class="nav-item active" href="teacher.html"><i data-lucide="gauge"></i>教学看板</a>
+      <a class="nav-item" href="teacher-problem.html"><i data-lucide="file-pen-line"></i>我的题目</a>
+      <a class="nav-item" href="teacher-homework.html"><i data-lucide="clipboard-check"></i>作业与批改</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">学习</div>
+      <a class="nav-item" href="index.html"><i data-lucide="layout-dashboard"></i>工作台</a>
+      <a class="nav-item" href="problems.html"><i data-lucide="list-checks"></i>题库</a>
+      <a class="nav-item" href="contests.html"><i data-lucide="trophy"></i>比赛</a>
+      <a class="nav-item" href="homework.html"><i data-lucide="notebook-pen"></i>作业<span class="tag-num">2</span></a>
+      <a class="nav-item" href="course.html"><i data-lucide="graduation-cap"></i>我的课程</a>
+      <a class="nav-item" href="ranking.html"><i data-lucide="bar-chart-3"></i>排行榜</a>
+      <a class="nav-item" href="profile.html"><i data-lucide="user-round"></i>个人主页</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">切换角色</div>
+      <a class="nav-item" href="index.html"><i data-lucide="user-round"></i>学生</a>
+      <a class="nav-item" href="teacher.html"><i data-lucide="graduation-cap"></i>教师</a>
+      <a class="nav-item" href="admin-dashboard.html"><i data-lucide="shield"></i>管理员</a>
+      <a class="nav-item" href="admin-system.html"><i data-lucide="shield-check"></i>超管</a>
+    </nav>
+    <div class="foot">
+      <div class="user-mini">
+        <span class="avatar sm g4">王</span>
+        <span class="meta"><b>王建国</b><small>数据结构 · 任课教师</small></span>
+        <i data-lucide="chevrons-up-down"></i>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb"><span>教师</span><i data-lucide="chevron-right"></i><span>教学看板</span></div>
+      <div class="sp"></div>
+      <div class="searchbox"><i data-lucide="search"></i><input placeholder="搜索学生、题目、班级"><span class="kbd">⌘K</span></div>
+      <button class="btn btn-icon btn-ghost"><i data-lucide="bell"></i></button>
+    </header>
+
+    <main class="content narrow">
+      <div class="page-head">
+        <div>
+          <h2>教学看板</h2>
+          <p>数据结构（2025–2026 春）· 学情分析 · 数据更新于 06-30 14:20</p>
+        </div>
+        <div class="sp"></div>
+        <div class="flex items-center gap-10 wrap">
+          <select class="select" style="width:148px">
+            <option>计算机 2301</option>
+            <option>计算机 2302</option>
+            <option>全部班级</option>
+          </select>
+          <div class="range-pills">
+            <button data-group="range">本周</button>
+            <button class="active" data-group="range">本月</button>
+            <button data-group="range">本学期</button>
+          </div>
+          <button class="btn btn-ghost btn-sm"><i data-lucide="upload"></i>导出报告</button>
+        </div>
+      </div>
+
+      <!-- STAT TILES -->
+      <div class="grid grid-4 mb-20">
+        <div class="card stat">
+          <div class="top"><span class="ico"><i data-lucide="users"></i></span>班级人数</div>
+          <div><span class="num">40</span><span class="delta up">在册 40 · 活跃 37</span></div>
+        </div>
+        <div class="card stat">
+          <div class="top"><span class="ico"><i data-lucide="activity"></i></span>本周活跃</div>
+          <div><span class="num">37</span><span class="delta up"><i data-lucide="trending-up" style="width:13px;height:13px"></i> +4</span></div>
+        </div>
+        <div class="card stat">
+          <div class="top"><span class="ico"><i data-lucide="target"></i></span>平均完成率</div>
+          <div><span class="num">78<span style="font-size:16px">%</span></span><span class="delta up"><i data-lucide="trending-up" style="width:13px;height:13px"></i> +6.2%</span></div>
+        </div>
+        <div class="card stat">
+          <div class="top"><span class="ico" style="background:var(--tle-soft);color:var(--tle-ink)"><i data-lucide="clipboard-check"></i></span>待批改</div>
+          <div><span class="num">12</span><span class="delta down"><i data-lucide="trending-down" style="width:13px;height:13px"></i> 较昨日 +3</span></div>
+        </div>
+      </div>
+
+      <div class="dash-grid">
+        <!-- LEFT COLUMN -->
+        <div class="flex col gap-16">
+          <!-- HEATMAP CENTERPIECE -->
+          <div class="card">
+            <div class="card-hd">
+              <i data-lucide="grid-3x3" style="color:var(--brand)"></i>
+              <h3>知识点掌握度热力</h3>
+              <div class="sp"></div>
+              <span class="badge gray">按测验、作业、训练加权</span>
+            </div>
+            <div class="card-bd">
+              <div class="heat" id="heat"></div>
+              <div class="flex items-center justify-between mt-16">
+                <span class="t-xs muted">行 = 知识点 · 列 = 学生分层（按整体水平由高到低）· 数值为平均掌握度 %</span>
+                <div class="heat-legend">
+                  <span>弱</span>
+                  <span class="scale">
+                    <i style="background:#e5484d"></i><i style="background:#ec6a4a"></i><i style="background:#e8920c"></i>
+                    <i style="background:#c9b020"></i><i style="background:#7faf2e"></i><i style="background:#15915c"></i>
+                  </span>
+                  <span>强</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- BAR: 各题目正确率 -->
+          <div class="card">
+            <div class="card-hd">
+              <i data-lucide="bar-chart-3" style="color:var(--brand)"></i>
+              <h3>各题目正确率</h3>
+              <div class="sp"></div>
+              <span class="t-xs muted">本月布置 10 题</span>
+            </div>
+            <div class="card-bd"><div class="chart-box"><canvas id="barAcc"></canvas></div></div>
+          </div>
+
+          <!-- LINE: 班级活跃度趋势 -->
+          <div class="card">
+            <div class="card-hd">
+              <i data-lucide="line-chart" style="color:var(--brand)"></i>
+              <h3>班级活跃度趋势</h3>
+              <div class="sp"></div>
+              <span class="t-xs muted">近 14 天 · 日活跃人数 / 提交数</span>
+            </div>
+            <div class="card-bd"><div class="chart-box"><canvas id="lineAct"></canvas></div></div>
+          </div>
+
+          <!-- 需要关注的学生 -->
+          <div class="card">
+            <div class="card-hd">
+              <i data-lucide="shield-alert" style="color:var(--wa)"></i>
+              <h3>需要关注的学生</h3>
+              <div class="sp"></div>
+              <a href="#" class="t-sm" style="color:var(--brand-ink);font-weight:600">查看全部 6 人</a>
+            </div>
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>学生</th>
+                  <th style="width:120px">完成率</th>
+                  <th class="num" style="width:96px">平均尝试</th>
+                  <th style="width:96px">最近活跃</th>
+                  <th style="width:150px">风险标签</th>
+                </tr>
+              </thead>
+              <tbody id="atRisk"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- RIGHT RAIL -->
+        <div class="flex col gap-16">
+          <div class="card card-pad">
+            <div class="sec-h">知识点薄弱排行</div>
+            <div class="mini-list" id="weakList"></div>
+            <div class="callout warn mt-16">
+              <i data-lucide="alert-triangle"></i>
+              <span><b>图</b> 与 <b>树（平衡 / 红黑）</b> 掌握度偏低，建议在下次习题课加强讲解与配套训练。</span>
+            </div>
+          </div>
+
+          <div class="card card-pad">
+            <div class="sec-h">作业完成情况</div>
+            <div class="flex items-center justify-between t-sm mb-12">
+              <span class="muted-2">第 7 次作业 · 二叉树遍历</span>
+              <b class="tabnum">34 / 40</b>
+            </div>
+            <div class="progress ac mb-16"><i style="width:85%"></i></div>
+            <div class="flex items-center justify-between t-sm mb-12">
+              <span class="muted-2">第 8 次作业 · 图的遍历</span>
+              <b class="tabnum">19 / 40</b>
+            </div>
+            <div class="progress mb-16"><i style="width:47.5%"></i></div>
+            <div class="flex items-center justify-between t-sm mb-12">
+              <span class="muted-2">综合训练 · 排序专题</span>
+              <b class="tabnum">28 / 40</b>
+            </div>
+            <div class="progress"><i style="width:70%"></i></div>
+            <div class="divider"></div>
+            <a href="teacher-homework.html" class="btn btn-soft btn-block btn-sm"><i data-lucide="clipboard-check"></i>前往批改 (12)</a>
+          </div>
+
+          <div class="card card-pad">
+            <div class="sec-h">提交结果分布</div>
+            <div class="chart-box sm"><canvas id="donut"></canvas></div>
+            <div class="legend mt-12" style="display:flex;flex-direction:column;gap:9px">
+              <div class="flex items-center gap-8 t-sm"><span style="width:9px;height:9px;border-radius:3px;background:var(--ac)"></span>通过 (AC)<b class="tabnum" style="margin-left:auto">62.4%</b></div>
+              <div class="flex items-center gap-8 t-sm"><span style="width:9px;height:9px;border-radius:3px;background:var(--wa)"></span>答案错误 (WA)<b class="tabnum" style="margin-left:auto">24.1%</b></div>
+              <div class="flex items-center gap-8 t-sm"><span style="width:9px;height:9px;border-radius:3px;background:var(--tle)"></span>超时 (TLE)<b class="tabnum" style="margin-left:auto">8.3%</b></div>
+              <div class="flex items-center gap-8 t-sm"><span style="width:9px;height:9px;border-radius:3px;background:var(--ce)"></span>编译错误 (CE)<b class="tabnum" style="margin-left:auto">5.2%</b></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="assets/oj.js"></script>
+<script>
+  /* ---------- heatmap ---------- */
+  const topics = ['线性表','栈与队列','串','树','图','查找','排序','递归与分治'];
+  // 6 columns = student tiers (T1 强 … T6 弱). mastery % per topic per tier.
+  const heatData = [
+    [96,90,84,78,70,58], // 线性表
+    [93,86,80,72,64,52], // 栈与队列
+    [88,80,73,66,57,46], // 串
+    [82,74,66,58,49,38], // 树
+    [70,61,52,44,36,27], // 图
+    [85,77,70,62,54,44], // 查找
+    [80,72,64,55,47,37], // 排序
+    [78,69,60,52,43,33], // 递归与分治
+  ];
+  function heatColor(v){
+    // 0 red -> 100 green, passing through amber
+    const stops = [[0,'#e5484d'],[35,'#ec6a4a'],[50,'#e8920c'],[65,'#c9b020'],[80,'#7faf2e'],[100,'#15915c']];
+    for(let i=stops.length-1;i>=0;i--){ if(v>=stops[i][0]) {
+      // blend toward next stop for smoothness
+      return stops[i][1];
+    }}
+    return stops[0][1];
+  }
+  const tiers = ['T1 强','T2','T3','T4','T5','T6 弱'];
+  let html = `<div class="hrow"><div></div>${tiers.map(t=>`<div class="hhead">${t}</div>`).join('')}</div>`;
+  topics.forEach((t,ri)=>{
+    html += `<div class="hrow"><div class="rlbl" title="${t}">${t}</div>` +
+      heatData[ri].map(v=>`<div class="cell" style="background:${heatColor(v)}">${v}</div>`).join('') +
+      `</div>`;
+  });
+  document.getElementById('heat').innerHTML = html;
+
+  /* ---------- 需要关注的学生 ---------- */
+  const risk = [
+    ['赵子涵','g2','计科2301','42','5.8','3 天前',[['wa','进度滞后']]],
+    ['钱明轩','g5','计科2301','55','6.4','1 天前',[['tle','正确率偏低']]],
+    ['孙浩然','g4','计科2301','38','4.2','6 天前',[['wa','进度滞后'],['tle','正确率偏低']]],
+    ['李雨欣','g3','计科2301','61','3.1','今天',[['tle','正确率偏低']]],
+    ['周楚瑶','g2','计科2301','47','7.1','2 天前',[['wa','进度滞后']]],
+    ['吴俊杰','','计科2301','34','5.0','8 天前',[['wa','进度滞后'],['tle','正确率偏低']]],
+  ];
+  function attClass(t){ return t==='今天'?'':(/天/.test(t)&&parseInt(t)>5?'cold':'warn'); }
+  document.getElementById('atRisk').innerHTML = risk.map(r=>{
+    const [name,g,cls,pct,att,seen,badges] = r;
+    const pn = parseInt(pct);
+    const barCls = pn<50?'':(pn<70?'':'');
+    const col = pn<50?'var(--wa)':(pn<70?'var(--tle)':'var(--brand)');
+    return `<tr>
+      <td>
+        <div class="flex items-center gap-10">
+          <span class="avatar sm ${g}">${name[0]}</span>
+          <div style="line-height:1.3"><b style="font-size:13px">${name}</b><br><small class="muted">${cls}</small></div>
+        </div>
+      </td>
+      <td><span class="acc-mini"><span class="progress" style="width:62px"><i style="width:${pct}%;background:${col}"></i></span><span class="muted t-xs tabnum">${pct}%</span></span></td>
+      <td class="num tabnum">${att}</td>
+      <td><span class="att-cell"><span class="dot ${attClass(seen)}"></span><span class="muted t-xs">${seen}</span></span></td>
+      <td>${badges.map(b=>`<span class="badge ${b[0]}" style="margin-right:4px">${b[1]}</span>`).join('')}</td>
+    </tr>`;
+  }).join('');
+
+  /* ---------- 知识点薄弱排行 ---------- */
+  const weak = [
+    ['图',41,'var(--wa)'],
+    ['树（平衡）',53,'var(--tle)'],
+    ['递归与分治',57,'var(--tle)'],
+    ['排序（堆/归并）',61,'var(--tle)'],
+    ['串（KMP）',64,'var(--brand)'],
+  ];
+  document.getElementById('weakList').innerHTML = weak.map(w=>
+    `<div class="it"><span class="nm">${w[0]}</span><span class="bar"><i style="width:${w[1]}%;background:${w[2]}"></i></span><span class="pv">${w[1]}%</span></div>`
+  ).join('');
+
+  /* ---------- Chart.js ---------- */
+  Chart.defaults.font.family = "'Inter','PingFang SC',sans-serif";
+  Chart.defaults.font.size = 11.5;
+  Chart.defaults.color = '#8b94a3';
+  const brand = '#5a5fe0', ac = '#15915c';
+
+  const barCtx = document.getElementById('barAcc');
+  const accVals = [88,74,63,81,49,57,72,41,66,53];
+  new Chart(barCtx,{
+    type:'bar',
+    data:{
+      labels:['A','B','C','D','E','F','G','H','I','J'],
+      datasets:[{
+        label:'正确率 %',
+        data:accVals,
+        backgroundColor:accVals.map(v=> v>=70?'rgba(21,145,92,.85)': v>=55?'rgba(90,95,224,.8)': v>=45?'rgba(232,146,12,.85)':'rgba(229,72,77,.85)'),
+        borderRadius:6, maxBarThickness:34
+      }]
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{display:false}, tooltip:{callbacks:{label:c=>' 正确率 '+c.parsed.y+'%'}}},
+      scales:{
+        y:{beginAtZero:true,max:100,ticks:{callback:v=>v+'%'},grid:{color:'#eef0f3'}},
+        x:{grid:{display:false}}
+      }
+    }
+  });
+
+  const lineCtx = document.getElementById('lineAct');
+  const days = Array.from({length:14},(_,i)=>{const d=new Date(2026,5,17+i);return (d.getMonth()+1)+'/'+d.getDate();});
+  new Chart(lineCtx,{
+    type:'line',
+    data:{
+      labels:days,
+      datasets:[
+        {label:'活跃人数',data:[28,31,26,33,35,18,15,30,34,37,36,29,22,19],borderColor:brand,
+         backgroundColor:'rgba(90,95,224,.10)',fill:true,tension:.38,borderWidth:2,pointRadius:2.5,pointBackgroundColor:brand},
+        {label:'提交数(×10)',data:[14,18,12,22,26,8,6,20,28,31,33,19,11,9],borderColor:'#e8920c',
+         backgroundColor:'rgba(232,146,12,.06)',fill:false,tension:.38,borderWidth:2,pointRadius:2,borderDash:[4,3],pointBackgroundColor:'#e8920c'}
+      ]
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      interaction:{mode:'index',intersect:false},
+      plugins:{legend:{position:'top',align:'end',labels:{boxWidth:12,boxHeight:12,padding:14,usePointStyle:true}}},
+      scales:{y:{beginAtZero:true,grid:{color:'#eef0f3'}},x:{grid:{display:false}}}
+    }
+  });
+
+  const donutCtx = document.getElementById('donut');
+  new Chart(donutCtx,{
+    type:'doughnut',
+    data:{
+      labels:['AC','WA','TLE','CE'],
+      datasets:[{data:[62.4,24.1,8.3,5.2],backgroundColor:[ac,'#e5484d','#e8920c','#8b6f47'],borderWidth:2,borderColor:'#fff'}]
+    },
+    options:{responsive:true,maintainAspectRatio:false,cutout:'66%',plugins:{legend:{display:false},
+      tooltip:{callbacks:{label:c=>' '+c.label+' '+c.parsed+'%'}}}}
+  });
+
+  window.ojIcons();
+</script>
+</body>
+</html>

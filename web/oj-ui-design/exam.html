@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>受控考试 · EduOJ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/oj.css">
+<style>
+  /* ===== exam shell: full-bleed, no sidebar ===== */
+  html,body{height:100%}
+  .exam{display:flex;flex-direction:column;height:100vh;overflow:hidden;background:var(--bg)}
+
+  /* ===== exam top bar — serious, dark, brand accent ===== */
+  .exam-bar{
+    flex:none;height:60px;display:flex;align-items:center;gap:18px;padding:0 20px;
+    background:linear-gradient(180deg,#1c1f27,#15171d);color:#e9ebf2;
+    border-bottom:1px solid #2b2f3a;border-left:4px solid var(--brand);
+    box-shadow:0 2px 10px rgba(0,0,0,.28);position:relative;z-index:40;
+  }
+  .exam-bar .xb-title{display:flex;align-items:center;gap:11px;min-width:0}
+  .exam-bar .xb-mark{width:30px;height:30px;border-radius:9px;flex:none;
+    background:linear-gradient(140deg,#6d72ff,#4b4fd6);display:grid;place-items:center;color:#fff;
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.18),0 2px 6px rgba(75,79,214,.4)}
+  .exam-bar .xb-mark [data-lucide]{width:16px;height:16px}
+  .exam-bar .xb-name{font-weight:700;font-size:15px;letter-spacing:-.2px;white-space:nowrap}
+  .exam-bar .xb-sub{font-size:11.5px;color:#8b93a6;white-space:nowrap;margin-top:1px}
+  .badge.proctor{background:rgba(229,72,77,.16);color:#ff9a9d;border:1px solid rgba(229,72,77,.4)}
+  .badge.proctor::before{content:"";width:6px;height:6px;border-radius:50%;background:#ff5a5f;animation:pulse 1.4s infinite}
+
+  .exam-bar .sp{flex:1}
+
+  /* countdown */
+  .countdown{display:flex;align-items:center;gap:12px;padding:7px 16px;border-radius:11px;
+    background:rgba(229,72,77,.1);border:1px solid rgba(229,72,77,.32)}
+  .countdown .cd-ico{color:#ff7a7e;display:grid;place-items:center}
+  .countdown .cd-ico [data-lucide]{width:20px;height:20px}
+  .countdown .cd-time{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:700;
+    font-size:27px;letter-spacing:1px;color:#ffd9da;line-height:1}
+  .countdown .cd-lbl{font-size:11px;color:#ffb4b6;font-weight:600;margin-top:3px}
+  .countdown.urgent{animation:cdpulse 1s infinite}
+  @keyframes cdpulse{0%,100%{box-shadow:0 0 0 0 rgba(229,72,77,.35)}50%{box-shadow:0 0 0 5px rgba(229,72,77,0)}}
+
+  .xb-answered{display:flex;flex-direction:column;gap:5px;min-width:118px}
+  .xb-answered .ans-top{display:flex;align-items:baseline;gap:6px;font-size:12px;color:#9aa2b4}
+  .xb-answered .ans-top b{color:#e9ebf2;font-size:13.5px;font-weight:700;font-variant-numeric:tabular-nums}
+  .xb-answered .progress{height:5px;background:#2b2f3a}
+  .xb-answered .progress i{background:var(--brand)}
+
+  /* anti-cheat pills */
+  .anti{display:flex;align-items:center;gap:8px}
+  .ac-pill{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;
+    padding:6px 10px;border-radius:8px;background:#232733;border:1px solid #2f3543;color:#aeb6c6;white-space:nowrap}
+  .ac-pill [data-lucide]{width:13px;height:13px}
+  .ac-pill.ok{color:#7fd6a8;border-color:rgba(21,145,92,.4);background:rgba(21,145,92,.12)}
+  .ac-pill.ok [data-lucide]{color:#46c285}
+  .ac-pill b{font-variant-numeric:tabular-nums}
+
+  /* ===== workspace: 3 regions ===== */
+  .workspace{flex:1;display:grid;grid-template-columns:230px minmax(0,1fr) minmax(380px,460px);
+    gap:0;min-height:0;overflow:hidden}
+  .ws-rail,.ws-center,.ws-editor{min-height:0;overflow:auto}
+  .ws-rail{background:var(--panel);border-right:1px solid var(--border);padding:16px 14px}
+  .ws-center{padding:24px 28px;background:var(--bg)}
+  .ws-editor{background:var(--code-bg);border-left:1px solid #2b2f3a;display:flex;flex-direction:column;overflow:hidden}
+
+  /* ===== LEFT rail: question navigator ===== */
+  .rail-h{font-size:11px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--ink-4);
+    padding:0 6px 10px;display:flex;align-items:center;gap:6px}
+  .qnav{display:flex;flex-direction:column;gap:7px;margin-bottom:18px}
+  .qcard{display:flex;align-items:center;gap:11px;padding:11px 12px;border-radius:10px;border:1px solid var(--border);
+    background:var(--panel);cursor:pointer;transition:.12s;text-align:left;width:100%}
+  .qcard:hover{border-color:var(--border-strong);background:var(--panel-2)}
+  .qcard.active{border-color:var(--brand);background:var(--brand-soft);box-shadow:0 0 0 3px var(--brand-ring)}
+  .qcard .qdot{width:9px;height:9px;border-radius:50%;flex:none;background:var(--ink-4)}
+  .qcard .qdot.done{background:var(--ac)}
+  .qcard .qflag{width:15px;height:15px;flex:none;color:var(--tle)}
+  .qcard .qmeta{flex:1;min-width:0}
+  .qcard .qmeta .qt{font-size:13.5px;font-weight:650;color:var(--ink)}
+  .qcard.active .qmeta .qt{color:var(--brand-ink)}
+  .qcard .qmeta .qs{font-size:11.5px;color:var(--ink-3);margin-top:1px;font-variant-numeric:tabular-nums}
+  .qcard .qstatus{font-size:11px;font-weight:600;color:var(--ink-3);white-space:nowrap}
+  .qcard .qstatus.done{color:var(--ac-ink)}
+  .qcard .qstatus.flag{color:var(--tle-ink)}
+
+  /* answer-card grid */
+  .ansheet{margin-bottom:16px}
+  .ansgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin-top:10px}
+  .acell{aspect-ratio:1;border-radius:8px;border:1px solid var(--border);background:var(--panel);
+    display:grid;place-items:center;font-family:var(--mono);font-weight:600;font-size:13px;
+    color:var(--ink-2);cursor:pointer;transition:.1s}
+  .acell:hover{border-color:var(--border-strong)}
+  .acell.done{background:var(--ac-soft);border-color:transparent;color:var(--ac-ink)}
+  .acell.flag{background:var(--tle-soft);border-color:transparent;color:var(--tle-ink);position:relative}
+  .acell.flag::after{content:"";position:absolute;top:4px;right:4px;width:5px;height:5px;border-radius:50%;background:var(--tle)}
+  .acell.active{outline:2px solid var(--brand);outline-offset:1px}
+
+  .legend2{display:flex;flex-direction:column;gap:7px;font-size:12px;color:var(--ink-2)}
+  .legend2 .lit{display:flex;align-items:center;gap:8px}
+  .legend2 .lit .sw{width:13px;height:13px;border-radius:4px;flex:none}
+
+  /* ===== CENTER: question ===== */
+  .q-head{display:flex;align-items:flex-start;gap:14px;margin-bottom:6px}
+  .q-head .q-no{font-size:13px;font-weight:700;color:var(--brand-ink);background:var(--brand-soft);
+    padding:4px 11px;border-radius:8px;white-space:nowrap}
+  .q-head h2{font-size:21px;font-weight:780;letter-spacing:-.5px;line-height:1.3}
+  .q-meta{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:14px 0 22px;
+    padding-bottom:18px;border-bottom:1px solid var(--border)}
+  .q-meta .mitem{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-2)}
+  .q-meta .mitem [data-lucide]{width:14px;height:14px;color:var(--ink-3)}
+  .q-body{max-width:760px;color:var(--ink);font-size:14.5px;line-height:1.75}
+  .q-body p{margin-bottom:14px}
+  .q-body .sec-t{font-size:13px;font-weight:700;color:var(--ink);text-transform:uppercase;letter-spacing:.4px;
+    margin:24px 0 10px;display:flex;align-items:center;gap:7px}
+  .q-body .sec-t [data-lucide]{width:15px;height:15px;color:var(--brand)}
+  .q-body ul{margin:0 0 14px;padding-left:20px}
+  .q-body li{margin-bottom:6px}
+  .q-body code.ic{font-family:var(--mono);background:#eef0f3;border:1px solid var(--border);border-radius:5px;
+    padding:1px 6px;font-size:13px;color:var(--brand-ink)}
+  .io-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:6px 0 8px}
+  @media(max-width:1280px){.io-grid{grid-template-columns:1fr}}
+  .io-block{border:1px solid var(--border);border-radius:11px;overflow:hidden;background:var(--panel)}
+  .io-block .io-h{display:flex;align-items:center;justify-content:space-between;padding:8px 13px;
+    background:var(--panel-2);border-bottom:1px solid var(--line);font-size:12px;font-weight:650;color:var(--ink-2)}
+  .io-block .io-h .cp{display:inline-flex;align-items:center;gap:5px;color:var(--ink-3);font-size:11.5px;font-weight:600}
+  .io-block pre{font-family:var(--mono);font-size:13px;line-height:1.7;padding:13px;color:var(--ink);
+    white-space:pre;overflow-x:auto;font-variant-numeric:tabular-nums}
+
+  /* ===== RIGHT: editor (dark) ===== */
+  .ed-bar{flex:none;display:flex;align-items:center;gap:10px;padding:11px 14px;
+    background:var(--code-bg-2);border-bottom:1px solid #2b2f3a}
+  .ed-bar .ed-t{display:flex;align-items:center;gap:8px;color:#c4cbd8;font-size:13px;font-weight:650}
+  .ed-bar .ed-t [data-lucide]{width:16px;height:16px;color:#8b93a6}
+  .ed-bar .sp{flex:1}
+  .lang-lock{display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border-radius:8px;
+    background:#232733;border:1px solid #353c4b;color:#aeb6c6;font-size:12.5px;font-weight:600;cursor:not-allowed;opacity:.92}
+  .lang-lock [data-lucide]{width:13px;height:13px;color:#7f8799}
+  .lang-lock .lk{color:#e8920c}
+
+  .code-wrap{flex:1;min-height:0;overflow:auto;display:flex;background:var(--code-bg);font-family:var(--mono);font-size:13px;line-height:1.65}
+  .gutter{flex:none;text-align:right;padding:14px 10px 14px 0;color:#5a6273;user-select:none;
+    background:var(--code-bg);border-right:1px solid #23272f;font-variant-numeric:tabular-nums;min-width:46px}
+  .gutter span{display:block}
+  .code{flex:1;padding:14px 16px;color:var(--code-ink);white-space:pre;overflow-x:auto;tab-size:4}
+  .code .kw{color:#c792ea}.code .ty{color:#82aaff}.code .fn{color:#82d2ce}
+  .code .st{color:#c3e88d}.code .nm{color:#f78c6c}.code .cm{color:#637089;font-style:italic}
+  .code .pp{color:#f78c6c}.code .pn{color:#89ddff}
+
+  /* console / result strip */
+  .console{flex:none;border-top:1px solid #2b2f3a;background:var(--code-bg-2)}
+  .console .con-h{display:flex;align-items:center;gap:9px;padding:9px 14px;border-bottom:1px solid #23272f}
+  .console .con-h .ct{font-size:12px;font-weight:650;color:#9aa2b4;display:inline-flex;align-items:center;gap:7px}
+  .console .con-h .ct [data-lucide]{width:14px;height:14px}
+  .console .con-h .sp{flex:1}
+  .res-badge{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:999px}
+  .res-badge.ac{background:rgba(21,145,92,.18);color:#67d6a0}
+  .res-badge.ac [data-lucide]{width:12px;height:12px}
+  .console .con-bd{padding:11px 14px;font-family:var(--mono);font-size:12px;line-height:1.7;color:#aab2c2;
+    max-height:120px;overflow:auto}
+  .console .con-bd .ok{color:#7fd6a8}
+  .console .con-bd .dim{color:#6a7283}
+
+  .ed-actions{flex:none;display:flex;align-items:center;gap:9px;padding:12px 14px;
+    background:var(--code-bg-2);border-top:1px solid #2b2f3a}
+  .ed-actions .sp{flex:1}
+  .btn-darkghost{background:#232733;border:1px solid #353c4b;color:#d4dae3}
+  .btn-darkghost:hover{background:#2a2f3b;border-color:#454d5e}
+
+  /* ===== footer banner ===== */
+  .exam-foot{flex:none;padding:9px 20px;background:#fbf3e6;border-top:1px solid var(--border)}
+  .exam-foot .callout{padding:8px 0;align-items:center}
+  .exam-foot .callout [data-lucide]{margin-top:0}
+
+  @media(max-width:1180px){.workspace{grid-template-columns:200px minmax(0,1fr) 380px}}
+</style>
+</head>
+<body>
+<div class="exam">
+
+  <!-- ============ EXAM TOP BAR ============ -->
+  <header class="exam-bar">
+    <div class="xb-mark"><i data-lucide="shield-alert"></i></div>
+    <div class="xb-title">
+      <div>
+        <div class="xb-name">数据结构期中上机考试</div>
+        <div class="xb-sub">计算机2301 · 考场 A-302 · 监考：李建国</div>
+      </div>
+    </div>
+    <span class="badge proctor"><i data-lucide="lock"></i>监考中</span>
+
+    <div class="sp"></div>
+
+    <div class="countdown urgent" id="countdown">
+      <span class="cd-ico"><i data-lucide="timer"></i></span>
+      <div>
+        <div class="cd-time" id="cdTime">01:47:23</div>
+        <div class="cd-lbl">剩余作答时间</div>
+      </div>
+    </div>
+
+    <div class="xb-answered">
+      <div class="ans-top">已答 <b id="ansCount">3</b><span>/ 5 题</span></div>
+      <div class="progress"><i id="ansBar" style="width:60%"></i></div>
+    </div>
+
+    <div class="anti">
+      <span class="ac-pill ok"><i data-lucide="lock"></i>全屏 已锁定</span>
+      <span class="ac-pill"><i data-lucide="eye"></i>切屏 <b>0</b> 次</span>
+      <span class="ac-pill ok"><i data-lucide="video"></i>摄像头 已开启</span>
+    </div>
+
+    <button class="btn btn-danger"><i data-lucide="send"></i>交卷</button>
+  </header>
+
+  <!-- ============ WORKSPACE ============ -->
+  <div class="workspace">
+
+    <!-- LEFT RAIL: navigator -->
+    <aside class="ws-rail">
+      <div class="rail-h"><i data-lucide="list-checks" class="i-sm"></i>题目导航</div>
+      <div class="qnav" id="qnav"></div>
+
+      <div class="ansheet">
+        <div class="rail-h"><i data-lucide="layout-grid" class="i-sm"></i>答题卡</div>
+        <div class="ansgrid" id="ansgrid"></div>
+      </div>
+
+      <div class="rail-h"><i data-lucide="info" class="i-sm"></i>图例</div>
+      <div class="legend2">
+        <div class="lit"><span class="sw" style="background:var(--ac-soft);box-shadow:inset 0 0 0 1px var(--ac)"></span>已作答</div>
+        <div class="lit"><span class="sw" style="background:var(--panel);box-shadow:inset 0 0 0 1px var(--border-strong)"></span>未作答</div>
+        <div class="lit"><span class="sw" style="background:var(--tle-soft);box-shadow:inset 0 0 0 1px var(--tle)"></span>已标记</div>
+      </div>
+    </aside>
+
+    <!-- CENTER: question -->
+    <section class="ws-center">
+      <div class="q-head">
+        <span class="q-no">第 4 / 5 题</span>
+        <h2>二叉树的层序遍历与之字形输出</h2>
+      </div>
+      <div class="q-meta">
+        <span class="diff mid">中等</span>
+        <span class="mitem"><i data-lucide="award"></i>分值 25 分</span>
+        <span class="mitem"><i data-lucide="timer"></i>时间限制 1000 ms</span>
+        <span class="mitem"><i data-lucide="cpu"></i>内存限制 256 MB</span>
+        <span class="tag kp">二叉树</span>
+        <span class="tag kp">广度优先搜索</span>
+      </div>
+
+      <div class="q-body">
+        <p>给定一棵二叉树，请实现两种遍历输出。首先按<b>层序（从上到下、从左到右）</b>逐层输出每个节点的值；随后再以<b>之字形顺序</b>输出：即第一层从左到右，第二层从右到左，第三层再从左到右，依此交替进行。</p>
+        <p>二叉树以<b>先序遍历</b>的方式给出，其中空节点用字符 <code class="ic">#</code> 表示。例如序列 <code class="ic">3 9 20 # # 15 7</code> 表示一棵根为 3、左子树为 9、右子树为 20（其左右孩子分别为 15 和 7）的二叉树。保证节点总数不超过 <code class="ic">2000</code>，节点值为 <code class="ic">[-1000, 1000]</code> 范围内的整数。</p>
+
+        <div class="sec-t"><i data-lucide="log-in"></i>输入格式</div>
+        <ul>
+          <li>第一行包含一个整数 <code class="ic">n</code>，表示先序序列中元素的个数（含空节点标记 <code class="ic">#</code>）。</li>
+          <li>第二行包含 <code class="ic">n</code> 个以空格分隔的元素，为该二叉树的先序遍历序列。</li>
+        </ul>
+
+        <div class="sec-t"><i data-lucide="log-out"></i>输出格式</div>
+        <ul>
+          <li>第一行：按普通层序遍历输出所有节点值，以单个空格分隔。</li>
+          <li>第二行：按之字形顺序输出所有节点值，以单个空格分隔。</li>
+          <li>若二叉树为空（仅含 <code class="ic">#</code>），两行均输出 <code class="ic">empty</code>。</li>
+        </ul>
+
+        <div class="sec-t"><i data-lucide="braces"></i>样例</div>
+        <div class="io-grid">
+          <div class="io-block">
+            <div class="io-h"><span>输入</span><span class="cp"><i data-lucide="copy" style="width:12px;height:12px"></i>复制</span></div>
+            <pre>7
+3 9 # # 20 15 # # 7 # #</pre>
+          </div>
+          <div class="io-block">
+            <div class="io-h"><span>输出</span><span class="cp"><i data-lucide="copy" style="width:12px;height:12px"></i>复制</span></div>
+            <pre>3 9 20 15 7
+3 20 9 15 7</pre>
+          </div>
+        </div>
+        <p class="muted t-sm">提示：层序遍历可借助队列实现；之字形可在层序基础上对偶数层逐层反转。注意先序序列中的空节点标记需正确还原树结构。</p>
+      </div>
+    </section>
+
+    <!-- RIGHT: editor -->
+    <aside class="ws-editor">
+      <div class="ed-bar">
+        <span class="ed-t"><i data-lucide="code"></i>代码编辑器</span>
+        <div class="sp"></div>
+        <span class="lang-lock" title="本场考试仅允许使用 C++"><i data-lucide="lock" class="lk"></i>C++ (GCC 11)</span>
+      </div>
+
+      <div class="code-wrap">
+        <div class="gutter" id="gutter"></div>
+        <div class="code" id="code"><span class="pp">#include</span> <span class="pn">&lt;bits/stdc++.h&gt;</span>
+<span class="kw">using</span> <span class="kw">namespace</span> std;
+
+<span class="kw">struct</span> <span class="ty">Node</span> { <span class="ty">int</span> val; <span class="ty">Node</span> *l, *r; };
+
+<span class="ty">int</span> idx = <span class="nm">0</span>;
+vector&lt;string&gt; tok;
+
+<span class="ty">Node</span>* <span class="fn">build</span>() {
+    <span class="kw">if</span> (idx &gt;= (<span class="ty">int</span>)tok.<span class="fn">size</span>() || tok[idx] == <span class="st">"#"</span>) { idx++; <span class="kw">return</span> <span class="kw">nullptr</span>; }
+    <span class="ty">Node</span>* nd = <span class="kw">new</span> <span class="ty">Node</span>();
+    nd-&gt;val = <span class="fn">stoi</span>(tok[idx++]);
+    nd-&gt;l = <span class="fn">build</span>();
+    nd-&gt;r = <span class="fn">build</span>();
+    <span class="kw">return</span> nd;
+}
+
+<span class="ty">int</span> <span class="fn">main</span>() {
+    <span class="ty">int</span> n; cin &gt;&gt; n;
+    tok.<span class="fn">resize</span>(n);
+    <span class="kw">for</span> (<span class="ty">auto</span>& t : tok) cin &gt;&gt; t;
+    <span class="ty">Node</span>* root = <span class="fn">build</span>();
+    <span class="cm">// TODO: BFS 层序遍历，并对偶数层反转实现之字形输出</span>
+    <span class="kw">return</span> <span class="nm">0</span>;
+}</div>
+      </div>
+
+      <div class="console">
+        <div class="con-h">
+          <span class="ct"><i data-lucide="terminal"></i>运行结果</span>
+          <div class="sp"></div>
+          <span class="res-badge ac"><i data-lucide="check"></i>样例通过</span>
+        </div>
+        <div class="con-bd">
+<span class="dim">$ g++ -O2 -std=c++17 sol.cpp &amp;&amp; ./a.out &lt; sample.in</span>
+3 9 20 15 7
+3 20 9 15 7
+<span class="ok"><i data-lucide="check" style="width:12px;height:12px"></i> 样例 1 通过 · 用时 4 ms · 内存 1.8 MB</span>
+        </div>
+      </div>
+
+      <div class="ed-actions">
+        <button class="btn btn-darkghost btn-sm"><i data-lucide="play"></i>运行</button>
+        <button class="btn btn-darkghost btn-sm"><i data-lucide="save"></i>保存</button>
+        <div class="sp"></div>
+        <button class="btn btn-primary"><i data-lucide="upload"></i>提交本题</button>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ============ FOOTER BANNER ============ -->
+  <footer class="exam-foot">
+    <div class="callout warn">
+      <i data-lucide="shield-alert"></i>
+      <span>本场考试已开启防作弊监控：切屏、复制粘贴、离开全屏将被记录并通知监考教师。请保持全屏并独立完成作答。</span>
+    </div>
+  </footer>
+
+</div>
+
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="assets/oj.js"></script>
+<script>
+  // ===== question data =====
+  const questions = [
+    {n:1, title:'顺序栈的基本操作',        score:15, status:'done'},
+    {n:2, title:'链表逆置与有序合并',        score:20, status:'done'},
+    {n:3, title:'循环队列的判空与判满',      score:15, status:'flag'},
+    {n:4, title:'二叉树的层序与之字形遍历',  score:25, status:'done'},
+    {n:5, title:'最短路径 · Dijkstra',      score:25, status:'todo'},
+  ];
+  let current = 4;
+
+  const statusMeta = {
+    done: {label:'已作答', cls:'done'},
+    flag: {label:'已标记', cls:'flag'},
+    todo: {label:'未作答', cls:''},
+  };
+
+  function renderNav(){
+    document.getElementById('qnav').innerHTML = questions.map(q=>{
+      const sm = statusMeta[q.status];
+      const dot = q.status==='flag'
+        ? `<i data-lucide="flag" class="qflag"></i>`
+        : `<span class="qdot ${q.status==='done'?'done':''}"></span>`;
+      return `<button class="qcard ${q.n===current?'active':''}" data-q="${q.n}">
+        ${dot}
+        <span class="qmeta"><span class="qt">题 ${q.n}</span><span class="qs">${q.title} · ${q.score} 分</span></span>
+        <span class="qstatus ${sm.cls}">${sm.label}</span>
+      </button>`;
+    }).join('');
+
+    document.getElementById('ansgrid').innerHTML = questions.map(q=>{
+      const cls = q.status==='done'?'done':(q.status==='flag'?'flag':'');
+      return `<button class="acell ${cls} ${q.n===current?'active':''}" data-q="${q.n}">${q.n}</button>`;
+    }).join('');
+  }
+  renderNav();
+
+  // switch highlighted question from nav cards or answer-sheet cells
+  document.addEventListener('click', function(e){
+    const t = e.target.closest('[data-q]');
+    if(!t) return;
+    current = parseInt(t.getAttribute('data-q'), 10);
+    renderNav();
+    window.ojIcons();
+  });
+
+  // ===== gutter line numbers =====
+  (function(){
+    const code = document.getElementById('code');
+    const lines = code.textContent.replace(/\n$/,'').split('\n').length;
+    let g='';
+    for(let i=1;i<=lines;i++) g+=`<span>${i}</span>`;
+    document.getElementById('gutter').innerHTML = g;
+  })();
+
+  // ===== countdown ticking down =====
+  (function(){
+    let remaining = 1*3600 + 47*60 + 23; // 01:47:23
+    const el = document.getElementById('cdTime');
+    const box = document.getElementById('countdown');
+    function pad(x){return String(x).padStart(2,'0');}
+    function tick(){
+      if(remaining<=0){ el.textContent='00:00:00'; return; }
+      remaining--;
+      const h=Math.floor(remaining/3600);
+      const m=Math.floor((remaining%3600)/60);
+      const s=remaining%60;
+      el.textContent = `${pad(h)}:${pad(m)}:${pad(s)}`;
+      // intensify urgency under 10 minutes
+      if(remaining<=600) box.classList.add('urgent');
+    }
+    setInterval(tick, 1000);
+  })();
+
+  window.ojIcons();
+</script>
+</body>
+</html>

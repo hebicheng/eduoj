@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>数据结构周赛 #07 · EduOJ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/oj.css">
+<style>
+  /* contest header */
+  .chead{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+  .chead .cmark{width:54px;height:54px;border-radius:15px;flex:none;display:grid;place-items:center;color:#fff;
+    background:linear-gradient(140deg,#6d72ff,#4b4fd6);box-shadow:0 4px 12px rgba(75,79,214,.32)}
+  .chead .cmark [data-lucide]{width:26px;height:26px}
+  .chead h2{font-size:21px;font-weight:780;letter-spacing:-.4px}
+  .chead .sub{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:7px;font-size:13px;color:var(--ink-2)}
+  .chead .sub .m{display:flex;align-items:center;gap:6px}
+  .chead .sub [data-lucide]{width:15px;height:15px;color:var(--ink-3)}
+  .cd-pill{display:flex;align-items:center;gap:10px;background:var(--code-bg);color:#fff;border-radius:12px;padding:10px 16px}
+  .cd-pill .lbl{font-size:11px;font-weight:600;letter-spacing:.5px;text-transform:uppercase;color:rgba(255,255,255,.6);line-height:1.2}
+  .cd-pill .cd{font-family:var(--mono);font-size:22px;font-weight:700;letter-spacing:1px;font-variant-numeric:tabular-nums;line-height:1.1}
+  .cd-pill .ring{width:34px;height:34px;flex:none}
+
+  .board-layout{display:grid;grid-template-columns:1fr 290px;gap:20px;align-items:start;margin-top:20px}
+  @media(max-width:1180px){.board-layout{grid-template-columns:1fr}}
+
+  /* scoreboard */
+  .scroll-x{overflow-x:auto}
+  .board{width:100%;border-collapse:separate;border-spacing:0;font-size:13px;min-width:920px}
+  .board thead th{position:sticky;top:0;background:var(--panel);text-align:center;font-size:11.5px;font-weight:700;
+    color:var(--ink-3);padding:10px 6px;border-bottom:2px solid var(--border);white-space:nowrap;z-index:2}
+  .board thead th.lft{text-align:left;padding-left:14px}
+  .board thead th .pacc{display:block;font-size:10px;font-weight:600;color:var(--ink-4);margin-top:2px;font-variant-numeric:tabular-nums}
+  .board tbody td{padding:9px 6px;border-bottom:1px solid var(--line);text-align:center;vertical-align:middle}
+  .board tbody tr:hover{background:var(--panel-2)}
+  .board tbody tr.me{background:var(--brand-soft)}
+  .board tbody tr.me:hover{background:var(--brand-soft-2)}
+  .board tbody tr.me td.player b{color:var(--brand-ink)}
+  .board td.player{text-align:left;padding-left:14px}
+  .board td.player .pwrap{display:flex;align-items:center;gap:10px}
+  .board td.player b{font-weight:650;font-size:13.5px}
+  .board td.player small{display:block;color:var(--ink-3);font-size:11.5px;font-weight:500;margin-top:1px}
+  .board td.solved{font-weight:780;font-size:15px;font-variant-numeric:tabular-nums}
+  .board td.pen{font-family:var(--mono);font-size:12.5px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+  .board td.rk .rank{margin:0 auto}
+
+  /* problem cells (ICPC) */
+  .pcell{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+    min-width:48px;padding:5px 7px;border-radius:8px;line-height:1.15}
+  .pcell.ac{background:var(--ac);color:#fff}
+  .pcell.ac.first{background:#0f7a4c;box-shadow:inset 0 0 0 2px rgba(255,255,255,.5)}
+  .pcell.wa{background:var(--wa-soft);color:var(--wa-ink);border:1px solid #f4c6c8}
+  .pcell.pend{background:var(--tle-soft);color:var(--tle-ink);border:1px solid #f3dcae}
+  .pcell .tm{font-family:var(--mono);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+  .pcell .tries{font-size:10px;font-weight:700;opacity:.92}
+  .pcell.empty{color:var(--ink-4)}
+  .first-tag{display:inline-block;font-size:9px;font-weight:700;letter-spacing:.3px;margin-top:1px;opacity:.95}
+
+  .freeze-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;border-radius:12px;
+    background:var(--tle-soft);border:1px solid #f3dcae;margin-bottom:16px}
+  .freeze-bar .legend{display:flex;align-items:center;gap:14px;margin-left:auto;flex-wrap:wrap}
+  .freeze-bar .legend .lg{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-2);font-weight:550}
+  .freeze-bar .legend .sw{width:14px;height:14px;border-radius:4px}
+
+  /* per-problem solve summary */
+  .psum .row{display:flex;align-items:center;gap:10px;margin-bottom:11px}
+  .psum .row .lab{width:18px;font-family:var(--mono);font-weight:700;font-size:13px;color:var(--ink-2);flex:none}
+  .psum .row .bar{flex:1;height:18px;border-radius:6px;background:#eceef1;overflow:hidden;position:relative}
+  .psum .row .bar i{display:block;height:100%;border-radius:6px;background:var(--brand)}
+  .psum .row .bar i.hot{background:var(--ac)}
+  .psum .row .bar i.cold{background:var(--wa)}
+  .psum .row .val{width:64px;text-align:right;font-size:12px;color:var(--ink-2);font-variant-numeric:tabular-nums;flex:none}
+  .psum .row .val b{color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span class="mark"><i data-lucide="braces"></i></span><span class="name">Edu<span>OJ</span></span></div>
+    <nav class="nav-group">
+      <div class="lbl">学习</div>
+      <a class="nav-item" href="index.html"><i data-lucide="layout-dashboard"></i>工作台</a>
+      <a class="nav-item" href="problems.html"><i data-lucide="list-checks"></i>题库</a>
+      <a class="nav-item active" href="contests.html"><i data-lucide="trophy"></i>比赛</a>
+      <a class="nav-item" href="homework.html"><i data-lucide="notebook-pen"></i>作业<span class="tag-num">2</span></a>
+      <a class="nav-item" href="course.html"><i data-lucide="graduation-cap"></i>我的课程</a>
+      <a class="nav-item" href="ranking.html"><i data-lucide="bar-chart-3"></i>排行榜</a>
+      <a class="nav-item" href="profile.html"><i data-lucide="user-round"></i>个人主页</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">教师</div>
+      <a class="nav-item" href="teacher.html"><i data-lucide="gauge"></i>教学看板</a>
+      <a class="nav-item" href="teacher-problem.html"><i data-lucide="file-pen-line"></i>题目管理</a>
+      <a class="nav-item" href="teacher-homework.html"><i data-lucide="clipboard-check"></i>作业与批改</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">切换角色</div>
+      <a class="nav-item" href="index.html"><i data-lucide="user-round"></i>学生</a>
+      <a class="nav-item" href="teacher.html"><i data-lucide="graduation-cap"></i>教师</a>
+      <a class="nav-item" href="admin-dashboard.html"><i data-lucide="shield"></i>管理员</a>
+      <a class="nav-item" href="admin-system.html"><i data-lucide="shield-check"></i>超管</a>
+    </nav>
+    <div class="foot">
+      <div class="user-mini">
+        <span class="avatar sm">陈</span>
+        <span class="meta"><b>陈思远</b><small>计算机2301 · 学生</small></span>
+        <i data-lucide="chevrons-up-down"></i>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb"><span>比赛</span><i data-lucide="chevron-right"></i><span>数据结构周赛 #07</span></div>
+      <div class="sp"></div>
+      <div class="searchbox"><i data-lucide="search"></i><input placeholder="搜索选手、班级"><span class="kbd">⌘K</span></div>
+      <button class="btn btn-icon btn-ghost"><i data-lucide="bell"></i></button>
+    </header>
+
+    <main class="content narrow">
+      <!-- contest header -->
+      <div class="card card-pad">
+        <div class="chead">
+          <span class="cmark"><i data-lucide="trophy"></i></span>
+          <div>
+            <div class="flex items-center gap-8 wrap">
+              <h2>数据结构周赛 #07</h2>
+              <span class="badge live">进行中</span>
+            </div>
+            <div class="sub">
+              <span class="m"><i data-lucide="trophy"></i>ACM 赛制</span>
+              <span class="dot-sep">·</span>
+              <span class="m"><i data-lucide="users"></i>参赛 <b class="tabnum">128</b> 人</span>
+              <span class="dot-sep">·</span>
+              <span class="m"><i data-lucide="list-checks"></i>6 题</span>
+              <span class="dot-sep">·</span>
+              <span class="m"><i data-lucide="calendar"></i>06/30 14:00 – 17:00</span>
+            </div>
+          </div>
+          <span class="grow"></span>
+          <div class="cd-pill">
+            <svg class="ring" viewBox="0 0 36 36">
+              <circle cx="18" cy="18" r="15.9" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="3.4"></circle>
+              <circle cx="18" cy="18" r="15.9" fill="none" stroke="#7a7ef0" stroke-width="3.4"
+                stroke-dasharray="100" stroke-dashoffset="60" stroke-linecap="round" transform="rotate(-90 18 18)"></circle>
+            </svg>
+            <div>
+              <div class="lbl">距结束剩余</div>
+              <div class="cd" id="cd">01:12:40</div>
+            </div>
+          </div>
+        </div>
+        <div class="divider"></div>
+        <div class="flex items-center gap-10 wrap">
+          <button class="btn btn-ghost btn-sm"><i data-lucide="history"></i>我的提交</button>
+          <button class="btn btn-ghost btn-sm"><i data-lucide="bar-chart-3"></i>排行</button>
+          <button class="btn btn-ghost btn-sm"><i data-lucide="megaphone"></i>公告<span class="tag-num" style="background:var(--wa);color:#fff;border-radius:999px;font-size:11px;font-weight:700;padding:1px 7px;margin-left:2px">1</span></button>
+          <span class="grow"></span>
+          <a href="problem.html" class="btn btn-primary btn-sm"><i data-lucide="play"></i>继续答题</a>
+        </div>
+      </div>
+
+      <!-- tabs -->
+      <div class="tabs mt-20">
+        <a class="tab" href="#"><i data-lucide="layout-dashboard"></i>总览</a>
+        <a class="tab" href="#"><i data-lucide="list-checks"></i>题目</a>
+        <a class="tab active" href="#"><i data-lucide="bar-chart-3"></i>排行榜</a>
+        <a class="tab" href="#"><i data-lucide="history"></i>提交记录</a>
+        <a class="tab" href="#"><i data-lucide="megaphone"></i>公告 <span class="cnt">1</span></a>
+      </div>
+
+      <div class="board-layout">
+        <!-- scoreboard -->
+        <div>
+          <div class="freeze-bar">
+            <span class="badge tle"><i data-lucide="lock"></i>已封榜 · 最后 1 小时榜单冻结</span>
+            <span class="t-sm" style="color:var(--tle-ink)">封榜后的提交结果暂不公开，最终排名以赛后解封为准。</span>
+            <div class="legend">
+              <span class="lg"><span class="sw" style="background:var(--ac)"></span>已通过</span>
+              <span class="lg"><span class="sw" style="background:var(--tle-soft);border:1px solid #f3dcae"></span>封榜待定</span>
+              <span class="lg"><span class="sw" style="background:var(--wa-soft);border:1px solid #f4c6c8"></span>未通过</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-hd">
+              <i data-lucide="trophy" style="color:var(--brand)"></i>
+              <h3>实时榜单</h3>
+              <span class="sp"></span>
+              <span class="muted t-xs"><i data-lucide="refresh-cw" style="width:13px;height:13px"></i> 30s 自动刷新 · 更新于 16:47:20</span>
+            </div>
+            <div class="scroll-x">
+              <table class="board">
+                <thead id="bhead"></thead>
+                <tbody id="bbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- side: per-problem solve summary -->
+        <div class="flex col gap-16">
+          <div class="card card-pad">
+            <div class="sec-h">题目通过情况</div>
+            <div class="psum" id="psum"></div>
+            <div class="divider"></div>
+            <div class="flex items-center justify-between t-sm">
+              <span class="muted-2">一血最快</span>
+              <b>D 题 · 00:18 · 林昭</b>
+            </div>
+          </div>
+
+          <div class="card card-pad">
+            <div class="sec-h">我的战况</div>
+            <div class="flex items-center gap-12 mb-12">
+              <span class="avatar lg">陈</span>
+              <div>
+                <b style="font-size:15px">陈思远</b>
+                <div class="muted t-xs mt-4">计算机2301</div>
+              </div>
+              <span class="grow"></span>
+              <div style="text-align:right">
+                <div class="rank r2" style="font-size:20px;width:auto">#5</div>
+                <div class="muted t-xs">当前排名</div>
+              </div>
+            </div>
+            <div class="grid grid-2" style="gap:10px">
+              <div class="card-pad" style="padding:11px 13px;background:var(--panel-2);border-radius:10px">
+                <div class="muted t-xs mb-4">解题数</div>
+                <b class="tabnum" style="font-size:19px;color:var(--ac)">4 <span class="muted t-xs">/ 6</span></b>
+              </div>
+              <div class="card-pad" style="padding:11px 13px;background:var(--panel-2);border-radius:10px">
+                <div class="muted t-xs mb-4">总罚时</div>
+                <b class="mono" style="font-size:19px">412</b>
+              </div>
+            </div>
+            <a href="problem.html" class="btn btn-soft btn-block mt-16"><i data-lucide="target"></i>攻克 E 题</a>
+          </div>
+
+          <div class="callout brand">
+            <i data-lucide="info"></i>
+            <div>榜单按 <b>解题数降序</b>、相同解题数按 <b>总罚时升序</b> 排列。每次错误提交在通过该题后计 <b>+20</b> 分钟罚时。</div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="assets/oj.js"></script>
+<script>
+  const PROBS = ['A','B','C','D','E','F'];
+  // problem cell: null=untouched; [minutes, wrongTries] = AC; [-tries]=failed only; 'P'=pending(frozen)
+  // build 12 believable contestants
+  const raw = [
+    ['林昭','软件2202','g5',[42,0],[78,1],[121,0],[18,0],[156,2],[null,0]],
+    ['苏沐宁','计算机2301','g3',[55,1],[64,0],[133,2],[47,0],[null,'P'],[null,0]],
+    ['周屹','人工智能2201','g4',[60,0],[88,2],[145,1],[52,0],[null,'P'],[null,0]],
+    ['赵临川','软件2201','g2',[71,2],[95,0],[150,3],[33,0],[null,0],[null,0]],
+    ['陈思远','计算机2301','',[48,1],[81,0],[167,2],[39,0],[null,'P'],[null,0]],  // me
+    ['黄思齐','计算机2302','g5',[58,0],[112,1],[null,0],[44,0],[null,-2],[null,0]],
+    ['吴桐','数据科学2201','g3',[63,1],[101,3],[null,-1],[51,0],[null,0],[null,0]],
+    ['郑亦凡','软件2203','g4',[77,2],[134,0],[null,0],[68,1],[null,0],[null,0]],
+    ['孙越','人工智能2202','g2',[82,1],[null,-3],[null,0],[59,0],[null,'P'],[null,0]],
+    ['钱书宇','计算机2303','g5',[91,0],[null,-2],[null,0],[73,2],[null,0],[null,0]],
+    ['冯睿','数据科学2202','g3',[103,3],[null,0],[null,0],[88,1],[null,0],[null,0]],
+    ['许文澜','软件2202','g4',[110,1],[null,-1],[null,0],[null,-4],[null,0],[null,0]],
+  ];
+  const PENALTY = 20; // minutes per wrong submission on a solved problem
+
+  // compute solved + penalty
+  const rows = raw.map(r=>{
+    const [name,cls,g,...cells] = r;
+    let solved=0, pen=0;
+    const pc = cells.map(c=>{
+      const [t,extra] = c;
+      if(t!==null){ // AC at minute t
+        solved++;
+        const wrong = (typeof extra==='number' && extra>0)? extra : 0;
+        pen += t + wrong*PENALTY;
+        return {state:'ac', tm:t, wrong};
+      }
+      if(extra==='P') return {state:'pend'};
+      if(typeof extra==='number' && extra<0) return {state:'wa', tries:-extra};
+      return {state:'empty'};
+    });
+    return {name,cls,g,solved,pen,pc,me:name==='陈思远'};
+  });
+
+  rows.sort((a,b)=> b.solved-a.solved || a.pen-b.pen);
+
+  // first-solver per problem (earliest AC minute)
+  const firstBy = PROBS.map((_,i)=>{
+    let best=Infinity, who=-1;
+    rows.forEach((r,ri)=>{ const c=r.pc[i]; if(c.state==='ac' && c.tm<best){best=c.tm;who=ri;} });
+    return who;
+  });
+
+  const fmtMin = m => `${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`;
+
+  // header
+  document.getElementById('bhead').innerHTML = `<tr>
+    <th style="width:46px">排名</th>
+    <th class="lft" style="min-width:200px">选手</th>
+    <th style="width:58px">解题</th>
+    <th style="width:70px">罚时</th>
+    ${PROBS.map((p,i)=>`<th style="width:66px">${p}<span class="pacc">${solveCount(i)} AC</span></th>`).join('')}
+  </tr>`;
+
+  function solveCount(i){ return rows.filter(r=>r.pc[i].state==='ac').length; }
+
+  // body
+  document.getElementById('bbody').innerHTML = rows.map((r,ri)=>{
+    const rank = ri+1;
+    const rkCls = rank<=3 ? `rank r${rank}` : 'rank';
+    const rkMedal = rank<=3 ? `<i data-lucide="medal" style="width:18px;height:18px"></i>` : rank;
+    const cells = r.pc.map((c,ci)=>{
+      if(c.state==='ac'){
+        const first = firstBy[ci]===ri;
+        return `<td><span class="pcell ac ${first?'first':''}">
+          <span class="tm">${fmtMin(c.tm)}</span>
+          ${c.wrong>0?`<span class="tries">+${c.wrong}</span>`:''}
+          ${first?`<span class="first-tag">一血</span>`:''}
+        </span></td>`;
+      }
+      if(c.state==='wa') return `<td><span class="pcell wa"><span class="tm">-${c.tries}</span></span></td>`;
+      if(c.state==='pend') return `<td><span class="pcell pend"><i data-lucide="lock" style="width:13px;height:13px"></i><span class="tries">封榜</span></span></td>`;
+      return `<td><span class="pcell empty">·</span></td>`;
+    }).join('');
+    return `<tr class="${r.me?'me':''}">
+      <td class="rk"><span class="${rkCls}">${rkMedal}</span></td>
+      <td class="player">
+        <div class="pwrap">
+          <span class="avatar sm ${r.g}">${r.name[0]}</span>
+          <div><b>${r.name}</b><small>${r.cls}</small></div>
+          ${r.me?`<span class="badge brand" style="margin-left:4px"><i data-lucide="user-round"></i>我</span>`:''}
+        </div>
+      </td>
+      <td class="solved" style="color:${r.solved>=4?'var(--ac)':'var(--ink)'}">${r.solved}</td>
+      <td class="pen">${r.pen}</td>
+      ${cells}
+    </tr>`;
+  }).join('');
+
+  // per-problem solve summary bars (side)
+  const totalTeams = rows.length;
+  document.getElementById('psum').innerHTML = PROBS.map((p,i)=>{
+    const n = solveCount(i);
+    const pct = Math.round(n/totalTeams*100);
+    const cls = pct>=60?'hot':(pct<=20?'cold':'');
+    return `<div class="row">
+      <span class="lab">${p}</span>
+      <span class="bar"><i class="${cls}" style="width:${Math.max(pct,4)}%"></i></span>
+      <span class="val"><b>${n}</b>/${totalTeams} <span class="muted">${pct}%</span></span>
+    </div>`;
+  }).join('');
+
+  // header countdown
+  (function(){
+    let t = 1*3600 + 12*60 + 40;
+    const el = document.getElementById('cd');
+    function tick(){
+      if(t<0) return;
+      const h=String(Math.floor(t/3600)).padStart(2,'0');
+      const m=String(Math.floor(t%3600/60)).padStart(2,'0');
+      const s=String(t%60).padStart(2,'0');
+      el.textContent=`${h}:${m}:${s}`; t--;
+    }
+    tick(); setInterval(tick,1000);
+  })();
+
+  window.ojIcons();
+</script>
+</body>
+</html>

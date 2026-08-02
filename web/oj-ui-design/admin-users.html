@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>用户管理 · EduOJ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/oj.css">
+<style>
+  .layout{display:grid;grid-template-columns:1fr 320px;gap:18px;align-items:start}
+  @media(max-width:1100px){.layout{grid-template-columns:1fr}}
+  .toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+  .toolbar .sp{flex:1}
+  .role-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+  .role-tab{display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:9px;border:1px solid var(--border);background:var(--panel);font-size:13px;font-weight:550;color:var(--ink-2);transition:.12s}
+  .role-tab:hover{border-color:var(--border-strong);color:var(--ink)}
+  .role-tab.active{background:var(--brand-soft);border-color:transparent;color:var(--brand-ink)}
+  .role-tab .cnt{font-size:11px;font-weight:700;background:#f1f2f4;color:var(--ink-3);padding:1px 7px;border-radius:999px}
+  .role-tab.active .cnt{background:var(--brand);color:#fff}
+  .user-cell{display:flex;align-items:center;gap:11px;min-width:0}
+  .user-cell .meta{line-height:1.3;min-width:0}
+  .user-cell .meta b{font-size:13.5px;font-weight:650;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .user-cell .meta small{font-size:11.5px;color:var(--ink-3);font-family:var(--mono)}
+  .status-dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:6px;vertical-align:middle}
+  .status-dot.on{background:var(--ac)} .status-dot.off{background:var(--ink-4)} .status-dot.ban{background:var(--wa)}
+  .row-actions{display:flex;gap:4px;opacity:0;transition:.12s}
+  .table tbody tr:hover .row-actions{opacity:1}
+  .perm-matrix{display:flex;flex-direction:column;gap:7px}
+  .perm-line{display:flex;align-items:center;justify-content:space-between;font-size:12.5px;padding:7px 10px;border-radius:8px;background:var(--panel-2)}
+  .perm-line .p{color:var(--ink-2);display:flex;align-items:center;gap:7px}
+  .perm-line .p [data-lucide]{width:14px;height:14px;color:var(--ink-3)}
+  .role-card .head{display:flex;align-items:center;gap:11px;margin-bottom:14px}
+  .role-card .head .rt{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--ink-3)}
+  .add-form{display:flex;flex-direction:column;gap:12px}
+  .add-form .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .sel-list{display:flex;flex-direction:column;gap:8px}
+  .sel-item{display:flex;align-items:center;gap:9px;padding:9px 11px;border:1px solid var(--line);border-radius:9px;font-size:13px;cursor:pointer;transition:.12s}
+  .sel-item:hover{border-color:var(--brand)}
+  .sel-item .ck{width:16px;height:16px;border-radius:5px;border:1.5px solid var(--border-strong);flex:none;display:grid;place-items:center;color:#fff;font-size:11px}
+  .sel-item .ck.on{background:var(--brand);border-color:var(--brand)}
+  .sel-item .sp{flex:1}
+  .sel-item.more{color:var(--brand-ink);font-weight:600;justify-content:center;border-style:dashed}
+  .import-zone{border:1.5px dashed var(--border-strong);border-radius:12px;padding:22px;text-align:center;transition:.12s;cursor:pointer}
+  .import-zone:hover{border-color:var(--brand);background:var(--brand-soft)}
+  .import-zone [data-lucide]{width:26px;height:26px;color:var(--ink-3);margin:0 auto 8px}
+  .import-zone b{display:block;font-size:13.5px;font-weight:650;color:var(--ink);margin-bottom:3px}
+  .import-zone small{font-size:12px;color:var(--ink-3)}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span class="mark"><i data-lucide="braces"></i></span><span class="name">Edu<span>OJ</span></span></div>
+    <nav class="nav-group">
+      <div class="lbl">管理</div>
+      <a class="nav-item" href="admin-dashboard.html"><i data-lucide="layout-dashboard"></i>管理工作台</a>
+      <a class="nav-item active" href="admin-users.html"><i data-lucide="users"></i>用户管理</a>
+      <a class="nav-item" href="admin-problem.html"><i data-lucide="file-pen-line"></i>题目库管理</a>
+      <a class="nav-item" href="admin-contest.html"><i data-lucide="trophy"></i>比赛管理</a>
+      <a class="nav-item" href="admin-course.html"><i data-lucide="building-2"></i>课程管理</a>
+      <a class="nav-item" href="admin-analytics.html"><i data-lucide="gauge"></i>教学监督</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">系统 <span style="color:var(--tle);font-size:10px;font-weight:700">超管</span></div>
+      <a class="nav-item" href="admin-system.html"><i data-lucide="settings"></i>系统设置</a>
+      <a class="nav-item" href="#"><i data-lucide="server"></i>评测机集群</a>
+      <a class="nav-item" href="#"><i data-lucide="scroll-text"></i>审计日志</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">返回学习</div>
+      <a class="nav-item" href="index.html"><i data-lucide="arrow-left"></i>学生视图</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">切换角色</div>
+      <a class="nav-item" href="index.html"><i data-lucide="user-round"></i>学生</a>
+      <a class="nav-item" href="teacher.html"><i data-lucide="graduation-cap"></i>教师</a>
+      <a class="nav-item" href="admin-dashboard.html"><i data-lucide="shield"></i>管理员</a>
+      <a class="nav-item" href="admin-system.html"><i data-lucide="shield-check"></i>超管</a>
+    </nav>
+    <div class="foot">
+      <div class="user-mini">
+        <span class="avatar sm" style="background:linear-gradient(135deg,#f6c744,#e8920c)">张</span>
+        <span class="meta"><b>张明远</b><small>教务处 · 管理员</small></span>
+        <i data-lucide="chevrons-up-down"></i>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb"><span>管理</span><i data-lucide="chevron-right"></i><span>用户管理</span></div>
+      <div class="sp"></div>
+      <div class="searchbox"><i data-lucide="search"></i><input placeholder="搜索学号、姓名、邮箱"><span class="kbd">⌘K</span></div>
+      <span class="badge admin"><i data-lucide="shield"></i>管理员</span>
+      <button class="btn btn-icon btn-ghost"><i data-lucide="bell"></i></button>
+    </header>
+
+    <main class="content narrow">
+      <div class="page-head">
+        <div>
+          <h2>用户管理</h2>
+          <p>共 12,847 名用户 · 今日新增 128 · 待审核 3</p>
+        </div>
+        <div class="sp"></div>
+        <button class="btn btn-ghost btn-sm"><i data-lucide="file-spreadsheet"></i>批量导入</button>
+        <button class="btn btn-ghost btn-sm"><i data-lucide="download"></i>导出</button>
+        <button class="btn btn-primary btn-sm"><i data-lucide="user-plus"></i>添加用户</button>
+      </div>
+
+      <div class="layout">
+        <!-- LEFT: table -->
+        <div>
+          <div class="role-tabs">
+            <button class="role-tab active">全部 <span class="cnt">12847</span></button>
+            <button class="role-tab">超级管理员 <span class="cnt">3</span></button>
+            <button class="role-tab">管理员 <span class="cnt">23</span></button>
+            <button class="role-tab">教师 <span class="cnt">141</span></button>
+            <button class="role-tab">助教 <span class="cnt">64</span></button>
+            <button class="role-tab">学生 <span class="cnt">12616</span></button>
+          </div>
+
+          <div class="toolbar">
+            <button class="filter-pill active"><i data-lucide="building-2"></i>院系</button>
+            <button class="filter-pill"><i data-lucide="graduation-cap"></i>班级</button>
+            <button class="filter-pill"><i data-lucide="activity"></i>状态</button>
+            <button class="filter-pill"><i data-lucide="calendar"></i>注册时间</button>
+            <div class="sp"></div>
+            <button class="filter-pill"><i data-lucide="filter"></i>高级筛选</button>
+          </div>
+
+          <div class="card">
+            <table class="table">
+              <thead><tr>
+                <th style="width:200px">用户</th>
+                <th>角色</th>
+                <th>所属</th>
+                <th>状态</th>
+                <th class="num">注册时间</th>
+                <th class="num">最后登录</th>
+                <th style="width:120px">操作</th>
+              </tr></thead>
+              <tbody id="urows"></tbody>
+            </table>
+          </div>
+
+          <div class="flex items-center justify-between mt-16">
+            <span class="muted t-sm">第 1–10 条，共 12,847 条</span>
+            <div class="flex gap-6">
+              <button class="btn btn-sm btn-ghost btn-icon"><i data-lucide="chevron-left"></i></button>
+              <button class="btn btn-sm btn-primary">1</button>
+              <button class="btn btn-sm btn-ghost">2</button>
+              <button class="btn btn-sm btn-ghost">3</button>
+              <button class="btn btn-sm btn-ghost">…</button>
+              <button class="btn btn-sm btn-ghost">1285</button>
+              <button class="btn btn-sm btn-ghost btn-icon"><i data-lucide="chevron-right"></i></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT: role detail / add -->
+        <div class="flex col gap-16">
+          <div class="card card-pad role-card">
+            <div class="sec-h">角色权限概览</div>
+            <div class="head">
+              <span class="badge admin"><i data-lucide="shield"></i>管理员</span>
+              <span class="muted t-sm">23 人</span>
+            </div>
+            <p class="t-sm muted-2 mb-12">可管理题目、比赛、课程与用户，查看全局学情。不可修改系统配置、不可任命其他管理员。</p>
+            <div class="perm-matrix">
+              <div class="perm-line"><span class="p"><i data-lucide="book-open"></i>全局题目管理</span><span class="switch on"></span></div>
+              <div class="perm-line"><span class="p"><i data-lucide="trophy"></i>创建/管理比赛</span><span class="switch on"></span></div>
+              <div class="perm-line"><span class="p"><i data-lucide="users"></i>管理教师与学生</span><span class="switch on"></span></div>
+              <div class="perm-line"><span class="p"><i data-lucide="building-2"></i>课程管理</span><span class="switch on"></span></div>
+              <div class="perm-line"><span class="p"><i data-lucide="bar-chart-3"></i>全局学情查看</span><span class="switch on"></span></div>
+              <div class="perm-line"><span class="p"><i data-lucide="settings"></i>系统配置</span><span class="switch"></span></div>
+              <div class="perm-line"><span class="p"><i data-lucide="user-cog"></i>任命管理员</span><span class="switch"></span></div>
+              <div class="perm-line"><span class="p"><i data-lucide="scroll-text"></i>审计日志</span><span class="switch"></span></div>
+            </div>
+            <p class="t-xs muted mt-12"><i data-lucide="info" style="width:12px;height:12px"></i>仅超级管理员可修改角色权限</p>
+          </div>
+
+          <div class="card card-pad">
+            <div class="sec-h">快速添加</div>
+            <div class="add-form">
+              <div class="grid2">
+                <div class="field" style="margin:0"><label>姓名</label><input class="input" placeholder="真实姓名"></div>
+                <div class="field" style="margin:0"><label>学号/工号</label><input class="input" placeholder="唯一标识"></div>
+              </div>
+              <div class="field" style="margin:0"><label>邮箱</label><input class="input" type="email" placeholder="campus.edu.cn"></div>
+              <div class="field" style="margin:0"><label>角色</label>
+                <select class="select"><option>学生</option><option>助教</option><option>教师</option><option>管理员</option></select>
+              </div>
+              <div class="field" style="margin:0"><label>所属班级/院系</label><input class="input" placeholder="如 计算机2301"></div>
+              <button class="btn btn-primary btn-block"><i data-lucide="user-plus"></i>创建账号并发送激活邮件</button>
+            </div>
+          </div>
+
+          <div class="card card-pad">
+            <div class="sec-h">批量导入</div>
+            <div class="import-zone">
+              <i data-lucide="upload-cloud"></i>
+              <b>点击或拖拽上传 CSV / Excel</b>
+              <small>模板：学号 · 姓名 · 角色 · 邮箱 · 班级</small>
+            </div>
+            <button class="btn btn-ghost btn-sm btn-block mt-8"><i data-lucide="file-download"></i>下载导入模板</button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="assets/oj.js"></script>
+<script>
+  const users=[
+    ['陈思远','2023012045','student','计算机2301','on','2023-09-01','今天 14:23'],
+    ['王建国','T20140058','teacher','计算机学院','on','2014-03-12','今天 09:12'],
+    ['林昭','2022010891','student','计算机2201','on','2022-09-01','今天 13:45'],
+    ['张明远','A20200012','admin','教务处','on','2020-08-15','今天 14:30'],
+    ['李系统','SA20180001','super','网络中心','on','2018-06-01','今天 11:08'],
+    ['赵助教','TA20240033','ta','计算机学院','on','2024-02-20','昨天 22:14'],
+    ['孙小萌','2023012098','student','计算机2301','on','2023-09-01','今天 10:02'],
+    ['周逸飞','2023012115','student','计算机2301','ban','2023-09-01','3天前'],
+    ['吴老师','T20160021','teacher','软件学院','on','2016-09-01','今天 08:30'],
+    ['郑新宇','2026010001','student','计算机2601','off','2026-06-28','从未登录'],
+  ];
+  const roleMap={super:['超级管理员','super'],admin:['管理员','admin'],teacher:['教师','teacher'],ta:['助教','ta'],student:['学生','student']};
+  const stMap={on:['活跃','on'],off:['未激活','off'],ban:['已封禁','ban']};
+  document.getElementById('urows').innerHTML=users.map(u=>{
+    const [name,id,role,org,st,reg,last]=u;
+    const [rn,rb]=roleMap[role]; const [sn,sc]=stMap[st];
+    const avBg=role==='super'?'linear-gradient(135deg,#f6c744,#e8920c)':role==='admin'?'linear-gradient(135deg,#5a5fe0,#4b4fd6)':role==='teacher'?'linear-gradient(135deg,#34a3f5,#2f6feb)':role==='ta'?'linear-gradient(135deg,#22c1a4,#15915c)':'linear-gradient(135deg,#8b95a3,#5a6472)';
+    const av=name[0];
+    return `<tr>
+      <td><div class="user-cell"><span class="avatar sm" style="background:${avBg}">${av}</span><span class="meta"><b>${name}</b><small>${id}</small></span></div></td>
+      <td><span class="badge ${rb}">${rn}</span></td>
+      <td class="muted-2">${org}</td>
+      <td><span class="status-dot ${sc}"></span><span class="t-sm">${sn}</span></td>
+      <td class="num muted tabnum">${reg}</td>
+      <td class="num muted tabnum">${last}</td>
+      <td><div class="row-actions"><button class="btn btn-icon btn-sm btn-ghost" title="编辑"><i data-lucide="pencil"></i></button><button class="btn btn-icon btn-sm btn-ghost" title="更多"><i data-lucide="more-horizontal"></i></button></div></td>
+    </tr>`;
+  }).join('');
+  // role tabs
+  document.querySelectorAll('.role-tab').forEach(t=>t.addEventListener('click',()=>{
+    document.querySelectorAll('.role-tab').forEach(x=>x.classList.remove('active'));t.classList.add('active');
+  }));
+  window.ojIcons();
+</script>
+</body>
+</html>

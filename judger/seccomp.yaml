@@ -1,0 +1,117 @@
+# go-judge seccomp 过滤器规则 (elastic/go-seccomp-bpf 格式)
+#
+# 默认规则: errno (EPERM) — 不在白名单中的系统调用返回权限错误
+# 白名单覆盖编译工具链和用户程序所需的常见系统调用
+# 被阻止: 网络 I/O、内核模块、硬件直接访问、ptrace、容器逃逸等
+#
+# 注意：所有 syscall 名称必须对目标架构 (x86_64) 有效。
+# glibc 包装函数（如 waitpid）不是真实 syscall，不能放这里。
+# 遇到 "found unknown syscalls" 错误 = 某个名称对当前架构无效，删掉即可。
+
+default_action: errno
+syscalls:
+  # ── 基础文件 I/O ──
+  - names: [read, readv, pread64, preadv, write, writev, pwrite64, pwritev]
+    action: allow
+  - names: [open, openat, creat, close]
+    action: allow
+  - names: [lseek, ftruncate, truncate, fallocate]
+    action: allow
+  - names: [fsync, fdatasync, sync, syncfs, sync_file_range]
+    action: allow
+  - names: [dup, dup2, dup3, fcntl, flock]
+    action: allow
+
+  # ── 文件元数据 ──
+  - names: [stat, fstat, lstat, newfstatat, statx, fstatfs, statfs]
+    action: allow
+  - names: [access, faccessat, faccessat2, readlink, readlinkat]
+    action: allow
+  - names: [getcwd, chdir, fchdir]
+    action: allow
+  - names: [getdents, getdents64]
+    action: allow
+
+  # ── 目录与文件操作 ──
+  - names: [mkdir, mkdirat, rmdir, unlink, unlinkat, rename, renameat, renameat2]
+    action: allow
+  - names: [link, linkat, symlink, symlinkat]
+    action: allow
+  - names: [chmod, fchmod, fchmodat, chown, fchown, fchownat, lchown]
+    action: allow
+  - names: [utimensat, futimesat, utimes, mknod, mknodat]
+    action: allow
+
+  # ── 内存管理 ──
+  - names: [mmap, munmap, mremap, brk]
+    action: allow
+  - names: [mprotect, pkey_mprotect, madvise, mlock, munlock, mlock2, mlockall, munlockall]
+    action: allow
+  - names: [msync, mincore, membarrier]
+    action: allow
+
+  # ── 进程管理 ──
+  - names: [clone, clone3, fork, vfork, execve, execveat]
+    action: allow
+  - names: [exit, exit_group, wait4, waitid]
+    action: allow
+  - names: [getpid, gettid, getppid, getpgid, setpgid, setsid]
+    action: allow
+  - names: [getuid, geteuid, getgid, getegid, setuid, setgid, setreuid, setregid]
+    action: allow
+  - names: [getresuid, getresgid, setresuid, setresgid]
+    action: allow
+  - names: [prctl, arch_prctl, prlimit64, getrlimit, setrlimit]
+    action: allow
+  - names: [capget, capset]
+    action: allow
+
+  # ── 线程与调度 ──
+  - names: [futex, set_robust_list, get_robust_list, set_tid_address]
+    action: allow
+  - names: [nanosleep, clock_nanosleep, sched_yield, sched_getaffinity, sched_setaffinity, sched_getparam, sched_setparam, sched_getscheduler, sched_setscheduler]
+    action: allow
+
+  # ── 信号处理 ──
+  - names: [rt_sigaction, rt_sigprocmask, rt_sigpending, rt_sigsuspend, rt_sigtimedwait]
+    action: allow
+  - names: [rt_sigreturn, sigaltstack, restart_syscall]
+    action: allow
+  - names: [kill, tkill, tgkill, rt_sigqueueinfo, rt_tgsigqueueinfo]
+    action: allow
+
+  # ── 时间 ──
+  - names: [clock_gettime, clock_getres, clock_settime, gettimeofday, settimeofday]
+    action: allow
+  - names: [time, times]
+    action: allow
+
+  # ── 共享内存 ──
+  - names: [shmget, shmat, shmdt, shmctl]
+    action: allow
+
+  # ── IPC ──
+  - names: [pipe, pipe2, eventfd, eventfd2, socketpair]
+    action: allow
+  - names: [sendmsg, recvmsg, sendmmsg, recvmmsg]
+    action: allow
+
+  # ── 随机数 ──
+  - names: [getrandom]
+    action: allow
+
+  # ── poll/epoll (Go / JVM runtime 需要) ──
+  - names: [poll, ppoll, select, pselect6]
+    action: allow
+  - names: [epoll_create, epoll_create1, epoll_ctl, epoll_wait, epoll_pwait, epoll_pwait2]
+    action: allow
+
+  # ── 其他 ──
+  - names: [ioctl, fadvise64, readahead, sendfile, copy_file_range]
+    action: allow
+  - names: [sysinfo, uname, personality, rseq]
+    action: allow
+  - names: [getcpu, getrusage]
+    action: allow
+  - names: [seccomp]
+    action: allow

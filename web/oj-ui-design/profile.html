@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>个人主页 · EduOJ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/oj.css">
+<style>
+  .tier-purple{color:#8338e0}
+
+  /* profile header */
+  .phead{display:flex;gap:20px;align-items:flex-start;padding:22px}
+  .phead .id{flex:1;min-width:0}
+  .phead .nm{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .phead .nm h2{font-size:22px;font-weight:780;letter-spacing:-.4px}
+  .phead .handle{font-family:var(--mono);color:var(--ink-3);font-size:13px}
+  .phead .sub{display:flex;align-items:center;gap:6px;flex-wrap:wrap;color:var(--ink-3);font-size:13px;margin-top:6px}
+  .phead .sub [data-lucide]{width:14px;height:14px}
+  .tier-pill{font-size:12px;font-weight:750;padding:3px 11px;border-radius:999px;background:#f1e9fd;color:#7b2fd0}
+  .rate-big{font-family:var(--mono);font-weight:800;font-size:18px;font-variant-numeric:tabular-nums}
+
+  .kstats{display:grid;grid-template-columns:repeat(4,1fr);gap:0;border-top:1px solid var(--line)}
+  @media(max-width:640px){.kstats{grid-template-columns:repeat(2,1fr)}}
+  .kstats .k{padding:15px 22px;border-right:1px solid var(--line)}
+  .kstats .k:last-child{border-right:none}
+  .kstats .k .v{font-size:22px;font-weight:780;letter-spacing:-.5px;font-variant-numeric:tabular-nums;display:flex;align-items:baseline;gap:5px}
+  .kstats .k .v small{font-size:12px;font-weight:600;color:var(--ink-3)}
+  .kstats .k .lab{font-size:12px;color:var(--ink-3);margin-top:3px;display:flex;align-items:center;gap:5px}
+  .kstats .k .lab [data-lucide]{width:13px;height:13px}
+
+  /* heatmap */
+  .hm-wrap{overflow-x:auto;padding-bottom:4px}
+  .hm-months{display:grid;grid-template-columns:repeat(53,11px);gap:3px;font-size:10px;color:var(--ink-3);margin-bottom:5px;padding-left:26px;min-width:760px}
+  .hm-grid{display:grid;grid-template-rows:repeat(7,11px);grid-auto-flow:column;grid-auto-columns:11px;gap:3px;min-width:760px}
+  .hm-rows-label{display:grid;grid-template-rows:repeat(7,11px);gap:3px;font-size:9.5px;color:var(--ink-3);margin-right:5px;text-align:right;width:21px}
+  .hm-rows-label span{line-height:11px;height:11px}
+  .hm-grid i{width:11px;height:11px;border-radius:2.5px;background:#eceef1}
+  .hm i.l1{background:#cdd0fa}.hm i.l2{background:#9a9ef2}.hm i.l3{background:#6d72e8}.hm i.l4{background:#4b4fd6}
+  .hm-legend{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-3);margin-top:12px}
+  .hm-legend i{width:11px;height:11px;border-radius:2.5px;background:#eceef1;display:inline-block}
+  .charts-2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:880px){.charts-2{grid-template-columns:1fr}}
+  .chart-box{position:relative;height:240px}
+  .chart-box.tall{height:268px}
+
+  .v-cell{display:flex;align-items:center;gap:11px}
+  .v-cell .meta b{font-weight:650;font-size:13.5px}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span class="mark"><i data-lucide="braces"></i></span><span class="name">Edu<span>OJ</span></span></div>
+    <nav class="nav-group">
+      <div class="lbl">学习</div>
+      <a class="nav-item" href="index.html"><i data-lucide="layout-dashboard"></i>工作台</a>
+      <a class="nav-item" href="problems.html"><i data-lucide="list-checks"></i>题库</a>
+      <a class="nav-item" href="contests.html"><i data-lucide="trophy"></i>比赛</a>
+      <a class="nav-item" href="homework.html"><i data-lucide="notebook-pen"></i>作业<span class="tag-num">2</span></a>
+      <a class="nav-item" href="course.html"><i data-lucide="graduation-cap"></i>我的课程</a>
+      <a class="nav-item" href="ranking.html"><i data-lucide="bar-chart-3"></i>排行榜</a>
+      <a class="nav-item active" href="profile.html"><i data-lucide="user-round"></i>个人主页</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">教师</div>
+      <a class="nav-item" href="teacher.html"><i data-lucide="gauge"></i>教学看板</a>
+      <a class="nav-item" href="teacher-problem.html"><i data-lucide="file-pen-line"></i>题目管理</a>
+      <a class="nav-item" href="teacher-homework.html"><i data-lucide="clipboard-check"></i>作业与批改</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">切换角色</div>
+      <a class="nav-item" href="index.html"><i data-lucide="user-round"></i>学生</a>
+      <a class="nav-item" href="teacher.html"><i data-lucide="graduation-cap"></i>教师</a>
+      <a class="nav-item" href="admin-dashboard.html"><i data-lucide="shield"></i>管理员</a>
+      <a class="nav-item" href="admin-system.html"><i data-lucide="shield-check"></i>超管</a>
+    </nav>
+    <div class="foot">
+      <div class="user-mini">
+        <span class="avatar sm">陈</span>
+        <span class="meta"><b>陈思远</b><small>计算机2301 · 学生</small></span>
+        <i data-lucide="chevrons-up-down"></i>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb"><span>学习</span><i data-lucide="chevron-right"></i><span>个人主页</span></div>
+      <div class="sp"></div>
+      <div class="searchbox"><i data-lucide="search"></i><input placeholder="搜索题目、比赛、用户"><span class="kbd">⌘K</span></div>
+      <button class="btn btn-icon btn-ghost"><i data-lucide="bell"></i></button>
+    </header>
+
+    <main class="content narrow">
+      <!-- Profile header -->
+      <div class="card mb-16">
+        <div class="phead">
+          <span class="avatar xl">陈</span>
+          <div class="id">
+            <div class="nm">
+              <h2>陈思远</h2>
+              <span class="tier-pill">专家 · 紫</span>
+              <span class="handle">@siyuan</span>
+            </div>
+            <div class="sub">
+              <span><i data-lucide="graduation-cap"></i>计算机2301</span>
+              <span class="dot-sep">·</span>
+              <span><i data-lucide="calendar"></i>加入于 2023-09-12</span>
+              <span class="dot-sep">·</span>
+              <span><i data-lucide="trending-up"></i>Rating <b class="rate-big tier-purple">1647</b></span>
+            </div>
+          </div>
+          <div class="flex gap-8">
+            <button class="btn btn-ghost btn-sm"><i data-lucide="settings"></i>编辑资料</button>
+            <button class="btn btn-soft btn-sm"><i data-lucide="share-2"></i>分享</button>
+          </div>
+        </div>
+        <div class="kstats">
+          <div class="k">
+            <div class="v">316</div>
+            <div class="lab"><i data-lucide="circle-check"></i>已通过题目</div>
+          </div>
+          <div class="k">
+            <div class="v">23</div>
+            <div class="lab"><i data-lucide="trophy"></i>参加比赛</div>
+          </div>
+          <div class="k">
+            <div class="v">28 <small>天</small></div>
+            <div class="lab"><i data-lucide="flame"></i>最长连续打卡</div>
+          </div>
+          <div class="k">
+            <div class="v">#4</div>
+            <div class="lab"><i data-lucide="medal"></i>全校排名</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Heatmap -->
+      <div class="card mb-16">
+        <div class="card-hd">
+          <i data-lucide="activity" style="color:var(--brand)"></i>
+          <h3>过去一年提交 1,284 次</h3>
+          <div class="sp"></div>
+          <span class="badge gray"><i data-lucide="flame" style="color:var(--tle)"></i>当前连续 12 天</span>
+        </div>
+        <div class="card-bd">
+          <div class="hm-wrap hm">
+            <div class="hm-months" id="hmMonths"></div>
+            <div class="flex">
+              <div class="hm-rows-label"><span>一</span><span></span><span>三</span><span></span><span>五</span><span></span><span>日</span></div>
+              <div class="hm-grid" id="hmGrid"></div>
+            </div>
+            <div class="hm-legend">
+              <span>少</span>
+              <i></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i>
+              <span>多</span>
+              <span class="sp" style="flex:1"></span>
+              <span class="muted">活跃 312 天 · 全年提交峰值 23 次/日</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Rating curve -->
+      <div class="card mb-16">
+        <div class="card-hd">
+          <i data-lucide="line-chart" style="color:var(--brand)"></i>
+          <h3>Rating 走势</h3>
+          <div class="sp"></div>
+          <span class="badge brand">近 20 场比赛</span>
+        </div>
+        <div class="card-bd">
+          <div class="chart-box"><canvas id="ratingChart"></canvas></div>
+        </div>
+      </div>
+
+      <!-- Doughnut + radar -->
+      <div class="charts-2 mb-16">
+        <div class="card">
+          <div class="card-hd"><i data-lucide="pie-chart" style="color:var(--brand)"></i><h3>题目难度分布</h3></div>
+          <div class="card-bd"><div class="chart-box"><canvas id="diffChart"></canvas></div></div>
+        </div>
+        <div class="card">
+          <div class="card-hd"><i data-lucide="radar" style="color:var(--brand)"></i><h3>知识点掌握</h3></div>
+          <div class="card-bd"><div class="chart-box tall"><canvas id="topicChart"></canvas></div></div>
+        </div>
+      </div>
+
+      <!-- Recent submissions -->
+      <div class="card">
+        <div class="card-hd">
+          <i data-lucide="history" style="color:var(--brand)"></i>
+          <h3>最近提交</h3>
+          <div class="sp"></div>
+          <a href="#" class="btn btn-ghost btn-sm">查看全部<i data-lucide="chevron-right"></i></a>
+        </div>
+        <table class="table">
+          <thead>
+            <tr>
+              <th>题目</th>
+              <th style="width:120px">结果</th>
+              <th style="width:96px">语言</th>
+              <th style="width:88px" class="num">用时</th>
+              <th style="width:140px" class="num">时间</th>
+            </tr>
+          </thead>
+          <tbody id="subRows"></tbody>
+        </table>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="assets/oj.js"></script>
+<script>
+  const C = {brand:'#5a5fe0', ac:'#15915c', mid:'#e8920c', hard:'#e5484d', ink3:'#8b94a3', line:'#eef0f3'};
+
+  /* ---------- Heatmap (deterministic seeded pattern) ---------- */
+  const months = ['7月','8月','9月','10月','11月','12月','1月','2月','3月','4月','5月','6月'];
+  const monthCells = months.map((m,i)=>`<span style="grid-column:${i*4+2}">${m}</span>`).join('');
+  document.getElementById('hmMonths').innerHTML = monthCells;
+  const WEEKS = 53, DAYS = WEEKS*7;
+  let html = '';
+  for(let i=0;i<DAYS;i++){
+    // deterministic pseudo-random based on index — weekday & period waves
+    const week = Math.floor(i/7), dow = i%7;
+    const wave = Math.sin(i*0.37) + Math.cos(week*0.21) + Math.sin(i*1.13);
+    const weekendDamp = (dow===5||dow===6) ? -0.9 : 0.35;
+    const recentBoost = week > 40 ? 0.8 : 0;
+    let v = wave + weekendDamp + recentBoost + ((i*73)%11)/9 - 0.7;
+    let lvl = v < -0.4 ? 0 : v < 0.4 ? 1 : v < 1.1 ? 2 : v < 1.8 ? 3 : 4;
+    html += `<i class="${lvl?'l'+lvl:''}"></i>`;
+  }
+  document.getElementById('hmGrid').innerHTML = html;
+
+  /* ---------- Rating curve ---------- */
+  const contestLabels = Array.from({length:20},(_,i)=>'第'+(i+1)+'场');
+  const ratingData = [1102,1138,1095,1184,1241,1219,1287,1330,1305,1372,1418,1396,1455,1502,1488,1543,1591,1568,1622,1647];
+  new Chart(document.getElementById('ratingChart'), {
+    type:'line',
+    data:{labels:contestLabels, datasets:[{
+      label:'Rating', data:ratingData, borderColor:C.brand, borderWidth:2.5,
+      tension:0.4, fill:true, pointRadius:3, pointHoverRadius:5,
+      pointBackgroundColor:'#fff', pointBorderColor:C.brand, pointBorderWidth:2,
+      backgroundColor:(ctx)=>{const {ctx:c,chartArea:a}=ctx.chart; if(!a) return 'rgba(90,95,224,.12)';
+        const g=c.createLinearGradient(0,a.top,0,a.bottom); g.addColorStop(0,'rgba(90,95,224,.22)'); g.addColorStop(1,'rgba(90,95,224,0)'); return g;}
+    }]},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>'Rating '+c.parsed.y}}},
+      scales:{
+        y:{min:1000,max:1750,grid:{color:C.line},ticks:{color:C.ink3,font:{family:'JetBrains Mono',size:11}}},
+        x:{grid:{display:false},ticks:{color:C.ink3,font:{size:10},maxRotation:0,autoSkip:true,maxTicksLimit:10}}
+      }}
+  });
+
+  /* ---------- Difficulty doughnut ---------- */
+  new Chart(document.getElementById('diffChart'), {
+    type:'doughnut',
+    data:{labels:['简单','中等','困难'], datasets:[{
+      data:[198,104,14], backgroundColor:[C.ac,C.mid,C.hard], borderColor:'#fff', borderWidth:3, hoverOffset:6
+    }]},
+    options:{responsive:true,maintainAspectRatio:false,cutout:'62%',
+      plugins:{legend:{position:'bottom',labels:{color:'#5a6472',font:{size:12.5},padding:14,usePointStyle:true,pointStyle:'circle'}},
+        tooltip:{callbacks:{label:c=>c.label+' '+c.parsed+' 道'}}}}
+  });
+
+  /* ---------- Topic radar ---------- */
+  new Chart(document.getElementById('topicChart'), {
+    type:'radar',
+    data:{labels:['动态规划','图论','树','字符串','贪心','数学'], datasets:[{
+      label:'掌握度', data:[78,62,85,71,80,66],
+      borderColor:C.brand, borderWidth:2, pointBackgroundColor:C.brand, pointRadius:3,
+      backgroundColor:'rgba(90,95,224,.16)'
+    }]},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>c.label+' '+c.parsed.r+'%'}}},
+      scales:{r:{min:0,max:100,grid:{color:C.line},angleLines:{color:C.line},
+        pointLabels:{color:'#5a6472',font:{size:12}},ticks:{display:false,stepSize:25}}}}
+  });
+
+  /* ---------- Recent submissions ---------- */
+  const subs = [
+    ['最长回文子串','ac','AC','C++','112 ms','2026-06-30 09:14'],
+    ['课程表 II','ac','AC','C++','86 ms','2026-06-29 21:02'],
+    ['编辑距离','wa','WA','Python','—','2026-06-29 20:41'],
+    ['岛屿数量','ac','AC','Java','143 ms','2026-06-28 16:25'],
+    ['最大正方形','tle','TLE','Python','超时','2026-06-28 15:58'],
+    ['二叉树的最近公共祖先','ac','AC','C++','64 ms','2026-06-27 19:33'],
+  ];
+  const vIco = {ac:'check-circle-2', wa:'x-circle', tle:'clock'};
+  document.getElementById('subRows').innerHTML = subs.map(s=>{
+    const [title,vc,vl,lang,time,when] = s;
+    return `<tr>
+      <td><a class="title" href="problem.html">${title}</a></td>
+      <td><span class="badge ${vc}"><i data-lucide="${vIco[vc]}"></i>${vl}</span></td>
+      <td class="muted-2">${lang}</td>
+      <td class="num mono muted-2">${time}</td>
+      <td class="num mono muted t-xs">${when}</td>
+    </tr>`;
+  }).join('');
+
+  window.ojIcons();
+</script>
+</body>
+</html>

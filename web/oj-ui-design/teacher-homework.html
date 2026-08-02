@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>作业与批改 · EduOJ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/oj.css">
+<style>
+  .toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+  .toolbar .sp{flex:1}
+  .tabs-bar{margin-bottom:20px}
+  .prog-cell{display:flex;align-items:center;gap:9px}
+  .prog-cell .progress{width:78px}
+  .prog-cell b{font-variant-numeric:tabular-nums;font-size:12.5px}
+
+  /* assignment editor layout */
+  .hw-split{display:grid;grid-template-columns:1fr 360px;gap:20px;align-items:start}
+  @media(max-width:1080px){.hw-split{grid-template-columns:1fr}}
+  .added-prob{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--panel-2);margin-bottom:8px}
+  .added-prob .pid{font-family:var(--mono);font-size:12px;color:var(--ink-3);width:38px;flex:none}
+  .added-prob .pt{font-weight:600;font-size:13px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .added-prob .score-in{width:62px}
+  .added-prob .score-in input{width:100%;text-align:center;font-variant-numeric:tabular-nums}
+  .added-prob .rm{color:var(--ink-4)}
+  .added-prob .rm:hover{color:var(--wa)}
+  .form-row{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .summary-line{display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}
+  .summary-line:last-child{border-bottom:none}
+  .summary-line b{font-variant-numeric:tabular-nums}
+
+  /* grading matrix */
+  .matrix-wrap{overflow-x:auto}
+  .matrix{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
+  .matrix th{text-align:center;font-size:11.5px;font-weight:650;color:var(--ink-3);padding:9px 6px;border-bottom:1px solid var(--border);white-space:nowrap;background:var(--panel)}
+  .matrix th.stu,.matrix td.stu{text-align:left;position:sticky;left:0;background:var(--panel);z-index:2;min-width:148px}
+  .matrix tbody tr:hover td{background:var(--panel-2)}
+  .matrix tbody tr:hover td.stu{background:var(--panel-2)}
+  .matrix td{padding:9px 6px;border-bottom:1px solid var(--line);text-align:center;vertical-align:middle}
+  .qcell{display:inline-grid;place-items:center;width:32px;height:30px;border-radius:7px;font-family:var(--mono);font-size:11.5px;font-weight:650;line-height:1}
+  .qcell.ac{background:var(--ac-soft);color:var(--ac-ink)}
+  .qcell.part{background:var(--tle-soft);color:var(--tle-ink)}
+  .qcell.none{background:#f1f2f4;color:var(--ink-4)}
+  .qcell.wa{background:var(--wa-soft);color:var(--wa-ink)}
+  .stu-id{font-family:var(--mono);font-size:11px;color:var(--ink-4)}
+  .tot{font-family:var(--mono);font-weight:700;font-variant-numeric:tabular-nums}
+  .tot.full{color:var(--ac-ink)}
+  .tot.low{color:var(--wa-ink)}
+
+  .mini-stat{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}
+  .mini-stat:last-child{border-bottom:none}
+  .mini-stat .lab{font-size:13px;color:var(--ink-2)}
+  .mini-stat .v{font-family:var(--mono);font-weight:750;font-size:18px;font-variant-numeric:tabular-nums}
+
+  /* similarity */
+  .simbar{height:8px;border-radius:6px;background:#eceef1;overflow:hidden;width:96px;flex:none}
+  .simbar i{display:block;height:100%;border-radius:6px}
+  .sim-cell{display:flex;align-items:center;gap:10px}
+  .sim-cell b{font-family:var(--mono);font-weight:700;font-variant-numeric:tabular-nums;width:42px}
+  tr.risk-high td{background:var(--wa-soft)!important}
+  tr.risk-high:hover td{background:#fbe1e3!important}
+
+  .code-compare{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--border);border-radius:10px;overflow:hidden;border:1px solid var(--border)}
+  @media(max-width:760px){.code-compare{grid-template-columns:1fr}}
+  .code-pane{background:var(--code-bg)}
+  .code-pane .ph{display:flex;align-items:center;gap:8px;padding:9px 12px;background:var(--code-bg-2);color:#aeb6c2;font-size:12px;font-weight:600;border-bottom:1px solid rgba(255,255,255,.06)}
+  .code-pane .ph .av{width:20px;height:20px;font-size:10px;border-radius:6px}
+  .code-pane pre{margin:0;padding:10px 0;overflow-x:auto}
+  .code-pane code{display:block;font-family:var(--mono);font-size:12px;line-height:1.7;color:var(--code-ink);white-space:pre}
+  .cl{display:block;padding:0 14px;position:relative}
+  .cl .ln{display:inline-block;width:26px;color:#5b6472;text-align:right;margin-right:14px;user-select:none}
+  .cl.hit{background:rgba(232,146,12,.20)}
+  .cl.hit::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--tle)}
+  .kw{color:#c792ea}.ty{color:#82aaff}.st{color:#c3e88d}.fn{color:#ffcb6b}.cm{color:#5f7081}
+
+  .chart-box{position:relative;height:200px}
+  .chart-box.tall{height:236px}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span class="mark"><i data-lucide="braces"></i></span><span class="name">Edu<span>OJ</span></span></div>
+    <nav class="nav-group">
+      <div class="lbl">教学</div>
+      <a class="nav-item" href="teacher.html"><i data-lucide="gauge"></i>教学看板</a>
+      <a class="nav-item" href="teacher-problem.html"><i data-lucide="file-pen-line"></i>我的题目</a>
+      <a class="nav-item active" href="teacher-homework.html"><i data-lucide="clipboard-check"></i>作业与批改</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">学习</div>
+      <a class="nav-item" href="index.html"><i data-lucide="layout-dashboard"></i>工作台</a>
+      <a class="nav-item" href="problems.html"><i data-lucide="list-checks"></i>题库</a>
+      <a class="nav-item" href="contests.html"><i data-lucide="trophy"></i>比赛</a>
+      <a class="nav-item" href="homework.html"><i data-lucide="notebook-pen"></i>作业<span class="tag-num">2</span></a>
+      <a class="nav-item" href="course.html"><i data-lucide="graduation-cap"></i>我的课程</a>
+      <a class="nav-item" href="ranking.html"><i data-lucide="bar-chart-3"></i>排行榜</a>
+      <a class="nav-item" href="profile.html"><i data-lucide="user-round"></i>个人主页</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">切换角色</div>
+      <a class="nav-item" href="index.html"><i data-lucide="user-round"></i>学生</a>
+      <a class="nav-item" href="teacher.html"><i data-lucide="graduation-cap"></i>教师</a>
+      <a class="nav-item" href="admin-dashboard.html"><i data-lucide="shield"></i>管理员</a>
+      <a class="nav-item" href="admin-system.html"><i data-lucide="shield-check"></i>超管</a>
+    </nav>
+    <div class="foot">
+      <div class="user-mini">
+        <span class="avatar sm g4">王</span>
+        <span class="meta"><b>王建国</b><small>数据结构 · 任课教师</small></span>
+        <i data-lucide="chevrons-up-down"></i>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb"><span>教师</span><i data-lucide="chevron-right"></i><span>作业与批改</span></div>
+      <div class="sp"></div>
+      <div class="searchbox"><i data-lucide="search"></i><input placeholder="搜索作业、学生、题目"><span class="kbd">⌘K</span></div>
+      <button class="btn btn-icon btn-ghost"><i data-lucide="bell"></i></button>
+    </header>
+
+    <main class="content narrow">
+      <div class="page-head">
+        <div>
+          <h2>作业与批改</h2>
+          <p>数据结构（2024 秋）· 计算机 2301 / 2302 班 · 共 8 次作业 · 待批改 23 份</p>
+        </div>
+        <div class="sp"></div>
+        <button class="btn btn-ghost"><i data-lucide="download"></i>导出成绩单</button>
+      </div>
+
+      <!-- ============ TABS BAR ============ -->
+      <div class="tabs tabs-bar">
+        <button class="tab active" data-group="hwtab" data-panel="list">
+          <i data-lucide="clipboard-list"></i>作业列表 / 布置<span class="cnt">8</span></button>
+        <button class="tab" data-group="hwtab" data-panel="grade">
+          <i data-lucide="check-check"></i>批改 / 提交明细<span class="cnt">23</span></button>
+        <button class="tab" data-group="hwtab" data-panel="plagiarism">
+          <i data-lucide="scan-line"></i>代码查重<span class="cnt">6</span></button>
+      </div>
+
+      <!-- ===================================================== -->
+      <!-- TAB 1 · 作业列表 / 布置                                 -->
+      <!-- ===================================================== -->
+      <section data-panel-id="list">
+        <div class="hw-split">
+          <!-- LEFT: assignment table -->
+          <div>
+            <div class="toolbar">
+              <button class="btn btn-primary"><i data-lucide="plus"></i>布置新作业</button>
+              <button class="filter-pill active"><i data-lucide="users"></i>全部班级</button>
+              <button class="filter-pill"><i data-lucide="circle-dot"></i>进行中</button>
+              <button class="filter-pill"><i data-lucide="calendar"></i>本月</button>
+              <div class="sp"></div>
+              <button class="filter-pill"><i data-lucide="arrow-down-up"></i>截止时间</button>
+            </div>
+
+            <div class="card">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>作业标题</th>
+                    <th style="width:88px">班级</th>
+                    <th style="width:54px" class="num">题数</th>
+                    <th style="width:128px">截止时间</th>
+                    <th style="width:150px">提交进度</th>
+                    <th style="width:72px" class="num">平均分</th>
+                    <th style="width:78px">状态</th>
+                    <th style="width:130px"></th>
+                  </tr>
+                </thead>
+                <tbody id="hwRows"></tbody>
+              </table>
+            </div>
+
+            <div class="flex items-center justify-between mt-16">
+              <span class="muted t-sm">第 1–6 条，共 8 条</span>
+              <div class="flex gap-6">
+                <button class="btn btn-sm btn-ghost btn-icon"><i data-lucide="chevron-left"></i></button>
+                <button class="btn btn-sm btn-primary">1</button>
+                <button class="btn btn-sm btn-ghost">2</button>
+                <button class="btn btn-sm btn-ghost btn-icon"><i data-lucide="chevron-right"></i></button>
+              </div>
+            </div>
+          </div>
+
+          <!-- RIGHT: 布置新作业 form preview -->
+          <div class="card">
+            <div class="card-hd">
+              <i data-lucide="file-plus-2" style="color:var(--brand)"></i>
+              <h3>布置新作业</h3>
+              <div class="sp"></div>
+              <span class="badge brand">草稿</span>
+            </div>
+            <div class="card-bd">
+              <div class="field">
+                <label>作业标题</label>
+                <input class="input" type="text" value="第 8 次作业 · 图的遍历与最短路径">
+              </div>
+              <div class="field">
+                <label>选择班级</label>
+                <select class="select">
+                  <option>计算机 2301 班（40 人）</option>
+                  <option>计算机 2302 班（38 人）</option>
+                  <option selected>计算机 2301 / 2302 班（78 人）</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label>从题库添加题目</label>
+                <div id="addedProbs"></div>
+                <button class="btn btn-soft btn-sm btn-block mt-4"><i data-lucide="plus"></i>从题库添加题目</button>
+                <div class="hint">已添加 4 题 · 满分合计 <b class="tabnum">100</b> 分</div>
+              </div>
+
+              <div class="form-row">
+                <div class="field">
+                  <label>开放时间</label>
+                  <input class="input" type="datetime-local" value="2026-06-30T08:00">
+                </div>
+                <div class="field">
+                  <label>截止时间</label>
+                  <input class="input" type="datetime-local" value="2026-07-14T23:59">
+                </div>
+              </div>
+
+              <div class="form-row">
+                <div class="field">
+                  <label>补交策略</label>
+                  <select class="select">
+                    <option>不允许补交</option>
+                    <option selected>允许补交（每天扣 10%）</option>
+                    <option>允许补交（不扣分）</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>允许语言</label>
+                  <select class="select">
+                    <option selected>C++ / Java / Python</option>
+                    <option>仅 C++</option>
+                    <option>全部语言</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="flex items-center justify-between" style="padding:6px 0 14px">
+                <div>
+                  <div class="fw6 t-sm">是否计入成绩</div>
+                  <div class="hint" style="margin-top:2px">占平时成绩 15%</div>
+                </div>
+                <span class="switch on"></span>
+              </div>
+
+              <div class="flex gap-8">
+                <button class="btn btn-ghost grow"><i data-lucide="save"></i>存为草稿</button>
+                <button class="btn btn-primary grow"><i data-lucide="send"></i>发布作业</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================== -->
+      <!-- TAB 2 · 批改 / 提交明细                                 -->
+      <!-- ===================================================== -->
+      <section data-panel-id="grade" style="display:none">
+        <div class="hw-split">
+          <!-- LEFT: matrix -->
+          <div>
+            <div class="toolbar">
+              <select class="select" style="max-width:300px">
+                <option selected>第 4 次作业 · 树与二叉树</option>
+                <option>第 5 次作业 · 平衡二叉树与红黑树</option>
+                <option>第 6 次作业 · 哈希表与散列冲突</option>
+              </select>
+              <span class="badge gray"><i data-lucide="users"></i>40 人</span>
+              <span class="badge ac"><i data-lucide="check"></i>已交 36</span>
+              <span class="badge wa"><i data-lucide="x"></i>未交 4</span>
+              <div class="sp"></div>
+              <button class="filter-pill"><i data-lucide="filter"></i>仅看未交</button>
+            </div>
+
+            <div class="card">
+              <div class="card-hd">
+                <i data-lucide="grid-3x3" style="color:var(--brand)"></i>
+                <h3>提交明细矩阵</h3>
+                <div class="sp"></div>
+                <span class="t-xs muted">单元格内为该题得分 / 满分</span>
+              </div>
+              <div class="matrix-wrap">
+                <table class="matrix">
+                  <thead>
+                    <tr>
+                      <th class="stu">学生</th>
+                      <th>题1<br><span class="muted t-xs">先序遍历</span></th>
+                      <th>题2<br><span class="muted t-xs">层序遍历</span></th>
+                      <th>题3<br><span class="muted t-xs">最近公共祖先</span></th>
+                      <th>题4<br><span class="muted t-xs">二叉搜索树</span></th>
+                      <th>题5<br><span class="muted t-xs">重建二叉树</span></th>
+                      <th>总分</th>
+                      <th>提交时间</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="matrixRows"></tbody>
+                </table>
+              </div>
+              <div class="card-bd flex items-center justify-between" style="border-top:1px solid var(--line)">
+                <div class="flex gap-16 t-xs muted">
+                  <span class="flex items-center gap-6"><span class="qcell ac" style="width:18px;height:14px"></span>满分</span>
+                  <span class="flex items-center gap-6"><span class="qcell part" style="width:18px;height:14px"></span>部分分</span>
+                  <span class="flex items-center gap-6"><span class="qcell none" style="width:18px;height:14px"></span>未交</span>
+                </div>
+                <span class="muted t-sm">显示 10 / 40 名学生</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- RIGHT: distribution + stats -->
+          <div class="flex col gap-16">
+            <div class="card card-pad">
+              <div class="sec-h">分数分布</div>
+              <div class="chart-box"><canvas id="distChart"></canvas></div>
+            </div>
+            <div class="card card-pad">
+              <div class="sec-h">本次作业统计</div>
+              <div class="mini-stat"><span class="lab">平均分</span><span class="v">78.4</span></div>
+              <div class="mini-stat"><span class="lab">最高分</span><span class="v" style="color:var(--ac-ink)">100</span></div>
+              <div class="mini-stat"><span class="lab">最低分</span><span class="v" style="color:var(--wa-ink)">42</span></div>
+              <div class="mini-stat"><span class="lab">未交人数</span><span class="v">4</span></div>
+              <div class="mini-stat"><span class="lab">及格率</span><span class="v">86.1%</span></div>
+            </div>
+            <div class="card card-pad" style="background:linear-gradient(160deg,#fdf2e0,#fff)">
+              <div class="flex items-center gap-10 mb-8">
+                <span style="width:32px;height:32px;border-radius:9px;display:grid;place-items:center;background:var(--tle);color:#fff"><i data-lucide="triangle-alert"></i></span>
+                <b>易错题</b>
+              </div>
+              <p class="t-sm muted-2">题3「最近公共祖先」得分率最低，仅 <b class="tabnum">54%</b> 学生拿到满分，建议课堂讲评。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================== -->
+      <!-- TAB 3 · 代码查重                                        -->
+      <!-- ===================================================== -->
+      <section data-panel-id="plagiarism" style="display:none">
+        <div class="callout warn mb-20">
+          <i data-lucide="scan-line"></i>
+          <div>
+            <b>基于 MOSS / JPlag 的相似度检测</b><br>
+            系统对本次作业全部提交进行 Token 级语法树比对，自动剔除模板与公共库代码。相似度高于
+            <b>85%</b> 的提交对将被标记为<b>高风险</b>，建议人工复核后再处理。检测于 2026-06-29 22:14 完成，耗时 38s。
+          </div>
+        </div>
+
+        <div class="hw-split">
+          <!-- LEFT: similar pairs -->
+          <div>
+            <div class="toolbar">
+              <select class="select" style="max-width:280px">
+                <option selected>第 4 次作业 · 树与二叉树</option>
+                <option>第 3 次作业 · 栈与队列</option>
+                <option>第 2 次作业 · 线性表</option>
+              </select>
+              <button class="filter-pill active"><i data-lucide="triangle-alert"></i>仅高风险</button>
+              <div class="sp"></div>
+              <button class="filter-pill"><i data-lucide="refresh-cw"></i>重新检测</button>
+            </div>
+
+            <div class="card mb-16">
+              <div class="card-hd">
+                <i data-lucide="users-round" style="color:var(--brand)"></i>
+                <h3>相似对</h3>
+                <div class="sp"></div>
+                <span class="badge wa"><i data-lucide="triangle-alert"></i>2 对高风险</span>
+              </div>
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>学生 A</th>
+                    <th>学生 B</th>
+                    <th style="width:170px">相似度</th>
+                    <th style="width:120px">题目</th>
+                    <th style="width:96px" class="num">共同片段</th>
+                    <th style="width:96px"></th>
+                  </tr>
+                </thead>
+                <tbody id="simRows"></tbody>
+              </table>
+            </div>
+
+            <!-- side-by-side code compare -->
+            <div class="card">
+              <div class="card-hd">
+                <i data-lucide="git-compare" style="color:var(--brand)"></i>
+                <h3>代码对比 · 题3「最近公共祖先」</h3>
+                <div class="sp"></div>
+                <span class="badge wa"><i data-lucide="triangle-alert"></i>相似度 92%</span>
+              </div>
+              <div class="card-bd">
+                <div class="code-compare">
+                  <div class="code-pane">
+                    <div class="ph"><span class="avatar sm g2 av">李</span>李梓涵 · 2301 · C++<span class="sp" style="flex:1"></span></div>
+                    <pre><code><span class="cl"><span class="ln">1</span><span class="ty">TreeNode</span>* <span class="fn">lca</span>(<span class="ty">TreeNode</span>* r, <span class="ty">int</span> p, <span class="ty">int</span> q){</span><span class="cl hit"><span class="ln">2</span>    <span class="kw">if</span>(!r || r->val==p || r->val==q) <span class="kw">return</span> r;</span><span class="cl hit"><span class="ln">3</span>    <span class="ty">TreeNode</span>* L = <span class="fn">lca</span>(r->left, p, q);</span><span class="cl hit"><span class="ln">4</span>    <span class="ty">TreeNode</span>* R = <span class="fn">lca</span>(r->right, p, q);</span><span class="cl hit"><span class="ln">5</span>    <span class="kw">if</span>(L && R) <span class="kw">return</span> r;</span><span class="cl"><span class="ln">6</span>    <span class="kw">return</span> L ? L : R;</span><span class="cl"><span class="ln">7</span>}</span></code></pre>
+                  </div>
+                  <div class="code-pane">
+                    <div class="ph"><span class="avatar sm g5 av">赵</span>赵宇航 · 2301 · C++<span class="sp" style="flex:1"></span></div>
+                    <pre><code><span class="cl"><span class="ln">1</span><span class="ty">TreeNode</span>* <span class="fn">solve</span>(<span class="ty">TreeNode</span>* root, <span class="ty">int</span> x, <span class="ty">int</span> y){</span><span class="cl hit"><span class="ln">2</span>    <span class="kw">if</span>(!root || root->val==x || root->val==y) <span class="kw">return</span> root;</span><span class="cl hit"><span class="ln">3</span>    <span class="ty">TreeNode</span>* l = <span class="fn">solve</span>(root->left, x, y);</span><span class="cl hit"><span class="ln">4</span>    <span class="ty">TreeNode</span>* r = <span class="fn">solve</span>(root->right, x, y);</span><span class="cl hit"><span class="ln">5</span>    <span class="kw">if</span>(l && r) <span class="kw">return</span> root;</span><span class="cl"><span class="ln">6</span>    <span class="kw">return</span> l ? l : r;</span><span class="cl"><span class="ln">7</span>}</span></code></pre>
+                  </div>
+                </div>
+                <div class="flex items-center justify-between mt-12">
+                  <span class="t-xs muted"><i data-lucide="info" style="width:13px;height:13px"></i> 高亮行为匹配片段，仅变量名与函数名不同（结构哈希一致）。</span>
+                  <div class="flex gap-8">
+                    <button class="btn btn-ghost btn-sm"><i data-lucide="x"></i>标记为误报</button>
+                    <button class="btn btn-danger btn-sm"><i data-lucide="flag"></i>记录违规</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- RIGHT: distribution -->
+          <div class="flex col gap-16">
+            <div class="card card-pad">
+              <div class="sec-h">相似度分布</div>
+              <div class="chart-box tall"><canvas id="simChart"></canvas></div>
+              <div class="hint mt-8">横轴为相似度区间，纵轴为提交对数量。</div>
+            </div>
+            <div class="card card-pad">
+              <div class="sec-h">查重概览</div>
+              <div class="mini-stat"><span class="lab">参与检测提交</span><span class="v">36</span></div>
+              <div class="mini-stat"><span class="lab">检出相似对</span><span class="v">6</span></div>
+              <div class="mini-stat"><span class="lab">高风险（&gt;85%）</span><span class="v" style="color:var(--wa-ink)">2</span></div>
+              <div class="mini-stat"><span class="lab">待人工复核</span><span class="v">4</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="assets/oj.js"></script>
+<script>
+  /* ---------- TAB 1 · assignment rows ---------- */
+  const hw = [
+    ['第 7 次作业 · 哈希表与散列冲突','2301/2302',5,'07-07 23:59',28,78,0,'进行中'],
+    ['第 6 次作业 · 排序算法综合','2301/2302',6,'06-28 23:59',74,78,82.6,'进行中'],
+    ['第 5 次作业 · 平衡二叉树与红黑树','2301',4,'06-21 23:59',37,40,75.1,'已截止'],
+    ['第 4 次作业 · 树与二叉树','2301',5,'06-14 23:59',36,40,78.4,'已截止'],
+    ['第 3 次作业 · 栈与队列','2302',4,'06-07 23:59',38,38,84.2,'已截止'],
+    ['第 2 次作业 · 线性表','2301/2302',5,'05-31 23:59',77,78,86.9,'已截止'],
+  ];
+  document.getElementById('hwRows').innerHTML = hw.map(r=>{
+    const [title,cls,n,due,sub,tot,avg,st]=r;
+    const pct=Math.round(sub/tot*100);
+    const live = st==='进行中';
+    const acCls = pct>=95?' ac':'';
+    return `<tr>
+      <td><a class="title" href="#">${title}</a></td>
+      <td><span class="muted t-sm">${cls}</span></td>
+      <td class="num tabnum">${n}</td>
+      <td class="muted mono t-sm">${due}</td>
+      <td><div class="prog-cell"><span class="progress${acCls}" style="width:78px"><i style="width:${pct}%"></i></span><b class="${pct>=95?'':'muted-2'}">${sub}/${tot}</b></div></td>
+      <td class="num tabnum">${avg>0?avg:'<span class="muted">—</span>'}</td>
+      <td>${live?'<span class="badge brand"><i data-lucide="circle-dot"></i>进行中</span>':'<span class="badge gray">已截止</span>'}</td>
+      <td><div class="flex gap-6">
+        <button class="btn btn-sm btn-soft"><i data-lucide="check-check"></i>批改</button>
+        <button class="btn btn-sm btn-ghost btn-icon" title="统计"><i data-lucide="bar-chart-3"></i></button>
+        <button class="btn btn-sm btn-ghost btn-icon" title="编辑"><i data-lucide="pencil"></i></button>
+      </div></td>
+    </tr>`;
+  }).join('');
+
+  /* added problems in form */
+  const added = [
+    ['#341','二叉树的先序遍历',20],
+    ['#358','二叉树的层序遍历',20],
+    ['#236','二叉树的最近公共祖先',30],
+    ['#105','从前序与中序遍历序列构造二叉树',30],
+  ];
+  document.getElementById('addedProbs').innerHTML = added.map(p=>`
+    <div class="added-prob">
+      <span class="pid">${p[0]}</span>
+      <span class="pt">${p[1]}</span>
+      <span class="score-in"><input class="input" type="text" value="${p[2]}"></span>
+      <button class="rm" title="移除"><i data-lucide="x"></i></button>
+    </div>`).join('');
+
+  /* ---------- TAB 2 · grading matrix ---------- */
+  // per-question max: [20,20,30,30,? ] -> 5 questions: 20,20,20,20,20 =100
+  const qmax=[20,20,20,20,20];
+  // each student: name, id, avatar grad, [q1..q5 scores or null], time
+  const stu = [
+    ['李梓涵','2301010117','g2',[20,20,20,20,20],'06-12 21:34'],
+    ['赵宇航','2301010132','g5',[20,20,20,20,20],'06-13 09:02'],
+    ['王梓萱','2301010108','g3',[20,20,12,20,16],'06-13 22:51'],
+    ['陈思远','2301010101','',[20,16,20,20,12],'06-14 18:20'],
+    ['刘一诺','2301010124','g4',[20,20,20,8,20],'06-14 23:12'],
+    ['孙浩然','2301010119','g2',[16,20,6,20,8],'06-14 23:47'],
+    ['周子涵','2301010136','g5',[20,8,12,16,null],'06-14 23:58'],
+    ['吴佳怡','2301010111','g3',[20,20,null,null,null],'06-14 22:05'],
+    ['郑泽宇','2301010128','g4',[12,8,6,null,null],'06-14 23:55'],
+    ['黄雨萱','2301010105','',[null,null,null,null,null],'—'],
+  ];
+  document.getElementById('matrixRows').innerHTML = stu.map(s=>{
+    const [name,id,g,sc,time]=s;
+    let total=0, anySub=false;
+    const cells = sc.map((v,i)=>{
+      if(v===null) return `<td><span class="qcell none">—</span></td>`;
+      anySub=true; total+=v;
+      const cls = v===qmax[i]?'ac':'part';
+      return `<td><span class="qcell ${cls}">${v}</span></td>`;
+    }).join('');
+    const totCls = !anySub?'':(total===100?'tot full':(total<60?'tot low':'tot'));
+    const totDisp = anySub?total:'<span class="qcell none" style="width:auto;padding:0 6px">未交</span>';
+    const act = anySub?`<button class="btn btn-sm btn-ghost"><i data-lucide="code"></i>查看代码</button>`
+                      :`<button class="btn btn-sm btn-ghost"><i data-lucide="bell"></i>提醒</button>`;
+    return `<tr>
+      <td class="stu"><div class="flex items-center gap-8"><span class="avatar sm ${g}">${name[0]}</span>
+        <div style="line-height:1.25"><div class="fw6">${name}</div><div class="stu-id">${id}</div></div></div></td>
+      ${cells}
+      <td><span class="${totCls||'tot'}">${totDisp}</span></td>
+      <td class="muted mono t-xs">${time}</td>
+      <td>${act}</td>
+    </tr>`;
+  }).join('');
+
+  /* ---------- TAB 3 · similarity pairs ---------- */
+  const sims = [
+    ['李梓涵','赵宇航',92,'题3 · LCA',14,true],
+    ['孙浩然','郑泽宇',88,'题5 · 重建二叉树',11,true],
+    ['周子涵','吴佳怡',73,'题2 · 层序遍历',8,false],
+    ['刘一诺','王梓萱',61,'题4 · 二叉搜索树',6,false],
+    ['陈思远','孙浩然',54,'题1 · 先序遍历',5,false],
+    ['郑泽宇','周子涵',47,'题3 · LCA',4,false],
+  ];
+  function simColor(p){ return p>=85?'var(--wa)':(p>=70?'var(--tle)':'var(--brand)'); }
+  document.getElementById('simRows').innerHTML = sims.map(s=>{
+    const [a,b,p,prob,lines,high]=s;
+    const col=simColor(p);
+    const pcls = p>=85?'style="color:var(--wa-ink)"':(p>=70?'style="color:var(--tle-ink)"':'');
+    return `<tr class="${high?'risk-high':''}">
+      <td class="fw6">${a}</td>
+      <td class="fw6">${b}</td>
+      <td><div class="sim-cell"><span class="simbar"><i style="width:${p}%;background:${col}"></i></span><b ${pcls}>${p}%</b></div></td>
+      <td class="muted t-sm">${prob}</td>
+      <td class="num tabnum">${lines} 行</td>
+      <td><button class="btn btn-sm ${high?'btn-danger':'btn-ghost'}"><i data-lucide="git-compare"></i>对比</button></td>
+    </tr>`;
+  }).join('');
+
+  window.ojIcons();
+
+  /* ---------- Charts ---------- */
+  const gridLine = '#eef0f3', ink3='#8b94a3';
+  Chart.defaults.font.family = "'Inter','PingFang SC',sans-serif";
+  Chart.defaults.font.size = 11.5;
+  Chart.defaults.color = ink3;
+
+  // score distribution histogram
+  new Chart(document.getElementById('distChart'), {
+    type:'bar',
+    data:{
+      labels:['0–59','60–69','70–79','80–89','90–100'],
+      datasets:[{
+        data:[5,7,9,8,7],
+        backgroundColor:['#e5484d','#e8920c','#5a5fe0','#5a5fe0','#15915c'],
+        borderRadius:6, maxBarThickness:42
+      }]
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>c.parsed.y+' 人'}}},
+      scales:{
+        x:{grid:{display:false}},
+        y:{beginAtZero:true,ticks:{stepSize:3},grid:{color:gridLine}}
+      }
+    }
+  });
+
+  // similarity distribution
+  new Chart(document.getElementById('simChart'), {
+    type:'bar',
+    data:{
+      labels:['40–49','50–59','60–69','70–79','80–89','90–100'],
+      datasets:[{
+        data:[1,1,1,1,1,1],
+        backgroundColor:['#5a5fe0','#5a5fe0','#5a5fe0','#e8920c','#e5484d','#e5484d'],
+        borderRadius:6, maxBarThickness:34
+      }]
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>c.parsed.y+' 对'}}},
+      scales:{
+        x:{grid:{display:false},ticks:{maxRotation:0,minRotation:0,font:{size:10}}},
+        y:{beginAtZero:true,ticks:{stepSize:1},grid:{color:gridLine}}
+      }
+    }
+  });
+</script>
+</body>
+</html>

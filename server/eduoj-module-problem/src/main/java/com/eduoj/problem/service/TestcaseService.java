@@ -1,0 +1,521 @@
+package com.eduoj.problem.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.eduoj.common.error.ApiException;
+import com.eduoj.common.error.ErrorCode;
+import com.eduoj.judge.service.JudgerClient;
+import com.eduoj.problem.dto.TestcaseView;
+import com.eduoj.problem.entity.ProblemEntity;
+import com.eduoj.problem.entity.TestcaseEntity;
+import com.eduoj.problem.mapper.ProblemMapper;
+import com.eduoj.problem.mapper.TestcaseMapper;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+/**
+ * 测试数据（testcase 包）服务（01 §4.3，V4）。
+ * <p>
+ * 两步走：
+ *   1. POST /api/testcases → upload：解 ZIP，找 *.in/*.out 对，生成 mate.json，
+ *      调 JudgerClient 转发到 oj-judger，DB 登记一行 problem_testcase，返回 id。
+ *   2. PATCH /api/problems/{id} 携带 testcaseId → bind：把 problem.testcase_id 指过来，
+ *      同步 problem_testcase.bound_problem_id，旧的解绑。
+ * <p>
+ * 说明：真实 in/out 文件由 oj-judger 存，本表只留登记信息 + mate.json 备份。
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class TestcaseService {
+
+    private final TestcaseMapper testcaseMapper;
+    private final ProblemMapper problemMapper;
+    private final JudgerClient judgerClient;
+    private final ObjectMapper objectMapper;
+    private final ContestProblemScoreSyncService contestProblemScoreSyncService;
+
+    private static final DateTimeFormatter DF = DateTimeFormatter.ofPattern("yyyyMMdd");
+    /** 测试数据文件持久目录 */
+    private static final Path TESTCASE_DATA_DIR =
+            Path.of(System.getProperty("user.home"), ".eduoj", "testcase");
+    /** 单个 ZIP 上限（宽松点，让 oj-judger 那边的 128MB 兜底） */
+    private static final long MAX_ZIP_BYTES = 64L * 1024 * 1024;
+    /** 单文件上限（防 zip bomb） */
+    private static final long MAX_ENTRY_BYTES = 32L * 1024 * 1024;
+
+    /** 上传测试数据：解 ZIP → 生成 mate.json → 转发 oj-judger → 登记 DB。返回视图。 */
+    public TestcaseView upload(Long userId, MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "请上传测试数据 ZIP 包");
+        }
+        String name = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().toLowerCase();
+        if (!name.endsWith(".zip")) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "仅支持 .zip 格式的测试数据包");
+        }
+        if (file.getSize() > MAX_ZIP_BYTES) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "ZIP 大小超过 64MB");
+        }
+
+        byte[] zipBytes;
+        try {
+            zipBytes = file.getBytes();
+        } catch (IOException e) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "读取上传文件失败");
+        }
+
+        Extracted ext = extractInOutPairs(zipBytes);
+        if (ext.pairs.isEmpty()) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED,
+                    "ZIP 中未找到成对的 .in / .out 文件（同名字前缀，如 1.in / 1.out）");
+        }
+
+        String id = nextId();
+        Map<String, Object> mate = buildMate(ext.pairs);
+
+        // 原始文件留磁盘副本（同步判题机时回读用）
+        saveFilesToDisk(id, ext.files);
+
+        // P0：先不入判题机，等首次提交时懒加载同步
+        boolean synced = syncToJudgerIfPossible(id, mate, ext.files);
+
+        TestcaseEntity e = new TestcaseEntity();
+        e.setId(id);
+        e.setUploadedBy(userId);
+        e.setCaseCount(ext.pairs.size());
+        e.setTotalBytes(ext.totalBytes);
+        e.setMateJson(mate);
+        e.setBoundProblemId(null);
+        e.setSyncedAt(synced ? OffsetDateTime.now() : null);
+        e.setUploadedAt(OffsetDateTime.now());
+        testcaseMapper.insert(e);
+
+        log.info("testcase uploaded id={} cases={} bytes={} by={}",
+                id, ext.pairs.size(), ext.totalBytes, userId);
+        return TestcaseView.from(e);
+    }
+
+    /**
+     * 仅供 dev 种子题使用：当公开程序题没有 testcaseId 时，用样例生成最小 testcase 包并绑定。
+     * 正式题目仍应走“上传 ZIP → 绑定 testcaseId”的标准流程。
+     */
+    public String ensureSeedTestcaseForProblem(ProblemEntity problem, Long userId) {
+        if (problem == null || problem.getId() == null) return null;
+        if ("blank".equals(problem.getType())) return problem.getTestcaseId();
+        if (problem.getTestcaseId() != null && !problem.getTestcaseId().isBlank()) return problem.getTestcaseId();
+
+        List<SampleCaseData> cases = collectSampleCases(problem);
+        if (cases.isEmpty()) return null;
+
+        String id = "TC-SEED-P" + problem.getId();
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        List<Pair> pairs = new ArrayList<>();
+        long totalBytes = 0;
+        for (int i = 0; i < cases.size(); i++) {
+            int index = i + 1;
+            String inName = index + ".in";
+            String outName = index + ".out";
+            byte[] inBytes = cases.get(i).input().getBytes(StandardCharsets.UTF_8);
+            byte[] outBytes = cases.get(i).output().getBytes(StandardCharsets.UTF_8);
+            files.put(inName, inBytes);
+            files.put(outName, outBytes);
+            totalBytes += inBytes.length + outBytes.length;
+            pairs.add(new Pair(index, inName, outName, "sample-" + index));
+        }
+
+        Map<String, Object> mate = buildMate(pairs);
+        saveFilesToDisk(id, files);
+        boolean synced = syncToJudgerIfPossible(id, mate, files);
+
+        TestcaseEntity entity = testcaseMapper.selectById(id);
+        if (entity == null) {
+            entity = new TestcaseEntity();
+            entity.setId(id);
+            entity.setUploadedBy(userId);
+            entity.setUploadedAt(OffsetDateTime.now());
+            testcaseMapper.insert(entity);
+        }
+        entity.setCaseCount(pairs.size());
+        entity.setTotalBytes(totalBytes);
+        entity.setMateJson(mate);
+        entity.setBoundProblemId(problem.getId());
+        entity.setSyncedAt(synced ? OffsetDateTime.now() : null);
+        testcaseMapper.updateById(entity);
+
+        problem.setTestcaseId(id);
+        problemMapper.updateById(problem);
+        log.info("seed testcase ensured tcId={} problemId={} cases={}", id, problem.getId(), pairs.size());
+        return id;
+    }
+
+    /**
+     * 确保测试数据已同步到判题机（仅首次上传时调用）。
+     * 后续配置修改（isSample/score）只改 DB，由 SubmissionService 返回结果时从 DB 取 mate_json 补充。
+     */
+    public String ensureSynced(String id) {
+        TestcaseEntity e = testcaseMapper.selectById(id);
+        if (e == null) throw ApiException.notFound("测试数据不存在");
+        if (e.getSyncedAt() != null) return id;
+
+        syncFromDisk(e);
+        return id;
+    }
+
+    /**
+     * 判题前强制重传测试数据。用于 oj-judger 404 时修复“DB 认为已同步，
+     * 但远端测试数据被清理/换节点后不存在”的漂移。
+     */
+    public String resync(String id) {
+        TestcaseEntity e = testcaseMapper.selectById(id);
+        if (e == null) throw ApiException.notFound("测试数据不存在");
+        syncFromDisk(e);
+        return id;
+    }
+
+    // 从磁盘回读文件，上传到 oj-judger。失败不抛出，调用方后续判题会得到明确错误。
+    private void syncFromDisk(TestcaseEntity e) {
+        String id = e.getId();
+        Path dir = TESTCASE_DATA_DIR.resolve(id);
+        if (!Files.isDirectory(dir)) {
+            log.warn("testcase {} files missing from disk, cannot sync", id);
+            return;
+        }
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        try (var stream = Files.list(dir)) {
+            for (var f : stream.toList()) {
+                if (Files.isRegularFile(f) && !f.getFileName().toString().equals("mate.json")) {
+                    files.put(f.getFileName().toString(), Files.readAllBytes(f));
+                }
+            }
+        } catch (IOException ioe) {
+            log.error("read disk files failed for {}: {}", id, ioe.getMessage());
+            return;
+        }
+        if (files.isEmpty()) return;
+
+        try {
+            byte[] mateJson = objectMapper.writeValueAsBytes(e.getMateJson());
+            judgerClient.uploadTestcase(id, mateJson, files);
+            e.setSyncedAt(OffsetDateTime.now());
+            testcaseMapper.updateById(e);
+            log.info("testcase {} synced to judger ({} files)", id, files.size());
+        } catch (Exception ex) {
+            log.warn("sync to judger failed for {}: {} (will retry next submit)", id, ex.getMessage());
+        }
+    }
+
+    /** 上传时尝试同步判题机；成功返回 true，失败不抛异常（异步/手动重试） */
+    private boolean syncToJudgerIfPossible(String id, Map<String, Object> mate,
+                                            Map<String, byte[]> files) {
+        try {
+            byte[] mateJson = objectMapper.writeValueAsBytes(mate);
+            judgerClient.uploadTestcase(id, mateJson, files);
+            log.info("testcase {} synced to judger at upload time", id);
+            return true;
+        } catch (Exception ex) {
+            log.warn("testcase {} not synced to judger (will retry on first submit): {}",
+                    id, ex.getMessage());
+            return false;
+        }
+    }
+
+    /** 查看测试数据元数据（含条目列表）。 */
+    public TestcaseView get(String id) {
+        TestcaseEntity e = testcaseMapper.selectById(id);
+        if (e == null) throw ApiException.notFound("测试数据不存在");
+        return TestcaseView.from(e);
+    }
+
+    /**
+     * 更新测试点配置（isSample/score/checker），重新生成 mate.json 并上传 judger。
+     * 文件数据从磁盘临时目录读回（上传时保存的原始文件）。
+     */
+    @SuppressWarnings("unchecked")
+    public TestcaseView updateConfig(Long userId, String id, Map<String, Object> config) {
+        TestcaseEntity e = testcaseMapper.selectById(id);
+        if (e == null) throw ApiException.notFound("测试数据不存在");
+        if (!e.getUploadedBy().equals(userId)) throw ApiException.forbidden("只能修改自己上传的测试数据");
+
+        Map<String, Object> mate = e.getMateJson();
+        if (mate == null) mate = new LinkedHashMap<>();
+
+        // checker 不再写入 mate.json — 它是 problem 级运行时参数，由后端透传判题机
+
+        // 更新 testcases 条目配置（isSample ↔ hidden, score）
+        if (config.get("entries") instanceof List<?> entries) {
+            List<Map<String, Object>> tcs = (List<Map<String, Object>>) mate.get("testcases");
+            if (tcs != null) {
+                for (Object ent : entries) {
+                    if (!(ent instanceof Map<?, ?> em)) continue;
+                    int idx = ((Number) em.get("index")).intValue();
+                    for (Map<String, Object> tc : tcs) {
+                        if (tc.get("index") instanceof Number n && n.intValue() == idx) {
+                            if (em.containsKey("isSample")) {
+                                tc.put("hidden", !Boolean.TRUE.equals(em.get("isSample")));
+                            }
+                            if (em.containsKey("score")) {
+                                tc.put("score", ((Number) em.get("score")).intValue());
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        e.setMateJson(mate);
+        e.setCaseCount(((List<?>) mate.getOrDefault("testcases", List.of())).size());
+        // updateById 跳过 null 字段——config 变更时我们手动把 synced_at 置 null
+        testcaseMapper.updateById(e);
+        // 再单独清 synced_at（updateById 不写 null）
+        testcaseMapper.update(null,
+                new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<TestcaseEntity>()
+                        .eq(TestcaseEntity::getId, id)
+                        .set(TestcaseEntity::getSyncedAt, null));
+        if (e.getBoundProblemId() != null) {
+            contestProblemScoreSyncService.syncByProblemId(e.getBoundProblemId());
+        }
+        log.info("testcase config updated id={} entries={}", id, e.getCaseCount());
+        return TestcaseView.from(e);
+    }
+
+    /** 删除测试数据：oj-judger + DB。若已绑定，也把 problem.testcase_id 清 null。 */
+    public boolean delete(Long userId, boolean canManageAll, String id) {
+        TestcaseEntity e = testcaseMapper.selectById(id);
+        if (e == null) return false;
+        if (!canManageAll && (e.getUploadedBy() == null || !e.getUploadedBy().equals(userId))) {
+            throw ApiException.forbidden("只能删除自己上传的测试数据");
+        }
+        // 先解绑对应题目
+        if (e.getBoundProblemId() != null) {
+            ProblemEntity p = problemMapper.selectById(e.getBoundProblemId());
+            if (p != null && id.equals(p.getTestcaseId())) {
+                p.setTestcaseId(null);
+                problemMapper.updateById(p);
+                contestProblemScoreSyncService.syncByProblem(p);
+            }
+        }
+        try {
+            judgerClient.deleteTestcase(id);
+        } catch (Exception ex) {
+            log.warn("delete from oj-judger failed tcId={}: {}", id, ex.getMessage());
+        }
+        testcaseMapper.deleteById(id);
+        return true;
+    }
+
+    /**
+     * 把 testcase 绑到 problem 上：
+     *   - newTcId 为 null：解绑（把老的 bound_problem_id 清）
+     *   - newTcId 非 null：校验存在 + 未被别的题占用；解绑老的 → 绑定新的
+     * ProblemService.update() 调用；调用方负责改 problem.testcase_id 字段。
+     */
+    public void bind(Integer problemId, String newTcId, Long userId) {
+        ProblemEntity problem = problemMapper.selectById(problemId);
+        if (problem == null) throw ApiException.notFound("题目不存在");
+        String oldTcId = problem.getTestcaseId();
+        if (Objects.equals(oldTcId, newTcId)) return; // no-op
+
+        // 解绑旧 testcase
+        if (oldTcId != null) {
+            TestcaseEntity old = testcaseMapper.selectById(oldTcId);
+            if (old != null && problemId.equals(old.getBoundProblemId())) {
+                old.setBoundProblemId(null);
+                testcaseMapper.updateById(old);
+            }
+        }
+        if (newTcId == null) return;
+
+        TestcaseEntity nu = testcaseMapper.selectById(newTcId);
+        if (nu == null) throw ApiException.notFound("测试数据不存在");
+        if (nu.getBoundProblemId() != null && !nu.getBoundProblemId().equals(problemId)) {
+            throw new ApiException(ErrorCode.CONFLICT,
+                    "该测试数据已绑定题目 " + nu.getBoundProblemId() + "，请重新上传一份");
+        }
+        nu.setBoundProblemId(problemId);
+        testcaseMapper.updateById(nu);
+        contestProblemScoreSyncService.syncByProblemId(problemId);
+    }
+
+    // ── 内部：ZIP 解析 ──
+
+    /** 从 ZIP 里挑出 *.in / *.out 成对文件；只按文件名（basename）匹配，忽略目录。 */
+    private Extracted extractInOutPairs(byte[] zipBytes) {
+        Map<String, byte[]> ins = new TreeMap<>();
+        Map<String, byte[]> outs = new TreeMap<>();
+        long total = 0;
+        List<String> skipped = new ArrayList<>();
+
+        try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(zipBytes))) {
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                if (entry.isDirectory()) continue;
+                String fullName = entry.getName();
+                String base = basename(fullName);
+                // 跳过 macOS 资源分叉和隐藏文件（.DS_Store, ._xxx 等）
+                if (base.isEmpty() || base.startsWith("._") || base.startsWith(".DS_Store")) continue;
+                // 跳过 __MACOSX 目录下的任何文件
+                if (fullName.contains("__MACOSX")) continue;
+                String lower = base.toLowerCase();
+                boolean isIn = lower.endsWith(".in") || lower.endsWith(".input");
+                boolean isOut = lower.endsWith(".out") || lower.endsWith(".output");
+                if (!isIn && !isOut) {
+                    skipped.add(fullName);
+                    continue;
+                }
+                byte[] data = readEntry(zis);
+                if (data.length > MAX_ENTRY_BYTES) {
+                    throw new ApiException(ErrorCode.VALIDATION_FAILED,
+                            "文件 " + base + " 超过 32MB 上限");
+                }
+                total += data.length;
+                // 按最后一个 . 拆分，得到无扩展名的 key（1.in→1, 1.out→1）
+                int dot = base.lastIndexOf('.');
+                String key = dot > 0 ? base.substring(0, dot) : base;
+                if (isIn) ins.put(key, data);
+                else outs.put(key, data);
+            }
+        } catch (IOException ioe) {
+            log.error("ZIP extract error", ioe);
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "ZIP 解压失败：" + ioe.getMessage());
+        }
+
+        log.info("ZIP scan: .in keys={} .out keys={} skipped={}",
+                ins.keySet(), outs.keySet(), skipped);
+
+        // 找配对
+        List<Pair> pairs = new ArrayList<>();
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        int idx = 0;
+        List<String> orphans = new ArrayList<>();
+        for (Map.Entry<String, byte[]> e : ins.entrySet()) {
+            String key = e.getKey();
+            byte[] outData = outs.get(key);
+            if (outData == null) {
+                orphans.add(key + ".in");
+                continue;
+            }
+            idx++;
+            String inName = idx + ".in";
+            String outName = idx + ".out";
+            files.put(inName, e.getValue());
+            files.put(outName, outData);
+            pairs.add(new Pair(idx, inName, outName, key));
+        }
+        // 检查只剩 .out 没有 .in 的孤立文件
+        for (String key : outs.keySet()) {
+            if (!ins.containsKey(key)) orphans.add(key + ".out");
+        }
+
+        if (pairs.isEmpty()) {
+            String detail = "ins=" + ins.keySet() + " outs=" + outs.keySet();
+            if (!orphans.isEmpty()) detail += " orphans=" + orphans;
+            if (!skipped.isEmpty()) detail += " skipped=" + skipped;
+            throw new ApiException(ErrorCode.VALIDATION_FAILED,
+                    "ZIP 中未找到成对的 .in / .out 文件。" + detail);
+        }
+        return new Extracted(pairs, files, total);
+    }
+
+    private byte[] readEntry(ZipInputStream zis) throws IOException {
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        byte[] tmp = new byte[8192];
+        int n;
+        while ((n = zis.read(tmp)) > 0) buf.write(tmp, 0, n);
+        return buf.toByteArray();
+    }
+
+    private String basename(String path) {
+        int slash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+        return slash < 0 ? path : path.substring(slash + 1);
+    }
+
+    /**
+     * 新上传的 testcase 默认单点分值：总分 100 等分，余数均分给前几个 case。
+     * 教师可后续通过 TestcaseService.updateConfig(entries=[{index, score}]) 自定义单点分值。
+     */
+    private Map<String, Object> buildMate(List<Pair> pairs) {
+        List<Map<String, Object>> tcs = new ArrayList<>();
+        int n = pairs.size();
+        int base = n > 0 ? 100 / n : 100;
+        int remainder = n > 0 ? 100 - base * n : 0; // 前 remainder 个点多 1 分
+        int order = 0;
+        for (Pair p : pairs) {
+            Map<String, Object> tc = new LinkedHashMap<>();
+            tc.put("index", p.index);
+            tc.put("inputFile", p.inName);
+            tc.put("outputFile", p.outName);
+            tc.put("hidden", p.index != 1);
+            tc.put("score", base + (order < remainder ? 1 : 0));
+            tcs.add(tc);
+            order++;
+        }
+        Map<String, Object> mate = new LinkedHashMap<>();
+        mate.put("version", 1);
+        mate.put("testcases", tcs);
+        // checker 节点移除 — mate.json 只保留 testcase 清单，checker 由接口传入
+        return mate;
+    }
+
+    /** 把原始文件写到 tmp/eduoj-testcase/{tcId}/ 下，供 config 修改时回读 */
+    private void saveFilesToDisk(String id, Map<String, byte[]> files) {
+        try {
+            Path dir = TESTCASE_DATA_DIR.resolve(id);
+            Files.createDirectories(dir);
+            for (var entry : files.entrySet()) {
+                Files.write(dir.resolve(entry.getKey()), entry.getValue());
+            }
+        } catch (IOException e) {
+            log.warn("Failed to save testcase files to disk for {}: {}", id, e.getMessage());
+        }
+    }
+
+    private String nextId() {
+        String prefix = "TC-" + OffsetDateTime.now().format(DF) + "-";
+        String rand = Long.toString(System.nanoTime() % 0x1000000L, 36);
+        while (rand.length() < 6) rand = "0" + rand;
+        return prefix + rand;
+    }
+
+    private List<SampleCaseData> collectSampleCases(ProblemEntity problem) {
+        List<SampleCaseData> cases = new ArrayList<>();
+        if (problem.getSamples() != null) {
+            for (Map<String, Object> sample : problem.getSamples()) {
+                String input = sample.get("input") == null ? "" : String.valueOf(sample.get("input"));
+                String output = sample.get("output") == null ? "" : String.valueOf(sample.get("output"));
+                if (!input.isBlank() || !output.isBlank()) {
+                    cases.add(new SampleCaseData(input, output));
+                }
+            }
+        }
+        if (!cases.isEmpty()) return cases;
+
+        String input = problem.getSampleInput() == null ? "" : problem.getSampleInput();
+        String output = problem.getSampleOutput() == null ? "" : problem.getSampleOutput();
+        if (!input.isBlank() || !output.isBlank()) {
+            cases.add(new SampleCaseData(input, output));
+        }
+        return cases;
+    }
+
+    // ── 内部记录 ──
+
+    private record SampleCaseData(String input, String output) {}
+    private record Pair(int index, String inName, String outName, String originalKey) {}
+
+    private record Extracted(List<Pair> pairs, Map<String, byte[]> files, long totalBytes) {}
+}

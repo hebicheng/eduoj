@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>题库 · EduOJ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/oj.css">
+<style>
+  .pset{display:grid;grid-template-columns:1fr 300px;gap:20px;align-items:start}
+  @media(max-width:1080px){.pset{grid-template-columns:1fr}}
+  .toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+  .toolbar .sp{flex:1}
+  .topic-row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+  .pct-cell{display:flex;align-items:center;gap:9px}
+  .side-card .ring-wrap{display:flex;align-items:center;gap:16px}
+  .ring{width:92px;height:92px;flex:none}
+  .legend{display:flex;flex-direction:column;gap:9px;flex:1}
+  .legend .it{display:flex;align-items:center;gap:8px;font-size:12.5px}
+  .legend .it .d{width:9px;height:9px;border-radius:3px}
+  .legend .it b{margin-left:auto;font-variant-numeric:tabular-nums}
+  .streak-cal{display:grid;grid-template-columns:repeat(14,1fr);gap:4px;margin-top:4px}
+  .streak-cal i{aspect-ratio:1;border-radius:3px;background:#eceef1}
+  .streak-cal i.l1{background:#cdd0fa}.streak-cal i.l2{background:#9a9ef2}.streak-cal i.l3{background:#6d72e8}.streak-cal i.l4{background:#4b4fd6}
+  .tag-link{display:flex;align-items:center;justify-content:space-between;padding:7px 10px;border-radius:8px;font-size:13px;color:var(--ink-2)}
+  .tag-link:hover{background:var(--panel-2);color:var(--ink)}
+  .tag-link b{font-variant-numeric:tabular-nums;color:var(--ink-3);font-size:12px}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span class="mark"><i data-lucide="braces"></i></span><span class="name">Edu<span>OJ</span></span></div>
+    <nav class="nav-group">
+      <div class="lbl">学习</div>
+      <a class="nav-item" href="index.html"><i data-lucide="layout-dashboard"></i>工作台</a>
+      <a class="nav-item active" href="problems.html"><i data-lucide="list-checks"></i>题库</a>
+      <a class="nav-item" href="contests.html"><i data-lucide="trophy"></i>比赛</a>
+      <a class="nav-item" href="homework.html"><i data-lucide="notebook-pen"></i>作业<span class="tag-num">2</span></a>
+      <a class="nav-item" href="course.html"><i data-lucide="graduation-cap"></i>我的课程</a>
+      <a class="nav-item" href="ranking.html"><i data-lucide="bar-chart-3"></i>排行榜</a>
+      <a class="nav-item" href="profile.html"><i data-lucide="user-round"></i>个人主页</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">教师</div>
+      <a class="nav-item" href="teacher.html"><i data-lucide="gauge"></i>教学看板</a>
+      <a class="nav-item" href="teacher-problem.html"><i data-lucide="file-pen-line"></i>题目管理</a>
+      <a class="nav-item" href="teacher-homework.html"><i data-lucide="clipboard-check"></i>作业与批改</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">切换角色</div>
+      <a class="nav-item" href="index.html"><i data-lucide="user-round"></i>学生</a>
+      <a class="nav-item" href="teacher.html"><i data-lucide="graduation-cap"></i>教师</a>
+      <a class="nav-item" href="admin-dashboard.html"><i data-lucide="shield"></i>管理员</a>
+      <a class="nav-item" href="admin-system.html"><i data-lucide="shield-check"></i>超管</a>
+    </nav>
+    <div class="foot">
+      <div class="user-mini">
+        <span class="avatar sm">陈</span>
+        <span class="meta"><b>陈思远</b><small>计算机2301 · 学生</small></span>
+        <i data-lucide="chevrons-up-down"></i>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb"><span>学习</span><i data-lucide="chevron-right"></i><span>题库</span></div>
+      <div class="sp"></div>
+      <div class="searchbox"><i data-lucide="search"></i><input placeholder="搜索题目、标签、来源"><span class="kbd">⌘K</span></div>
+      <button class="btn btn-icon btn-ghost"><i data-lucide="bell"></i></button>
+    </header>
+
+    <main class="content narrow">
+      <div class="page-head">
+        <div>
+          <h2>题库</h2>
+          <p>共 1,842 道题 · 已通过 316 道 · 覆盖 27 个知识点</p>
+        </div>
+        <div class="sp"></div>
+        <div class="segmented" >
+          <button class="active" data-group="ptype" >全部</button>
+          <button data-group="ptype">编程题</button>
+          <button data-group="ptype">函数题</button>
+          <button data-group="ptype">客观题</button>
+        </div>
+      </div>
+
+      <div class="pset">
+        <!-- LEFT: filters + table -->
+        <div>
+          <div class="toolbar">
+            <button class="filter-pill active"><i data-lucide="layers"></i>难度</button>
+            <button class="filter-pill"><i data-lucide="tag"></i>标签</button>
+            <button class="filter-pill"><i data-lucide="check-circle-2"></i>状态</button>
+            <button class="filter-pill"><i data-lucide="building-2"></i>来源</button>
+            <div class="sp"></div>
+            <button class="filter-pill"><i data-lucide="shuffle"></i>随机一题</button>
+          </div>
+
+          <div class="topic-row">
+            <span class="tag kp">数组</span><span class="tag">哈希表</span><span class="tag">双指针</span>
+            <span class="tag">动态规划</span><span class="tag">二叉树</span><span class="tag">图论</span>
+            <span class="tag">贪心</span><span class="tag outline">+ 21</span>
+          </div>
+
+          <div class="card">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th class="row-status"></th>
+                  <th style="width:46px">#</th>
+                  <th>题目</th>
+                  <th style="width:90px">难度</th>
+                  <th style="width:150px">通过率</th>
+                  <th style="width:80px" class="num">提交</th>
+                </tr>
+              </thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+
+          <div class="flex items-center justify-between mt-16">
+            <span class="muted t-sm">第 1–12 条，共 1,842 条</span>
+            <div class="flex gap-6">
+              <button class="btn btn-sm btn-ghost btn-icon"><i data-lucide="chevron-left"></i></button>
+              <button class="btn btn-sm btn-primary">1</button>
+              <button class="btn btn-sm btn-ghost">2</button>
+              <button class="btn btn-sm btn-ghost">3</button>
+              <button class="btn btn-sm btn-ghost">…</button>
+              <button class="btn btn-sm btn-ghost">154</button>
+              <button class="btn btn-sm btn-ghost btn-icon"><i data-lucide="chevron-right"></i></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT: progress widgets -->
+        <div class="flex col gap-16">
+          <div class="card card-pad side-card">
+            <div class="sec-h">我的进度</div>
+            <div class="ring-wrap">
+              <svg class="ring" viewBox="0 0 36 36">
+                <circle cx="18" cy="18" r="15.9" fill="none" stroke="#eceef1" stroke-width="3.4"></circle>
+                <circle cx="18" cy="18" r="15.9" fill="none" stroke="var(--ac)" stroke-width="3.4"
+                        stroke-dasharray="100" stroke-dashoffset="82.8" stroke-linecap="round" transform="rotate(-90 18 18)"></circle>
+                <text x="18" y="17.5" text-anchor="middle" font-size="8.5" font-weight="800" fill="var(--ink)">17%</text>
+                <text x="18" y="23.5" text-anchor="middle" font-size="3.4" fill="var(--ink-3)">316 / 1842</text>
+              </svg>
+              <div class="legend">
+                <div class="it"><span class="d" style="background:var(--easy)"></span>简单<b>198</b></div>
+                <div class="it"><span class="d" style="background:var(--mid)"></span>中等<b>104</b></div>
+                <div class="it"><span class="d" style="background:var(--hard)"></span>困难<b>14</b></div>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="flex items-center justify-between t-sm">
+              <span class="muted-2"><i data-lucide="flame" style="color:var(--tle);width:15px;height:15px"></i> 连续打卡</span>
+              <b class="tabnum">12 天</b>
+            </div>
+            <div class="streak-cal" id="cal"></div>
+          </div>
+
+          <div class="card card-pad">
+            <div class="sec-h">按知识点</div>
+            <a class="tag-link" href="#">动态规划 <b>34/126</b></a>
+            <a class="tag-link" href="#">二叉树 <b>41/58</b></a>
+            <a class="tag-link" href="#">哈希表 <b>22/40</b></a>
+            <a class="tag-link" href="#">图论 <b>9/77</b></a>
+            <a class="tag-link" href="#">字符串 <b>30/64</b></a>
+          </div>
+
+          <div class="card card-pad" style="background:linear-gradient(160deg,#eef0fe,#fff)">
+            <div class="flex items-center gap-10 mb-8">
+              <span class="stat-ico" style="width:32px;height:32px;border-radius:9px;display:grid;place-items:center;background:var(--brand);color:#fff"><i data-lucide="target"></i></span>
+              <b>每日一题</b>
+            </div>
+            <p class="t-sm muted-2 mb-12">最长回文子串 · 中等 · 哈希表 / 动态规划</p>
+            <a href="problem.html" class="btn btn-primary btn-block"><i data-lucide="play"></i>去挑战</a>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="assets/oj.js"></script>
+<script>
+  const data = [
+    ['ac',1,'两数之和','easy','简单',52.3,'12.4k'],
+    ['ac',2,'两数相加','mid','中等',41.7,'8.9k'],
+    ['try',3,'无重复字符的最长子串','mid','中等',38.9,'15.1k'],
+    ['ac',11,'盛最多水的容器','mid','中等',57.2,'6.7k'],
+    ['none',15,'三数之和','mid','中等',34.0,'9.3k'],
+    ['ac',20,'有效的括号','easy','简单',43.6,'11.0k'],
+    ['none',23,'合并 K 个升序链表','hard','困难',56.8,'4.2k'],
+    ['try',42,'接雨水','hard','困难',61.3,'3.8k'],
+    ['ac',53,'最大子数组和','easy','简单',55.9,'7.5k'],
+    ['none',70,'爬楼梯','easy','简单',54.1,'8.1k'],
+    ['ac',146,'LRU 缓存','mid','中等',47.2,'5.6k'],
+    ['none',300,'最长递增子序列','mid','中等',52.0,'4.9k'],
+  ];
+  const stIco = {ac:['check-circle-2','st-ac'],try:['circle-dot','st-try'],none:['circle','st-none']};
+  document.getElementById('rows').innerHTML = data.map(r=>{
+    const [st,id,title,dk,dl,acc,sub] = r;
+    const [ic,cls] = stIco[st];
+    return `<tr>
+      <td class="row-status"><i data-lucide="${ic}" class="${cls}"></i></td>
+      <td class="muted mono">${id}</td>
+      <td><a class="title" href="problem.html">${title}</a></td>
+      <td><span class="diff ${dk}">${dl}</span></td>
+      <td><span class="acc-mini"><span class="progress" style="width:64px"><i style="width:${acc}%"></i></span><span class="muted t-xs tabnum">${acc}%</span></span></td>
+      <td class="num muted tabnum">${sub}</td>
+    </tr>`;
+  }).join('');
+  const lv=[2,3,1,4,2,0,3,4,1,2,3,4,2,3];
+  document.getElementById('cal').innerHTML = lv.map(l=>`<i class="${l?'l'+l:''}"></i>`).join('');
+  window.ojIcons();
+</script>
+</body>
+</html>

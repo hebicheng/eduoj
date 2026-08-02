@@ -1,0 +1,107 @@
+spring:
+  application:
+    name: eduoj
+  profiles:
+    active: dev
+  threads:
+    virtual:
+      enabled: true          # Java 21 虚拟线程(00-技术栈 §3.1:SSE/long-poll 依赖)
+  datasource:
+    # stringtype=unspecified:让 PG 对 varchar 参数做类型推断,JacksonTypeHandler 写 jsonb 列必需
+    url: jdbc:postgresql://localhost:5432/eduoj?stringtype=unspecified
+    username: eduoj
+    password: eduoj_dev
+    driver-class-name: org.postgresql.Driver
+  flyway:
+    enabled: true
+    locations: classpath:db/v1          # 统一单基线 V1，旧迁移归档
+    baseline-on-migrate: true
+    validate-on-migrate: false
+  data:
+    redis:
+      host: localhost
+      port: 6379
+
+  # RabbitMQ 判题队列（见 docs/02-提交与判题模块需求文档.md §6.5）
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: eduoj
+    password: ${EDUOJ_RABBITMQ_PASSWORD:eduoj_dev}
+    virtual-host: /
+    # publisher-confirms + returns 避免"判题消息丢了"查不出来
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+    listener:
+      simple:
+        acknowledge-mode: auto
+        # 背压：提交判题 worker 并发 = judger parallelism（默认核数）
+        concurrency: ${EDUOJ_JUDGE_SUBMIT_CONCURRENCY:4}
+        max-concurrency: ${EDUOJ_JUDGE_SUBMIT_MAX:8}
+        prefetch: 1
+        # 失败重试（testcase 同步失败等临时错误）
+        retry:
+          enabled: true
+          max-attempts: 2
+          initial-interval: 1000
+          multiplier: 2
+      # run 队列用单独的 containerFactory（concurrency 更大）
+    cache:
+      channel:
+        size: ${EDUOJ_RABBITMQ_CHANNEL_CACHE:16}
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+
+server:
+  port: 8081   # 8080 常被本机其他服务占用
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+eduoj:
+  judge:
+    # 异步队列开关：false 时走旧的同步判题（灰度/回滚）
+    async: true
+    # MQ 队列名
+    submit-queue: judge.submit.queue
+    run-queue: judge.run.queue
+    # 一次性 SSE ticket 有效期（秒）
+    stream-token-ttl: 60
+    # SSE 连接超时（秒）
+    stream-timeout-seconds: 180
+    # SSE keepalive ping 间隔（秒）
+    stream-keepalive-seconds: 25
+    # Run worker 并发（轻量，可以大于 submit 并发）
+    run-concurrency: ${EDUOJ_JUDGE_RUN_CONCURRENCY:8}
+    run-max-concurrency: ${EDUOJ_JUDGE_RUN_MAX:16}
+    # Run 队列的 prefetch（单道 run 比较轻，可以 prefetch 多几条）
+    run-prefetch: 4
+    # 兜底扫描判题任务补偿的间隔（秒），0 关闭
+    scan-enqueued-interval-seconds: 30
+    # go-judge 直连（旧版）
+    endpoint: ${EDUOJ_JUDGE_ENDPOINT:http://1.14.201.9:5050}
+    # oj-judger 独立判题服务（新版，SSE 流式）
+    judger-endpoint: ${EDUOJ_JUDGER_ENDPOINT:http://1.14.201.9:5090}
+    judger-token: ${EDUOJ_JUDGER_TOKEN:}
+    timeout-seconds: 130
+  jwt:
+    # dev 默认密钥;生产必须用环境变量 EDUOJ_JWT_SECRET 覆盖(≥ 32 字节)
+    secret: ${EDUOJ_JWT_SECRET:eduoj-dev-secret-change-me-0123456789abcdef}
+  security:
+    # 仅信任这些代理网络提供的 Forwarded/X-Forwarded-For；留空时始终使用 TCP 对端 IP。
+    trusted-proxy-cidrs: ${EDUOJ_TRUSTED_PROXY_CIDRS:}
+    # 用于 IP 比较的服务端盐；生产环境必须通过环境变量覆盖。
+    audit-ip-hash-secret: ${EDUOJ_AUDIT_IP_HASH_SECRET:}
+
+logging:
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level [%X{requestId}] %logger{24} - %msg%n"

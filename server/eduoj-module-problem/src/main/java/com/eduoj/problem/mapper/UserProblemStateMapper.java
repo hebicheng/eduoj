@@ -1,0 +1,283 @@
+package com.eduoj.problem.mapper;
+
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+
+/**
+ * 用户题目状态只读查询（P1 临时方案）。
+ *
+ * 问题模块不能直接依赖提交模块，但需要读取用户在某题上的提交状态来组装 ProblemSolveEnvelope。
+ * 这里只读 submissions 表，不写入；后续阶段 4 建了 user_problem_state 表后，本 mapper 改为查那张表。
+ *
+ * 模块边界说明：这是跨模块的只读查询，属于"查询例外"——判题结果的所有权在提交模块，
+ * 但题目做题页需要展示用户状态，所以允许 problem 模块只读提交表。写操作仍走提交模块。
+ */
+@Mapper
+public interface UserProblemStateMapper {
+
+    /**
+     * 查询用户在某一题上的最佳提交记录（用于计算 practiceStatus / bestScore / latestSubmissionId）。
+     * 只查终态提交（judge_status='finished'），按 score DESC、submitted_at DESC 取第一条。
+     *
+     * @return [verdict, score, submissionId]，无提交返回 null
+     */
+    @Select("""
+            SELECT verdict, score, id, submitted_at AS "submittedAt"
+            FROM submissions
+            WHERE user_id = #{userId}
+              AND problem_id = #{problemId}
+              AND context_type = 'public'
+              AND judge_status = 'finished'
+            ORDER BY score DESC, submitted_at DESC
+            LIMIT 1
+            """)
+    @SuppressWarnings("unchecked")
+    java.util.Map<String, Object> selectBestSubmission(@Param("userId") Long userId,
+                                                       @Param("problemId") Integer problemId);
+
+    /**
+     * 查询用户在某一题上的最新一条提交（不管是否终态）。
+     *
+     * @return submissionId，无提交返回 null
+     */
+    @Select("""
+            SELECT id
+            FROM submissions
+            WHERE user_id = #{userId}
+              AND problem_id = #{problemId}
+              AND context_type = 'public'
+            ORDER BY submitted_at DESC
+            LIMIT 1
+            """)
+    String selectLatestSubmissionId(@Param("userId") Long userId,
+                                    @Param("problemId") Integer problemId);
+
+    /**
+     * 统计用户在某一题上的提交次数（用于 public 版 policy.usedSubmissions）。
+     */
+    @Select("""
+            SELECT COUNT(*)
+            FROM submissions
+            WHERE user_id = #{userId}
+              AND problem_id = #{problemId}
+              AND context_type = 'public'
+            """)
+    int countSubmissions(@Param("userId") Long userId,
+                         @Param("problemId") Integer problemId);
+
+    @Select("""
+            <script>
+            SELECT verdict, score, id, submitted_at AS "submittedAt"
+            FROM submissions
+            WHERE user_id = #{userId}
+              AND problem_id = #{problemId}
+              AND context_type = #{contextType}
+              <choose>
+                <when test="contextId == null">
+                  AND context_id IS NULL
+                </when>
+                <otherwise>
+                  AND context_id = #{contextId}
+                </otherwise>
+              </choose>
+              AND judge_status = 'finished'
+            ORDER BY score DESC, submitted_at DESC
+            LIMIT 1
+            </script>
+            """)
+    @SuppressWarnings("unchecked")
+    java.util.Map<String, Object> selectBestSubmissionInContext(@Param("userId") Long userId,
+                                                                @Param("problemId") Integer problemId,
+                                                                @Param("contextType") String contextType,
+                                                                @Param("contextId") String contextId);
+
+    @Select("""
+            <script>
+            SELECT verdict, score, id, submitted_at AS "submittedAt"
+            FROM submissions
+            WHERE user_id = #{userId}
+              AND problem_id = #{problemId}
+              AND context_type = #{contextType}
+              <choose>
+                <when test="contextId == null">
+                  AND context_id IS NULL
+                </when>
+                <otherwise>
+                  AND context_id = #{contextId}
+                </otherwise>
+              </choose>
+              AND judge_status = 'finished'
+              AND submitted_at &lt; #{beforeAt}
+            ORDER BY score DESC, submitted_at DESC
+            LIMIT 1
+            </script>
+            """)
+    @SuppressWarnings("unchecked")
+    java.util.Map<String, Object> selectBestSubmissionInContextBefore(@Param("userId") Long userId,
+                                                                      @Param("problemId") Integer problemId,
+                                                                      @Param("contextType") String contextType,
+                                                                      @Param("contextId") String contextId,
+                                                                      @Param("beforeAt") java.time.OffsetDateTime beforeAt);
+
+    @Select("""
+            <script>
+            SELECT verdict, score, id, submitted_at AS "submittedAt"
+            FROM submissions
+            WHERE user_id = #{userId}
+              AND problem_id = #{problemId}
+              AND context_type = #{contextType}
+              <choose>
+                <when test="contextId == null">
+                  AND context_id IS NULL
+                </when>
+                <otherwise>
+                  AND context_id = #{contextId}
+                </otherwise>
+              </choose>
+              AND judge_status = 'finished'
+            ORDER BY submitted_at DESC
+            LIMIT 1
+            </script>
+            """)
+    @SuppressWarnings("unchecked")
+    java.util.Map<String, Object> selectLastJudgedSubmissionInContext(@Param("userId") Long userId,
+                                                                        @Param("problemId") Integer problemId,
+                                                                        @Param("contextType") String contextType,
+                                                                        @Param("contextId") String contextId);
+
+    @Select("""
+            <script>
+            SELECT verdict, score, id, submitted_at AS "submittedAt"
+            FROM submissions
+            WHERE user_id = #{userId}
+              AND problem_id = #{problemId}
+              AND context_type = #{contextType}
+              <choose>
+                <when test="contextId == null">
+                  AND context_id IS NULL
+                </when>
+                <otherwise>
+                  AND context_id = #{contextId}
+                </otherwise>
+              </choose>
+              AND judge_status = 'finished'
+              AND submitted_at &lt; #{beforeAt}
+            ORDER BY submitted_at DESC
+            LIMIT 1
+            </script>
+            """)
+    @SuppressWarnings("unchecked")
+    java.util.Map<String, Object> selectLastJudgedSubmissionInContextBefore(@Param("userId") Long userId,
+                                                                              @Param("problemId") Integer problemId,
+                                                                              @Param("contextType") String contextType,
+                                                                              @Param("contextId") String contextId,
+                                                                              @Param("beforeAt") java.time.OffsetDateTime beforeAt);
+
+    @Select("""
+            <script>
+            SELECT COUNT(*)
+            FROM submissions
+            WHERE user_id = #{userId}
+              AND problem_id = #{problemId}
+              AND context_type = #{contextType}
+              <choose>
+                <when test="contextId == null">
+                  AND context_id IS NULL
+                </when>
+                <otherwise>
+                  AND context_id = #{contextId}
+                </otherwise>
+              </choose>
+              AND submitted_at >= #{fromAt}
+            </script>
+            """)
+    int countSubmissionsInContextFrom(@Param("userId") Long userId,
+                                      @Param("problemId") Integer problemId,
+                                      @Param("contextType") String contextType,
+                                      @Param("contextId") String contextId,
+                                      @Param("fromAt") java.time.OffsetDateTime fromAt);
+
+    @Select("""
+            <script>
+            SELECT id
+            FROM submissions
+            WHERE user_id = #{userId}
+              AND problem_id = #{problemId}
+              AND context_type = #{contextType}
+              <choose>
+                <when test="contextId == null">
+                  AND context_id IS NULL
+                </when>
+                <otherwise>
+                  AND context_id = #{contextId}
+                </otherwise>
+              </choose>
+            ORDER BY submitted_at DESC
+            LIMIT 1
+            </script>
+            """)
+    String selectLatestSubmissionIdInContext(@Param("userId") Long userId,
+                                             @Param("problemId") Integer problemId,
+                                             @Param("contextType") String contextType,
+                                             @Param("contextId") String contextId);
+
+    @Select("""
+            <script>
+            SELECT COUNT(*)
+            FROM submissions
+            WHERE user_id = #{userId}
+              AND problem_id = #{problemId}
+              AND context_type = #{contextType}
+              <choose>
+                <when test="contextId == null">
+                  AND context_id IS NULL
+                </when>
+                <otherwise>
+                  AND context_id = #{contextId}
+                </otherwise>
+              </choose>
+            </script>
+            """)
+    int countSubmissionsInContext(@Param("userId") Long userId,
+                                  @Param("problemId") Integer problemId,
+                                  @Param("contextType") String contextType,
+                                  @Param("contextId") String contextId);
+
+    /**
+     * 批量查询用户在若干题上的个人状态（列表页一次性聚合，避免 N+1）。
+     * 返回每道题：solved=是否有 AC 提交，tried=是否有任何终态提交（行存在即尝试过）。
+     */
+    @Select("""
+            <script>
+            SELECT problem_id                   AS "problemId",
+                   MAX(CASE WHEN verdict = 'AC' THEN 1 ELSE 0 END) AS "solved"
+            FROM submissions
+            WHERE user_id = #{userId}
+              AND context_type = 'public'
+              AND judge_status = 'finished'
+              AND problem_id IN
+                <foreach item='id' collection='problemIds' open='(' separator=',' close=')'>
+                  #{id}
+                </foreach>
+            GROUP BY problem_id
+            </script>
+            """)
+    java.util.List<java.util.Map<String, Object>> selectUserStates(@Param("userId") Long userId,
+                                                                    @Param("problemIds") java.util.List<Integer> problemIds);
+
+    /**
+     * 查询用户在公开练习中的每日提交次数。
+     * 首版仍直接读 submissions 表；后续切到 user_daily_activity 聚合表。
+     */
+    @Select("""
+            SELECT DATE(submitted_at) AS "submissionDate",
+                   COUNT(*)           AS "count"
+            FROM submissions
+            WHERE user_id = #{userId}
+              AND context_type = 'public'
+            GROUP BY DATE(submitted_at)
+            ORDER BY DATE(submitted_at) ASC
+            """)
+    java.util.List<java.util.Map<String, Object>> selectPublicDailySubmissionCounts(@Param("userId") Long userId);
+}

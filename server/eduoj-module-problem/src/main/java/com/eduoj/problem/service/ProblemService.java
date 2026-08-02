@@ -1,0 +1,1157 @@
+package com.eduoj.problem.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.eduoj.common.error.ApiException;
+import com.eduoj.common.error.ErrorCode;
+import com.eduoj.common.security.ProblemContextView;
+import com.eduoj.common.security.ProblemNavigationView;
+import com.eduoj.common.security.ProblemSolveContextResult;
+import com.eduoj.judge.service.JudgerClient;
+import com.eduoj.common.security.ContextPolicy;
+import com.eduoj.problem.dto.ProblemBankProgressView;
+import com.eduoj.problem.dto.ProblemListResult;
+import com.eduoj.problem.dto.ProblemSolveEnvelope;
+import com.eduoj.problem.dto.ProblemView;
+import com.eduoj.problem.entity.DraftEntity;
+import com.eduoj.problem.entity.ProblemEntity;
+import com.eduoj.problem.mapper.DraftMapper;
+import com.eduoj.problem.mapper.ProblemMapper;
+import com.eduoj.problem.mapper.UserProblemStateMapper;
+import com.eduoj.problem.service.DraftService;
+import com.eduoj.problem.service.PublicContextResolver;
+import com.eduoj.problem.service.ProblemSolveContextResolver;
+import com.eduoj.user.entity.UserEntity;
+import com.eduoj.user.mapper.UserMapper;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+
+import java.io.IOException;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * 题目服务(01 §5/§6)。P1 覆盖:题库列表(筛选/搜索)、详情、随机、CRUD、发布/下架/审核。
+ * 版本化、审批流、个人化状态(solved/tried,依赖 02 提交)后续里程碑补。
+ * 测试数据（testcase）用独立的 TestcaseService 管理（V4，01 §4.3）。
+ */
+@Service
+public class ProblemService {
+
+    private final ProblemMapper problemMapper;
+    /** 处理测试数据绑定 / 解绑。@Lazy 打破与 TestcaseService 的循环 */
+    private final TestcaseService testcaseBinder;
+    private final JudgerClient judgerClient;
+    /** 用户题目状态只读查询（P1 临时查 submissions 表） */
+    private final UserProblemStateMapper userProblemStateMapper;
+    /** 上下文权限解析器 */
+    private final ProblemSolveContextResolver contextResolver;
+    /** 草稿存储(V15, FR-P0232) */
+    private final DraftService draftService;
+    private final UserMapper userMapper;
+    private final ContestProblemScoreSyncService contestProblemScoreSyncService;
+
+    public ProblemService(ProblemMapper problemMapper, @Lazy TestcaseService testcaseBinder,
+                          JudgerClient judgerClient, UserProblemStateMapper userProblemStateMapper,
+                          ProblemSolveContextResolver contextResolver,
+                          DraftService draftService,
+                          UserMapper userMapper,
+                          ContestProblemScoreSyncService contestProblemScoreSyncService) {
+        this.problemMapper = problemMapper;
+        this.testcaseBinder = testcaseBinder;
+        this.judgerClient = judgerClient;
+        this.userProblemStateMapper = userProblemStateMapper;
+        this.contextResolver = contextResolver;
+        this.draftService = draftService;
+        this.userMapper = userMapper;
+        this.contestProblemScoreSyncService = contestProblemScoreSyncService;
+    }
+
+    /** 题库列表。query 参数对齐前端 ProblemQuery:owner/status/type/difficulty/tag/source/search/assetScope/pageNo/pageSize。 */
+    public ProblemListResult list(Long userId, boolean canManageAll, java.util.Map<String, String> query) {
+        LambdaQueryWrapper<ProblemEntity> w = new LambdaQueryWrapper<>();
+        String owner = query.get("owner");
+        String manageScope = normalizeManageScope(query.get("manageScope"));
+        if ("mine".equals(owner)) {
+            w.eq(ProblemEntity::getOwnerId, userId);
+            if (manageScope != null) {
+                w.eq(ProblemEntity::getOwnerType, manageScope);
+            }
+            w.eq(ProblemEntity::getKind, "asset");
+        } else if ("all".equals(owner)) {
+            if (!canManageAll) throw ApiException.forbidden();
+            w.eq(ProblemEntity::getKind, "asset");
+            if (manageScope != null) {
+                w.eq(ProblemEntity::getOwnerType, manageScope);
+            }
+        } else {
+            // 学生端题库:只看已发布的公开题
+            w.eq(ProblemEntity::getKind, "asset")
+                    .eq(ProblemEntity::getStatus, "published");
+            applyPublicAssetClause(w);
+        }
+        applyFilters(w, query);
+        // display_index: 公共题库="" 按 id;比赛/作业有题号按题号(字母序 A/B/C)
+        w.orderByAsc(ProblemEntity::getDisplayIndex);
+        w.orderByAsc(ProblemEntity::getId);
+        List<ProblemEntity> problems = problemMapper.selectList(w);
+        Map<Integer, Boolean> solvedMap = userId == null ? Collections.emptyMap() : batchSolveStatus(userId, problems);
+        List<ProblemView> views = problems.stream()
+                .map(p -> userId == null ? ProblemView.from(p) : ProblemView.from(p, solvedMap.get(p.getId()), solvedMap.containsKey(p.getId())))
+                .toList();
+        List<ProblemView> filtered = applyStatusFilter(views, query.get("status"), userId != null);
+        enrichOwnerDisplay(filtered);
+        Map<String, Object> meta = buildProblemListMeta(filtered);
+        long total = filtered.size();
+        boolean pagingRequested = has(query.get("pageNo")) || has(query.get("pageSize"));
+        long pageNo = parsePositive(query.get("pageNo"), 1);
+        long pageSize = pagingRequested ? parsePositive(query.get("pageSize"), 12) : total;
+        List<ProblemView> items = pagingRequested ? pageSlice(filtered, pageNo, pageSize) : filtered;
+        return new ProblemListResult(items, pageNo, pageSize, total, meta);
+    }
+
+    /** 返回 problemId → solved(是否有AC)的映射；出现过的题目即视为 tried */
+    private Map<Integer, Boolean> batchSolveStatus(Long userId, List<ProblemEntity> problems) {
+        if (userId == null || problems.isEmpty()) return java.util.Collections.emptyMap();
+        List<Integer> ids = problems.stream().map(ProblemEntity::getId).toList();
+        List<Map<String, Object>> rows = userProblemStateMapper.selectUserStates(userId, ids);
+        Map<Integer, Boolean> map = new java.util.HashMap<>();
+        if (rows != null) {
+            for (Map<String, Object> row : rows) {
+                // DB 列 problem_id 已改 Integer(V19),直接取 Number 避免 ClassCastException
+                Object pidObj = row.get("problemId");
+                Object solved = row.get("solved");
+                int pidInt = pidObj instanceof Number n ? n.intValue() : -1;
+                if (pidInt > 0) {
+                    map.put(pidInt, solved instanceof Number n && n.intValue() == 1);
+                }
+            }
+        }
+        return map;
+    }
+
+    public ProblemBankProgressView myProgress(Long userId) {
+        LambdaQueryWrapper<ProblemEntity> w = new LambdaQueryWrapper<ProblemEntity>()
+                .eq(ProblemEntity::getKind, "asset")
+                .eq(ProblemEntity::getStatus, "published")
+                .orderByAsc(ProblemEntity::getDisplayIndex)
+                .orderByAsc(ProblemEntity::getId);
+        applyPublicAssetClause(w);
+        List<ProblemEntity> problems = problemMapper.selectList(w);
+        Map<Integer, Boolean> solvedMap = userId == null ? Collections.emptyMap() : batchSolveStatus(userId, problems);
+
+        int total = problems.size();
+        int solved = 0;
+        int easySolved = 0, midSolved = 0, hardSolved = 0;
+        int easyTotal = 0, midTotal = 0, hardTotal = 0;
+        Map<String, int[]> byKnowledge = new HashMap<>();
+
+        for (ProblemEntity problem : problems) {
+            boolean isSolved = Boolean.TRUE.equals(solvedMap.get(problem.getId()));
+            if (isSolved) solved++;
+            switch (problem.getDifficulty()) {
+                case "easy" -> {
+                    easyTotal++;
+                    if (isSolved) easySolved++;
+                }
+                case "hard" -> {
+                    hardTotal++;
+                    if (isSolved) hardSolved++;
+                }
+                default -> {
+                    midTotal++;
+                    if (isSolved) midSolved++;
+                }
+            }
+            for (String tag : normalizedTags(problem)) {
+                int[] stat = byKnowledge.computeIfAbsent(tag, key -> new int[2]);
+                stat[1]++;
+                if (isSolved) stat[0]++;
+            }
+        }
+
+        Map<LocalDate, Integer> dailyCounts = userId == null ? Collections.emptyMap() : publicDailySubmissionCounts(userId);
+        List<Integer> streakCells = buildRecentStreakCells(dailyCounts, 14);
+        int streakDays = computeCurrentStreak(dailyCounts);
+        double percent = total == 0 ? 0 : (double) solved / total;
+
+        List<ProblemBankProgressView.KnowledgeProgress> byKnowledgeList = byKnowledge.entrySet().stream()
+                .map(entry -> ProblemBankProgressView.KnowledgeProgress.builder()
+                        .tag(entry.getKey())
+                        .solved(entry.getValue()[0])
+                        .total(entry.getValue()[1])
+                        .build())
+                .sorted(Comparator.comparingInt(ProblemBankProgressView.KnowledgeProgress::getTotal).reversed()
+                        .thenComparing(ProblemBankProgressView.KnowledgeProgress::getTag))
+                .toList();
+
+        return ProblemBankProgressView.builder()
+                .percent(percent)
+                .solved(solved)
+                .total(total)
+                .byDifficulty(ProblemBankProgressView.DifficultyProgress.builder()
+                        .easy(ProblemBankProgressView.DifficultyBucket.builder().solved(easySolved).total(easyTotal).build())
+                        .mid(ProblemBankProgressView.DifficultyBucket.builder().solved(midSolved).total(midTotal).build())
+                        .hard(ProblemBankProgressView.DifficultyBucket.builder().solved(hardSolved).total(hardTotal).build())
+                        .build())
+                .streak(ProblemBankProgressView.StreakProgress.builder()
+                        .days(streakDays)
+                        .cells(streakCells)
+                        .build())
+                .byKnowledge(byKnowledgeList)
+                .build();
+    }
+
+    private void applyFilters(LambdaQueryWrapper<ProblemEntity> w, java.util.Map<String, String> q) {
+        String type = q.get("type");
+        String difficulty = q.get("difficulty");
+        String tag = q.get("tag");
+        String source = q.get("source");
+        String search = q.get("search");
+        String assetScope = q.get("assetScope");
+        String practiceMode = q.get("practiceMode");
+        if (has(type) && !"all".equals(type)) w.eq(ProblemEntity::getType, type);
+        if (has(difficulty) && !"all".equals(difficulty)) w.eq(ProblemEntity::getDifficulty, difficulty);
+        if (has(assetScope) && !"all".equals(assetScope)) w.eq(ProblemEntity::getAssetScope, assetScope);
+        if (has(practiceMode) && !"all".equals(practiceMode)) w.eq(ProblemEntity::getPracticeMode, practiceMode);
+        if (has(source) && !"all".equals(source)) w.eq(ProblemEntity::getSource, source);
+        if (has(tag) && !"all".equals(tag)) w.apply("tags::text like {0}", "%\"" + tag + "\"%");
+        if (has(search)) w.and(x -> x.like(ProblemEntity::getTitle, search)
+                .or().apply("problems.id::text LIKE {0}", "%" + search + "%")
+                .or().apply("tags::text like {0}", "%" + search + "%"));
+    }
+
+    private boolean has(String s) {
+        return StringUtils.hasText(s);
+    }
+
+    private List<ProblemView> applyStatusFilter(List<ProblemView> views, String status, boolean loggedIn) {
+        if (!has(status) || "all".equals(status) || !loggedIn) return views;
+        return views.stream().filter(problem -> switch (status) {
+            case "solved" -> Boolean.TRUE.equals(problem.getSolved());
+            case "tried" -> Boolean.TRUE.equals(problem.getTried()) && !Boolean.TRUE.equals(problem.getSolved());
+            case "todo" -> !Boolean.TRUE.equals(problem.getSolved()) && !Boolean.TRUE.equals(problem.getTried());
+            default -> true;
+        }).toList();
+    }
+
+    private Map<String, Object> buildProblemListMeta(List<ProblemView> views) {
+        Set<String> knowledgePoints = new HashSet<>();
+        Map<String, Integer> tagCounts = new HashMap<>();
+        int solvedByMe = 0;
+        for (ProblemView view : views) {
+            if (Boolean.TRUE.equals(view.getSolved())) solvedByMe++;
+            for (String tag : normalizedTags(view.getTags())) {
+                knowledgePoints.add(tag);
+                tagCounts.merge(tag, 1, Integer::sum);
+            }
+        }
+        List<Map<String, Object>> topicTags = tagCounts.entrySet().stream()
+                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed().thenComparing(Map.Entry::getKey))
+                .limit(7)
+                .map(entry -> {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("key", entry.getKey());
+                    row.put("label", entry.getKey());
+                    row.put("count", entry.getValue());
+                    return row;
+                })
+                .toList();
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("total", views.size());
+        summary.put("solvedByMe", solvedByMe);
+        summary.put("knowledgePointCount", knowledgePoints.size());
+        Map<String, Object> meta = new LinkedHashMap<>();
+        meta.put("summary", summary);
+        meta.put("topicTags", topicTags);
+        meta.put("topicTagMoreCount", Math.max(0, tagCounts.size() - topicTags.size()));
+        return meta;
+    }
+
+    private List<ProblemView> pageSlice(List<ProblemView> views, long pageNo, long pageSize) {
+        if (pageSize <= 0) return views;
+        long from = Math.max(0, (pageNo - 1) * pageSize);
+        if (from >= views.size()) return List.of();
+        long to = Math.min(views.size(), from + pageSize);
+        return new ArrayList<>(views.subList((int) from, (int) to));
+    }
+
+    private long parsePositive(String raw, long fallback) {
+        if (!has(raw)) return fallback;
+        try {
+            long value = Long.parseLong(raw.trim());
+            return value > 0 ? value : fallback;
+        } catch (NumberFormatException ignore) {
+            return fallback;
+        }
+    }
+
+    private Map<LocalDate, Integer> publicDailySubmissionCounts(Long userId) {
+        List<Map<String, Object>> rows = userProblemStateMapper.selectPublicDailySubmissionCounts(userId);
+        Map<LocalDate, Integer> counts = new HashMap<>();
+        for (Map<String, Object> row : rows) {
+            LocalDate date = toLocalDate(row.get("submissionDate"));
+            if (date == null) continue;
+            int count = row.get("count") instanceof Number n ? n.intValue() : 0;
+            counts.put(date, count);
+        }
+        return counts;
+    }
+
+    private List<Integer> buildRecentStreakCells(Map<LocalDate, Integer> dailyCounts, int days) {
+        LocalDate today = LocalDate.now(ZoneOffset.ofHours(8));
+        List<Integer> cells = new ArrayList<>(days);
+        for (int i = days - 1; i >= 0; i--) {
+            LocalDate date = today.minusDays(i);
+            cells.add(toStreakLevel(dailyCounts.getOrDefault(date, 0)));
+        }
+        return cells;
+    }
+
+    private int computeCurrentStreak(Map<LocalDate, Integer> dailyCounts) {
+        LocalDate cursor = LocalDate.now(ZoneOffset.ofHours(8));
+        int days = 0;
+        while (dailyCounts.getOrDefault(cursor, 0) > 0) {
+            days++;
+            cursor = cursor.minusDays(1);
+        }
+        return days;
+    }
+
+    private int toStreakLevel(int count) {
+        if (count <= 0) return 0;
+        if (count == 1) return 1;
+        if (count <= 3) return 2;
+        if (count <= 6) return 3;
+        return 4;
+    }
+
+    private LocalDate toLocalDate(Object value) {
+        if (value instanceof LocalDate localDate) return localDate;
+        if (value instanceof java.sql.Date sqlDate) return sqlDate.toLocalDate();
+        if (value instanceof java.util.Date date) {
+            return date.toInstant().atOffset(ZoneOffset.ofHours(8)).toLocalDate();
+        }
+        if (value instanceof String s && !s.isBlank()) {
+            return LocalDate.parse(s);
+        }
+        return null;
+    }
+
+    private List<String> normalizedTags(ProblemEntity problem) {
+        return normalizedTags(problem.getTags());
+    }
+
+    private List<String> normalizedTags(List<String> tags) {
+        if (tags == null || tags.isEmpty()) return List.of();
+        return tags.stream()
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .distinct()
+                .toList();
+    }
+
+    public ProblemView get(Long userId, boolean canManageAll, Integer id) {
+        ProblemEntity p = problemMapper.selectById(id);
+        if (p == null) throw ApiException.notFound("题目不存在");
+        boolean publicReadable = "published".equals(p.getStatus()) && isPublicAsset(p);
+        boolean ownerReadable = userId != null && ownedBy(p, userId);
+        if (!publicReadable && !canManageAll && !ownerReadable) {
+            throw ApiException.notFound("题目不存在");
+        }
+        ProblemView view = ProblemView.from(p);
+        enrichOwnerDisplay(view);
+        return view;
+    }
+
+    public ProblemView random(Long userId) {
+        LambdaQueryWrapper<ProblemEntity> w = new LambdaQueryWrapper<ProblemEntity>()
+                .eq(ProblemEntity::getKind, "asset")
+                .eq(ProblemEntity::getStatus, "published");
+        applyPublicAssetClause(w);
+        List<ProblemEntity> all = problemMapper.selectList(w);
+        if (all.isEmpty()) throw ApiException.notFound("题库为空");
+        ProblemView view = ProblemView.from(all.get((int) (System.nanoTime() % all.size())));
+        enrichOwnerDisplay(view);
+        return view;
+    }
+
+    public ProblemView create(Long userId, List<String> roles, boolean canManageAll, java.util.Map<String, Object> payload) {
+        // id: 不再读取 payload.id,完全由 PostgreSQL identity + MBP IdType.AUTO 自增分配(insert 后 DB 自动回填 p.id).
+        // displayIndex: 用户传入则用(比赛/作业/考试题号 A/B/C 或 1/2/3);否则公共题库留空(列表按 id 排序).
+        ProblemEntity p = new ProblemEntity();
+        // id 留给 identity(MBP IdType.AUTO 会在 insert 后通过 JDBC getGeneratedKeys 回填)
+        String diRaw = str(payload, "displayIndex", "");
+        p.setDisplayIndex(diRaw.isBlank() ? null : diRaw.trim());
+        p.setTitle(str(payload, "title", "未命名题目"));
+        p.setType(normalizedProblemType(str(payload, "type", "program")));
+        p.setDifficulty(str(payload, "difficulty", "easy"));
+        String kind = normalizedProblemKind(str(payload, "kind", "asset"));
+        String ownerType = resolveOwnerTypeForCreate(roles, str(payload, "manageScope", null));
+        String sourceContextType = blankToNull(str(payload, "sourceContextType", null));
+        String sourceContextId = blankToNull(str(payload, "sourceContextId", null));
+        String assetScope = "asset".equals(kind) ? "personal" : null;
+        p.setKind(kind);
+        p.setOwnerType(ownerType);
+        p.setOwnerId(userId);
+        p.setAssetScope(assetScope);
+        p.setStatus("draft");
+        p.setReviewStatus("none");
+        p.setCourseId(str(payload, "courseId", null));
+        p.setOriginProblemId(intObject(payload.get("originProblemId")));
+        p.setSourceContextType(sourceContextType);
+        p.setSourceContextId(sourceContextId);
+        p.setVisibility(resolveVisibility(kind, ownerType, assetScope, sourceContextType, p.getCourseId()));
+        p.setCreatorId(userId);
+        p.setTags(List.of());
+        p.setSource(str(payload, "source", "自建"));
+        p.setPracticeMode(normalizedPracticeMode(str(payload, "practiceMode", "acm")));
+        p.setTimeLimitMs(1000);
+        p.setMemoryLimitMb(256);
+        p.setTestcaseVersion(1);
+        p.setSamples(samplesFromPayload(payload));
+        p.setConstraints(str(payload, "constraints", null));
+        p.setJudgeConfig(judgeConfigFromPayload(payload, null));
+        p.setBlankScore(intVal(payload, "blankScore", 100));
+        p.setSubmissionCount(0);
+        p.setAcceptedCount(0);
+        p.setReferenceCount(0);
+        problemMapper.insert(p);
+        ProblemView view = ProblemView.from(p);
+        enrichOwnerDisplay(view);
+        return view;
+    }
+
+    /**
+     * 编辑题目。只允许改「题面+基础配置+绑定测试数据」这一组字段——
+     * type/visibility/practiceMode 属于创建期定案（避免已发布题目行为悄悄变化），
+     * status 走 publish/retire/review 独立接口。
+     * testcaseId 由前端拿"上传接口返回的 id"再回填过来，本方法只做绑定校验和引用改写。
+     *
+     */
+    public ProblemView update(Long userId, boolean canManageAll, Integer id, java.util.Map<String, Object> patch) {
+        ProblemEntity p = requireOwned(userId, canManageAll, id);
+
+        // testcaseVersion: 测试数据版本,内容变更时递增以让判题机刷新缓存
+        boolean contentChanged = isContentChanged(p, patch);
+        if (contentChanged) {
+            p.setTestcaseVersion((p.getTestcaseVersion() == null ? 1 : p.getTestcaseVersion()) + 1);
+        }
+
+        if (patch.containsKey("title")) p.setTitle(str(patch, "title", p.getTitle()));
+        if (patch.containsKey("displayIndex")) {
+            String di = str(patch, "displayIndex", p.getDisplayIndex());
+            p.setDisplayIndex(di == null || di.isBlank() ? null : di.trim());
+        }
+        if (patch.containsKey("type")) p.setType(normalizedProblemType(str(patch, "type", p.getType())));
+        if (patch.containsKey("difficulty")) p.setDifficulty(str(patch, "difficulty", p.getDifficulty()));
+        if (patch.containsKey("source")) p.setSource(str(patch, "source", p.getSource()));
+        if (patch.containsKey("statement")) p.setStatement(str(patch, "statement", p.getStatement()));
+        if (patch.containsKey("inputDescription")) p.setInputDescription(str(patch, "inputDescription", p.getInputDescription()));
+        if (patch.containsKey("outputDescription")) p.setOutputDescription(str(patch, "outputDescription", p.getOutputDescription()));
+        if (patch.containsKey("sampleInput")) p.setSampleInput(str(patch, "sampleInput", p.getSampleInput()));
+        if (patch.containsKey("sampleOutput")) p.setSampleOutput(str(patch, "sampleOutput", p.getSampleOutput()));
+        if (patch.containsKey("samples")) p.setSamples(samplesFromPayload(patch));
+        if (patch.containsKey("constraints")) p.setConstraints(str(patch, "constraints", p.getConstraints()));
+        if (patch.containsKey("allowedLanguages") || patch.containsKey("checkerType")
+                || patch.containsKey("stopOnFirstFailure") || patch.containsKey("reportMode")
+                || patch.containsKey("spjCode") || patch.containsKey("spjLanguage")
+                || patch.containsKey("functionTemplates") || patch.containsKey("blankConfig")) {
+            p.setJudgeConfig(judgeConfigFromPayload(patch, p.getJudgeConfig()));
+        }
+        if (patch.containsKey("hints")) {
+            Object v = patch.get("hints");
+            if (v instanceof java.util.List<?> l) {
+                @SuppressWarnings("unchecked")
+                java.util.List<java.util.Map<String, Object>> hints = l.stream()
+                        .filter(x -> x instanceof java.util.Map<?, ?>)
+                        .map(x -> (java.util.Map<String, Object>) x)
+                        .toList();
+                p.setHints(hints);
+            }
+        }
+        if (patch.containsKey("practiceMode")) {
+            String nextPracticeMode = normalizedPracticeMode(str(patch, "practiceMode", p.getPracticeMode()));
+            if (!nextPracticeMode.equalsIgnoreCase(p.getPracticeMode())) {
+                throw new ApiException(ErrorCode.CONFLICT, "题目创建后不能修改判分模式");
+            }
+        }
+        if (patch.containsKey("assetScope")) {
+            if (!canManageAll) {
+                throw ApiException.forbidden("只有超管可以直接调整题库公开状态");
+            }
+            p.setAssetScope(normalizedAssetScope(str(patch, "assetScope", p.getAssetScope()),
+                    currentAssetScope(p)));
+            if ("public".equals(currentAssetScope(p))) {
+                p.setReviewStatus("approved");
+            } else if ("approved".equalsIgnoreCase(currentReviewStatus(p))) {
+                p.setReviewStatus("none");
+            }
+            p.setVisibility(resolveVisibility(currentKind(p), currentOwnerType(p), currentAssetScope(p), p.getSourceContextType(), p.getCourseId()));
+        } else if (patch.containsKey("visibility")) {
+            p.setVisibility(str(patch, "visibility", p.getVisibility()));
+        }
+        if (patch.containsKey("reviewStatus")) {
+            if (!canManageAll) throw ApiException.forbidden("只有超管可以调整审核状态");
+            p.setReviewStatus(normalizedReviewStatus(str(patch, "reviewStatus", p.getReviewStatus())));
+        }
+        if (patch.containsKey("blankScore")) {
+            int bs = intVal(patch, "blankScore", 100);
+            p.setBlankScore(bs > 0 ? bs : 100);
+        }
+        if (patch.containsKey("timeLimitMs")) p.setTimeLimitMs(intVal(patch, "timeLimitMs", p.getTimeLimitMs() == null ? 1000 : p.getTimeLimitMs()));
+        if (patch.containsKey("memoryLimitMb")) p.setMemoryLimitMb(intVal(patch, "memoryLimitMb", p.getMemoryLimitMb() == null ? 256 : p.getMemoryLimitMb()));
+        if (patch.containsKey("tags")) p.setTags(toStringList(patch.get("tags")));
+        // testcaseId：由 TestcaseService.bind() 处理绑定/解绑对账，不在这里直改
+        if (patch.containsKey("testcaseId")) {
+            String newTcId = str(patch, "testcaseId", null);
+            testcaseBinder.bind(id, newTcId, userId);
+            p.setTestcaseId(newTcId);
+        }
+        p.setUpdatedAt(OffsetDateTime.now());
+        problemMapper.updateById(p);
+        contestProblemScoreSyncService.syncByProblem(p);
+        ProblemView view = ProblemView.from(p);
+        enrichOwnerDisplay(view);
+        return view;
+    }
+
+    private int intVal(java.util.Map<String, Object> m, String k, int def) {
+        Object v = m.get(k);
+        if (v == null) return def;
+        if (v instanceof Number n) return n.intValue();
+        try { return Integer.parseInt(String.valueOf(v)); } catch (NumberFormatException e) { return def; }
+    }
+
+    /** 从 payload 取 allowedLanguages/checkerType 合并到 judgeConfig */
+    @SuppressWarnings("unchecked")
+    private java.util.Map<String, Object> judgeConfigFromPayload(
+            java.util.Map<String, Object> payload, java.util.Map<String, Object> existing) {
+        java.util.Map<String, Object> jc = existing != null
+                ? new java.util.LinkedHashMap<>(existing)
+                : new java.util.LinkedHashMap<>();
+        if (payload.containsKey("allowedLanguages")) {
+            Object v = payload.get("allowedLanguages");
+            if (v instanceof java.util.List<?> l) {
+                jc.put("allowedLanguages", l.stream().map(String::valueOf).toList());
+            }
+        }
+        if (payload.containsKey("checkerType")) {
+            jc.put("checkerType", str(payload, "checkerType", "standard"));
+        }
+        if (payload.containsKey("stopOnFirstFailure")) {
+            jc.put("stopOnFirstFailure", str(payload, "stopOnFirstFailure", "inherit"));
+        }
+        if (payload.containsKey("reportMode")) {
+            jc.put("reportMode", str(payload, "reportMode", "inherit"));
+        }
+        if (payload.containsKey("spjCode")) {
+            String spjCode = str(payload, "spjCode", null);
+            if (spjCode != null && !spjCode.isBlank()) {
+                // spjLanguage 可选，默认 cpp17
+                String spjLang = str(payload, "spjLanguage", "cpp17");
+                java.util.Map<String, Object> spj = new java.util.LinkedHashMap<>();
+                spj.put("language", spjLang);
+                spj.put("sourceCode", spjCode);
+                jc.put("spj", spj);
+            } else {
+                jc.remove("spj");
+            }
+        }
+        if (payload.containsKey("functionTemplates")) {
+            // { "cpp17": { "skeleton": "...", "wrapper": "..." } }
+            Object v = payload.get("functionTemplates");
+            if (v instanceof java.util.Map<?, ?> ft) {
+                jc.put("functionTemplates", ft);
+            }
+        }
+        if (payload.containsKey("blankConfig")) {
+            Object v = payload.get("blankConfig");
+            if (v instanceof java.util.Map<?, ?> bc) {
+                jc.put("blankConfig", bc);
+            }
+        }
+        // hints 不再写入 judgeConfig — 它是 Problem 的独立列
+        return jc;
+    }
+
+    @SuppressWarnings("unchecked")
+    private java.util.List<java.util.Map<String, Object>> samplesFromPayload(java.util.Map<String, Object> payload) {
+        Object v = payload.get("samples");
+        if (v instanceof java.util.List<?> l) {
+            return l.stream()
+                    .filter(x -> x instanceof java.util.Map<?, ?>)
+                    .map(x -> (java.util.Map<String, Object>) x)
+                    .toList();
+        }
+        return java.util.List.of();
+    }
+
+    @SuppressWarnings("unchecked")
+    private java.util.List<String> toStringList(Object v) {
+        if (v instanceof java.util.List<?> l) return l.stream().map(String::valueOf).toList();
+        if (v instanceof String s && !s.isBlank()) {
+            return java.util.Arrays.stream(s.split(",")).map(String::trim).filter(x -> !x.isEmpty()).toList();
+        }
+        return java.util.List.of();
+    }
+
+    public boolean delete(Long userId, boolean canManageAll, Integer id) {
+        ProblemEntity p = requireOwned(userId, canManageAll, id);
+        // 仅 draft 或无提交无引用可删(01 §4.6);其余走下架
+        if (!"draft".equals(p.getStatus()) && (p.getSubmissionCount() > 0 || p.getReferenceCount() > 0)) {
+            throw ApiException.conflict("题目已有提交或被引用,不能删除,请改为下架");
+        }
+        problemMapper.deleteById(id);
+        return true;
+    }
+
+    public ProblemView publish(Long userId, boolean canManageAll, Integer id) {
+        ProblemEntity p = requireOwned(userId, canManageAll, id);
+        // 发布校验（01 §5.4）：program/function 题必须绑定 testcase；blank 题必须有 answer
+        if ("program".equals(p.getType()) || "function".equals(p.getType())) {
+            if (p.getTestcaseId() == null || p.getTestcaseId().isBlank()) {
+                throw new ApiException(ErrorCode.PROBLEM_NOT_PUBLISHABLE,
+                        "题目未上传测试数据，无法发布");
+            }
+        }
+        p.setStatus("published");
+        p.setVisibility(resolveVisibility(currentKind(p), currentOwnerType(p), currentAssetScope(p), p.getSourceContextType(), p.getCourseId()));
+        problemMapper.updateById(p);
+        ProblemView view = ProblemView.from(p);
+        enrichOwnerDisplay(view);
+        return view;
+    }
+
+    public ProblemView retire(Long userId, boolean canManageAll, Integer id) {
+        ProblemEntity p = requireOwned(userId, canManageAll, id);
+        p.setStatus("retired");
+        problemMapper.updateById(p);
+        ProblemView view = ProblemView.from(p);
+        enrichOwnerDisplay(view);
+        return view;
+    }
+
+    /** 提交公开审核：个人资产题进入 review_status=pending。 */
+    public ProblemView submitReview(Long userId, boolean canManageAll, Integer id) {
+        ProblemEntity p = requireOwned(userId, canManageAll, id);
+        if (!"asset".equals(currentKind(p))) {
+            throw ApiException.conflict("只有题库资产题可以提交公开审核");
+        }
+        if (!"published".equals(p.getStatus())) {
+            throw ApiException.conflict("只有已发布题目可以提交公开审核");
+        }
+        if ("public".equals(currentAssetScope(p))) {
+            throw ApiException.conflict("该题已在公共题库中");
+        }
+        if ("pending".equals(currentReviewStatus(p))) {
+            throw ApiException.conflict("该题已在审核中");
+        }
+        p.setReviewStatus("pending");
+        problemMapper.updateById(p);
+        ProblemView view = ProblemView.from(p);
+        enrichOwnerDisplay(view);
+        return view;
+    }
+
+    /** 审核(超管/授权管理员):pass→公共资产发布, reject→review_status=rejected。 */
+    public ProblemView review(boolean canReview, Integer id, boolean pass) {
+        if (!canReview) throw ApiException.forbidden();
+        ProblemEntity p = problemMapper.selectById(id);
+        if (p == null) throw ApiException.notFound("题目不存在");
+        if (!"asset".equals(currentKind(p))) {
+            throw ApiException.conflict("只有题库资产题可以审核公开");
+        }
+        if (pass) {
+            p.setAssetScope("public");
+            p.setReviewStatus("approved");
+            p.setVisibility("public");
+            p.setStatus("published");
+        } else {
+            p.setAssetScope("personal");
+            p.setReviewStatus("rejected");
+            p.setVisibility(resolveVisibility(currentKind(p), currentOwnerType(p), currentAssetScope(p), p.getSourceContextType(), p.getCourseId()));
+        }
+        problemMapper.updateById(p);
+        ProblemView view = ProblemView.from(p);
+        enrichOwnerDisplay(view);
+        return view;
+    }
+
+    /** 超管控制题目是否显示在公共题库。 */
+    public ProblemView setPublicVisibility(boolean canManageAll, Integer id, boolean publicVisible) {
+        if (!canManageAll) throw ApiException.forbidden();
+        ProblemEntity p = problemMapper.selectById(id);
+        if (p == null) throw ApiException.notFound("题目不存在");
+        if (!"asset".equals(currentKind(p))) {
+            throw ApiException.conflict("活动题不能直接调整公共题库可见性");
+        }
+        if (!"published".equals(p.getStatus())) {
+            throw ApiException.conflict("只有已发布题目才能调整公共题库可见性");
+        }
+        if (publicVisible) {
+            p.setAssetScope("public");
+            p.setReviewStatus("approved");
+            p.setVisibility("public");
+        } else {
+            p.setAssetScope("personal");
+            p.setReviewStatus("none");
+            p.setVisibility(resolveVisibility(currentKind(p), currentOwnerType(p), currentAssetScope(p), p.getSourceContextType(), p.getCourseId()));
+        }
+        problemMapper.updateById(p);
+        ProblemView view = ProblemView.from(p);
+        enrichOwnerDisplay(view);
+        return view;
+    }
+
+    // ── SPJ 编译测试 ──
+
+    /** SPJ 编译测试响应。verdict: OK / CE / SE。 */
+    public record TestSpjResponse(String verdict, String compileOutput) {}
+
+    /** 编译测试请求体：前端传当前编辑器里的源码和语言；为空则回退到数据库。 */
+    public record TestSpjRequest(String source, String language) {}
+
+    /**
+     * 编译题目的 SPJ 代码。题目必须存在。
+     * 优先使用请求体里传入的 source + language（反映编辑器当前内容），
+     * 请求体为空则回退到已保存的 judgeConfig.spj。
+     * 仅校验题目所有权/管理能力，调用方应确保请求者有权编辑该题目。
+     */
+    public TestSpjResponse testSpjCompile(Integer problemId, TestSpjRequest body) {
+        ProblemEntity p = problemMapper.selectById(problemId);
+        if (p == null) throw ApiException.notFound("题目不存在");
+
+        String source;
+        String language;
+        if (body != null && body.source != null && !body.source.isBlank()) {
+            // 前端传入当前编辑器内容，直接使用
+            source = body.source;
+            language = body.language != null && !body.language.isBlank() ? body.language : "cpp17";
+        } else {
+            // 回退：从数据库读取
+            Map<String, Object> jc = p.getJudgeConfig();
+            if (jc == null || !"spj".equals(jc.get("checkerType"))) {
+                throw new ApiException(ErrorCode.VALIDATION_FAILED, "题目未启用 SPJ");
+            }
+            @SuppressWarnings("unchecked")
+            Map<String, Object> spj = (Map<String, Object>) jc.get("spj");
+            if (spj == null || spj.get("sourceCode") == null
+                    || ((String) spj.get("sourceCode")).isBlank()) {
+                throw new ApiException(ErrorCode.VALIDATION_FAILED, "题目未上传 SPJ 源码");
+            }
+            source = (String) spj.get("sourceCode");
+            language = spj.get("language") instanceof String s && !s.isBlank() ? s : "cpp17";
+        }
+        JudgerClient.SpjCompileResult cr;
+        try {
+            cr = judgerClient.testSpjCompile(source, language);
+        } catch (IOException | InterruptedException e) {
+            // 让全局异常处理器以 500 包络返回；具体信息不暴露客户端
+            Thread.currentThread().interrupt();
+            throw new ApiException(ErrorCode.INTERNAL_ERROR, "SPJ 编译服务调用失败，请稍后再试");
+        } catch (RuntimeException e) {
+            throw new ApiException(ErrorCode.INTERNAL_ERROR, "SPJ 编译服务调用失败，请稍后再试");
+        }
+        return new TestSpjResponse(cr.verdict(), cr.compileOutput());
+    }
+
+    // ── 内容字段集合 (用于判定是否需要递增 testcaseVersion) ──
+
+    private static final java.util.StringJoiner CONTENT_KEYS = new java.util.StringJoiner("|");
+
+    static {
+        // 初始化内容字段 key 集合(用 StringJoiner 仅为 IDE 友好命名,实际用 Set)
+    }
+
+    private static final java.util.Set<String> CONTENT_FIELD_KEYS = java.util.Set.of(
+            "title", "statement", "inputDescription", "outputDescription",
+            "sampleInput", "sampleOutput", "samples", "constraints",
+            "allowedLanguages", "checkerType", "stopOnFirstFailure", "reportMode",
+            "spjCode", "spjLanguage", "functionTemplates", "blankConfig",
+            "hints", "timeLimitMs", "memoryLimitMb", "practiceMode", "blankScore"
+    );
+
+    /** 判断 patch 是否包含内容字段变更 */
+    private boolean isContentChanged(ProblemEntity p, java.util.Map<String, Object> patch) {
+        for (String key : patch.keySet()) {
+            if (CONTENT_FIELD_KEYS.contains(key)) return true;
+        }
+        return false;
+    }
+
+    // ── 做题页统一响应 (ProblemSolveEnvelope) ──
+
+    /**
+     * 经上下文解析器校验权限(接口总约定 §14.2)。
+     * 校验失败直接抛 ApiException(由全局异常处理器转 HTTP 状态码)。
+     */
+    public ProblemSolveContextResult resolveContext(Long userId, Integer problemId,
+                                                    String contextType, String contextId) {
+        return contextResolver.resolveForSolve(userId, problemId, contextType, contextId);
+    }
+
+    /**
+     * 组装做题页统一响应。public 版：context 为 null，policy 由 resolver 提供，
+     * myState 从提交记录实时计算，navigation 基于题库列表 displayIndex 顺序。
+     *
+     * @param userId    当前用户（未登录传 null）
+     * @param problemId 题目 ID
+     * @param contextType 场景类型（public/course/homework/contest/exam）
+     * @param contextId   场景 ID（public 为 null）
+     * @param policy     resolver 已校验通过的权限策略(不为 null)
+     */
+    public ProblemSolveEnvelope getForSolve(Long userId, Integer problemId,
+                                            String contextType, String contextId,
+                                            ProblemSolveContextResult resolved) {
+        ProblemEntity p = problemMapper.selectById(problemId);
+        // resolver 已校验存在性,此处为防御性再查(resolver 内部也查了一次,可优化)
+        if (p == null) throw ApiException.notFound("题目不存在");
+        ContextPolicy policy = resolved.getPolicy();
+
+        ProblemView problem = ProblemView.from(p);
+
+        // 用户状态（未登录则全为 none）
+        ProblemSolveEnvelope.UserProblemState state = userId != null
+                ? buildUserProblemState(userId, problemId, contextType, contextId, policy)
+                : ProblemSolveEnvelope.UserProblemState.builder()
+                .practiceStatus("none")
+                .contextStatus("none")
+                .build();
+
+        // 提交次数
+        int usedSubmissions = userId != null
+                ? countSubmissions(userId, problemId, contextType, contextId)
+                : 0;
+
+        // 草稿恢复(V15, FR-P0232): 按场景读取,无则为 null
+        DraftEntity draft = userId != null
+                ? draftService.findDraft(userId, problemId, contextType, contextId)
+                : null;
+        ProblemSolveEnvelope.CodeDraft myDraft = draft != null
+                ? ProblemSolveEnvelope.CodeDraft.builder().language(draft.getLanguage()).code(draft.getCode()).build()
+                : null;
+
+        return ProblemSolveEnvelope.builder()
+                .problem(problem)
+                .context(toEnvelopeContext(resolved.getContext()))
+                .policy(ProblemSolveEnvelope.SolvePolicy.builder()
+                        .canSubmit(policy.isCanSubmit())
+                        .rejectReason(policy.getRejectReason())
+                        .resultVisibility(policy.getResultVisibility())
+                        .maxSubmissions(policy.getMaxSubmissions())
+                        .usedSubmissions(usedSubmissions)
+                        .contestRunKind(policy.getContestRunKind())
+                        .contestScoreEligible(policy.isContestScoreEligible())
+                        .build())
+                .myState(state)
+                .myDraft(myDraft)
+                .navigation(toEnvelopeNavigation(resolved.getNavigation()))
+                .discussionPolicy(ProblemSolveEnvelope.DiscussionPolicy.builder()
+                        .canDiscuss(!Boolean.FALSE.equals(policy.getProblemDiscussionEnabled()))
+                        .canCreate(!Boolean.FALSE.equals(policy.getProblemDiscussionEnabled()))
+                        .build())
+                .solutionPolicy(ProblemSolveEnvelope.SolutionPolicy.builder()
+                        .canView(!Boolean.FALSE.equals(policy.getProblemDiscussionEnabled()))
+                        .officialOnly(true).build())
+                .build();
+    }
+
+    private ProblemSolveEnvelope.ContextProblemView toEnvelopeContext(ProblemContextView context) {
+        if (context == null) return null;
+        return ProblemSolveEnvelope.ContextProblemView.builder()
+                .contextType(context.getContextType())
+                .contextId(context.getContextId())
+                .contextTitle(context.getContextTitle())
+                .examMode(context.getExamMode())
+                .virtual(context.getVirtual())
+                .label(context.getLabel())
+                .aliasTitle(context.getAliasTitle())
+                .score(context.getScore())
+                .timeWindowStart(context.getTimeWindowStart())
+                .timeWindowEnd(context.getTimeWindowEnd())
+                .build();
+    }
+
+    private ProblemSolveEnvelope.ProblemNavigation toEnvelopeNavigation(ProblemNavigationView navigation) {
+        if (navigation == null) return null;
+        return ProblemSolveEnvelope.ProblemNavigation.builder()
+                .prevProblemId(navigation.getPrevProblemId())
+                .nextProblemId(navigation.getNextProblemId())
+                .listHref(navigation.getListHref())
+                .total(navigation.getTotal())
+                .currentIndex(navigation.getCurrentIndex())
+                .build();
+    }
+
+    /** 保存草稿(V15, FR-P0232): 防抖 2–3s 前端触发,不产生提交记录 */
+    public void saveDraft(Long userId, Integer problemId, String contextType, String contextId,
+                          String language, String code) {
+        if (userId == null) return;
+        draftService.saveDraft(userId, problemId, contextType, contextId, language, code);
+    }
+
+    /** 从提交记录计算用户题目状态 */
+    private ProblemSolveEnvelope.UserProblemState buildUserProblemState(Long userId, Integer problemId,
+                                                                        String contextType, String contextId,
+                                                                        ContextPolicy policy) {
+        java.util.Map<String, Object> best = userProblemStateMapper.selectBestSubmission(userId, problemId);
+        String latestId = userProblemStateMapper.selectLatestSubmissionId(userId, problemId);
+        boolean useLastContestSubmission = "last_submission".equalsIgnoreCase(policy.getContestScoringMode());
+        java.util.Map<String, Object> contextBest = "public".equals(contextType)
+                ? best
+                : useLastContestSubmission
+                    ? userProblemStateMapper.selectLastJudgedSubmissionInContext(userId, problemId, contextType, contextId)
+                    : userProblemStateMapper.selectBestSubmissionInContext(userId, problemId, contextType, contextId);
+        String contextLatestId = "public".equals(contextType)
+                ? latestId
+                : userProblemStateMapper.selectLatestSubmissionIdInContext(userId, problemId, contextType, contextId);
+
+        String practiceStatus = "none";
+        Integer bestScore = null;
+        if (best != null) {
+            bestScore = best.get("score") instanceof Number n ? n.intValue() : null;
+            String verdict = String.valueOf(best.get("verdict"));
+            practiceStatus = "AC".equals(verdict) ? "ac" : "tried";
+        }
+
+        boolean strictFreeze = policy.getResultVisibilityAfterAt() != null
+                && "submitted".equals(policy.getResultVisibilityAfter());
+        boolean hasHiddenContextSubmission = false;
+        if (strictFreeze && !"public".equals(contextType)) {
+            try {
+                java.time.OffsetDateTime cutoff = java.time.OffsetDateTime.parse(policy.getResultVisibilityAfterAt());
+                hasHiddenContextSubmission = userProblemStateMapper.countSubmissionsInContextFrom(
+                        userId, problemId, contextType, contextId, cutoff) > 0;
+                contextBest = useLastContestSubmission
+                        ? userProblemStateMapper.selectLastJudgedSubmissionInContextBefore(
+                                userId, problemId, contextType, contextId, cutoff)
+                        : userProblemStateMapper.selectBestSubmissionInContextBefore(
+                                userId, problemId, contextType, contextId, cutoff);
+            } catch (Exception ignored) {
+                contextBest = null;
+            }
+        }
+        boolean hideContextResult = strictFreeze && contextBest == null && hasHiddenContextSubmission;
+        String contextStatus = "none";
+        if (contextBest != null) {
+            Integer contextScore = contextBest.get("score") instanceof Number n ? n.intValue() : null;
+            String verdict = String.valueOf(contextBest.get("verdict"));
+            if (hideContextResult) {
+                contextStatus = "submitted";
+                bestScore = null;
+            } else if ("AC".equals(verdict)) {
+                contextStatus = "ac";
+                bestScore = contextScore;
+            } else if (contextScore != null && contextScore > 0) {
+                contextStatus = "partial";
+                bestScore = contextScore;
+            } else {
+                contextStatus = "tried";
+                bestScore = contextScore;
+            }
+        } else if (contextLatestId != null) {
+            contextStatus = "submitted";
+        }
+
+        return ProblemSolveEnvelope.UserProblemState.builder()
+                .practiceStatus(practiceStatus)
+                .contextStatus(contextStatus)
+                .hasHiddenContextSubmission(hasHiddenContextSubmission)
+                .bestScore("public".equals(contextType) || !hideContextResult ? bestScore : null)
+                .latestSubmissionId("public".equals(contextType) ? latestId : contextLatestId)
+                .build();
+    }
+
+    private int countSubmissions(Long userId, Integer problemId, String contextType, String contextId) {
+        if ("public".equals(contextType)) {
+            return userProblemStateMapper.countSubmissions(userId, problemId);
+        }
+        return userProblemStateMapper.countSubmissionsInContext(userId, problemId, contextType, contextId);
+    }
+
+    private ProblemEntity requireOwned(Long userId, boolean canManageAll, Integer id) {
+        ProblemEntity p = problemMapper.selectById(id);
+        if (p == null) throw ApiException.notFound("题目不存在");
+        if (!canManageAll && !ownedBy(p, userId)) {
+            throw ApiException.forbidden("只能管理自己创建的题目");
+        }
+        return p;
+    }
+
+    private String str(java.util.Map<String, Object> m, String k, String def) {
+        Object v = m.get(k);
+        return v == null ? def : String.valueOf(v);
+    }
+
+    private boolean isPublicAsset(ProblemEntity p) {
+        return "public".equals(currentAssetScope(p)) || "public".equals(p.getVisibility());
+    }
+
+    private boolean ownedBy(ProblemEntity p, Long userId) {
+        if (userId == null) return false;
+        if (p.getOwnerId() != null) return p.getOwnerId().equals(userId);
+        return p.getCreatorId() != null && p.getCreatorId().equals(userId);
+    }
+
+    private String currentKind(ProblemEntity p) {
+        return normalizedProblemKind(p.getKind());
+    }
+
+    private String currentOwnerType(ProblemEntity p) {
+        if ("admin".equalsIgnoreCase(p.getOwnerType())) return "admin";
+        return "teacher";
+    }
+
+    private String currentAssetScope(ProblemEntity p) {
+        String fallback = "public".equals(p.getVisibility()) ? "public" : "personal";
+        return normalizedAssetScope(p.getAssetScope(), fallback);
+    }
+
+    private String currentReviewStatus(ProblemEntity p) {
+        return normalizedReviewStatus(p.getReviewStatus());
+    }
+
+    private String normalizedProblemKind(String raw) {
+        return "context".equalsIgnoreCase(raw) ? "context" : "asset";
+    }
+
+    private String normalizedProblemType(String raw) {
+        String value = raw == null ? "program" : raw.trim().toLowerCase();
+        if (!Set.of("program", "function", "blank").contains(value)) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "题目类型不合法");
+        }
+        return value;
+    }
+
+    private String normalizedPracticeMode(String raw) {
+        String value = raw == null ? "acm" : raw.trim().toLowerCase();
+        if ("ioi".equals(value)) value = "oi";
+        if (!Set.of("acm", "oi").contains(value)) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "判分模式不合法");
+        }
+        return value;
+    }
+
+    private String normalizedAssetScope(String raw, String fallback) {
+        if ("public".equalsIgnoreCase(raw)) return "public";
+        if ("personal".equalsIgnoreCase(raw)) return "personal";
+        return fallback;
+    }
+
+    private String normalizedReviewStatus(String raw) {
+        if ("pending".equalsIgnoreCase(raw)) return "pending";
+        if ("approved".equalsIgnoreCase(raw)) return "approved";
+        if ("rejected".equalsIgnoreCase(raw)) return "rejected";
+        return "none";
+    }
+
+    private String normalizeManageScope(String raw) {
+        if ("teacher".equalsIgnoreCase(raw)) return "teacher";
+        if ("admin".equalsIgnoreCase(raw)) return "admin";
+        return null;
+    }
+
+    private String resolveOwnerTypeForCreate(List<String> roles, String manageScopeRaw) {
+        String manageScope = normalizeManageScope(manageScopeRaw);
+        Set<String> normalizedRoles = new HashSet<>();
+        if (roles != null) {
+            for (String role : roles) {
+                normalizedRoles.add(role == null ? "" : role.trim().toLowerCase());
+            }
+        }
+        if (manageScope != null) {
+            if ("teacher".equals(manageScope) && (normalizedRoles.contains("teacher") || normalizedRoles.contains("super"))) {
+                return "teacher";
+            }
+            if ("admin".equals(manageScope) && (normalizedRoles.contains("admin") || normalizedRoles.contains("super"))) {
+                return "admin";
+            }
+            throw ApiException.forbidden("当前身份不能在该管理域创建题目");
+        }
+        boolean teacher = normalizedRoles.contains("teacher");
+        boolean admin = normalizedRoles.contains("admin");
+        boolean superRole = normalizedRoles.contains("super");
+        if (teacher && !admin && !superRole) return "teacher";
+        if (admin && !teacher && !superRole) return "admin";
+        throw new ApiException(ErrorCode.VALIDATION_FAILED, "请明确题目创建归属域 manageScope");
+    }
+
+    private String resolveVisibility(String kind, String ownerType, String assetScope, String sourceContextType,
+                                     String courseId) {
+        if ("asset".equals(kind)) {
+            if ("public".equals(assetScope)) return "public";
+            if (courseId != null && !courseId.isBlank()) return "course";
+            return "admin".equals(ownerType) ? "private" : "course";
+        }
+        if ("course".equals(sourceContextType)) return "course";
+        if ("contest".equals(sourceContextType)) return "contest";
+        return "private";
+    }
+
+    private void applyPublicAssetClause(LambdaQueryWrapper<ProblemEntity> wrapper) {
+        wrapper.and(x -> x.eq(ProblemEntity::getAssetScope, "public")
+                .or(y -> y.isNull(ProblemEntity::getAssetScope)
+                        .eq(ProblemEntity::getVisibility, "public")));
+    }
+
+    private String blankToNull(String raw) {
+        return raw == null || raw.isBlank() ? null : raw;
+    }
+
+    private Integer intObject(Object value) {
+        if (value instanceof Number n) return n.intValue();
+        if (value == null) return null;
+        try {
+            return Integer.parseInt(String.valueOf(value));
+        } catch (NumberFormatException ignore) {
+            return null;
+        }
+    }
+
+    private void enrichOwnerDisplay(List<ProblemView> views) {
+        if (views == null || views.isEmpty()) return;
+        Set<Long> ownerIds = new HashSet<>();
+        for (ProblemView view : views) {
+            Long ownerId = parseLong(view.getOwnerId());
+            if (ownerId != null) ownerIds.add(ownerId);
+        }
+        if (ownerIds.isEmpty()) return;
+        Map<Long, UserEntity> owners = new HashMap<>();
+        for (UserEntity user : userMapper.selectBatchIds(ownerIds)) {
+            if (user != null && user.getId() != null) {
+                owners.put(user.getId(), user);
+            }
+        }
+        for (ProblemView view : views) {
+            UserEntity owner = owners.get(parseLong(view.getOwnerId()));
+            if (owner == null) continue;
+            view.setOwnerUsername(owner.getUsername());
+            view.setOwnerRealName(owner.getRealName());
+        }
+    }
+
+    private void enrichOwnerDisplay(ProblemView view) {
+        if (view == null) return;
+        enrichOwnerDisplay(List.of(view));
+    }
+
+    private Long parseLong(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return Long.parseLong(raw);
+        } catch (NumberFormatException ignore) {
+            return null;
+        }
+    }
+}

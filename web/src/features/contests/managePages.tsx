@@ -1,0 +1,1 @@
+export { AdminContestsPage } from './adminContestsPage';

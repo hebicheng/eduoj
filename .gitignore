@@ -1,0 +1,17 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Logs
+*.log
+logs/
+
+# Vite cache (leaked from web into repo root)
+.vite/
+
+# IDE
+.idea/
+*.iml
+.vscode/

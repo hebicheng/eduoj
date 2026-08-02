@@ -1,0 +1,152 @@
+package com.eduoj.contest.cache;
+
+import com.eduoj.contest.dto.StandingView;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
+
+import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 比赛榜单 Redis 缓存(cache-aside,invalidation)。
+ *
+ * <p>缓存策略:
+ * <ul>
+ *   <li>key = {@code standings:{contestId}:manager:{incV|noV}} (live,供超管/管理员))
+ *   <li>key = {@code standings:{contestId}:user:{incV|noV}}   (普通用户 live 视图)</li>
+ *   <li>key = {@code standings:{contestId}:frozen:{version}:{incV|noV}} (封榜公开快照,无 TTL)</li>
+ *   <li>live TTL = 30s + 主动失效；冻结快照仅在解封时显式删除</li>
+ * </ul>
+ *
+ * <p>失效规则:
+ * <ul>
+ *   <li>提交终态 → 失效 manager key(管理员立刻看到新榜);用户 key <b>仅</b>在无效/解封时失效</li>
+ *   <li>封榜 → 写入无 TTL 冻结快照，并失效全部 live key</li>
+ *   <li>解封 → 刷双方 key(用户立刻看到最新;管理员重新预热)</li>
+ *   <li>全量重放/recompute → 刷双方 key</li>
+ * </ul>
+ */
+@Slf4j
+public class ContestStandingCache {
+
+    private static final String KEY_PREFIX = "standings:v2:";
+    /** TTL 与前端轮询周期对齐(30s);极端情况下最多滞后一个周期 */
+    private static final Duration TTL = Duration.ofSeconds(30);
+    /** frozen 快照可由 freeze_at + 提交记录重建，30 天用于控制 Redis 长期堆积 */
+    private static final Duration FROZEN_TTL = Duration.ofDays(30);
+
+    private final StringRedisTemplate redis;
+    private final ObjectMapper objectMapper;
+
+    public ContestStandingCache(StringRedisTemplate redis) {
+        this.redis = redis;
+        this.objectMapper = new ObjectMapper()
+                .registerModule(new JavaTimeModule())
+                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+    }
+
+    public StandingView get(String contestId, boolean includeVirtual, boolean manager) {
+        try {
+            String json = redis.opsForValue().get(key(contestId, includeVirtual, manager));
+            if (json == null || json.isBlank()) return null;
+            return objectMapper.readValue(json, StandingView.class);
+        } catch (Exception e) {
+            log.debug("standings cache decode failed contestId={}: {}", contestId, e.getMessage());
+            return null;
+        }
+    }
+
+    public void put(String contestId, boolean includeVirtual, boolean manager, StandingView view) {
+        try {
+            if (view == null) return;
+            view.setMe(null);
+            if (view.getRows() != null) {
+                for (StandingView.StandingRowView row : view.getRows()) row.setMe(false);
+            }
+            String json = objectMapper.writeValueAsString(view);
+            redis.opsForValue().set(key(contestId, includeVirtual, manager), json, TTL);
+        } catch (Exception e) {
+            log.warn("standings cache write failed contestId={}: {}", contestId, e.getMessage());
+        }
+    }
+
+    public StandingView getFrozen(String contestId, boolean includeVirtual, OffsetDateTime freezeAt) {
+        if (freezeAt == null) return null;
+        try {
+            String json = redis.opsForValue().get(frozenKey(contestId, includeVirtual, freezeAt));
+            if (json == null || json.isBlank()) return null;
+            return objectMapper.readValue(json, StandingView.class);
+        } catch (Exception e) {
+            log.debug("frozen standings cache decode failed contestId={}: {}", contestId, e.getMessage());
+            return null;
+        }
+    }
+
+    public void putFrozen(String contestId, boolean includeVirtual, OffsetDateTime freezeAt, StandingView view) {
+        if (freezeAt == null || view == null) return;
+        try {
+            view.setMe(null);
+            if (view.getRows() != null) {
+                for (StandingView.StandingRowView row : view.getRows()) row.setMe(false);
+            }
+            redis.opsForValue().set(
+                    frozenKey(contestId, includeVirtual, freezeAt),
+                    objectMapper.writeValueAsString(view),
+                    FROZEN_TTL);
+        } catch (Exception e) {
+            log.warn("frozen standings cache write failed contestId={}: {}", contestId, e.getMessage());
+        }
+    }
+
+    public void evictFrozen(String contestId, OffsetDateTime freezeAt) {
+        if (freezeAt == null) return;
+        try {
+            redis.delete(List.of(
+                    frozenKey(contestId, false, freezeAt),
+                    frozenKey(contestId, true, freezeAt)
+            ));
+        } catch (Exception e) {
+            log.warn("frozen standings cache evict failed contestId={}: {}", contestId, e.getMessage());
+        }
+    }
+
+    /** 提交终态后:失效 manager 视图(管理员立刻看到新榜);用户视图留给封榜/解封/重算时失效 */
+    public void evictForSubmission(String contestId) {
+        try {
+            List<String> keys = new ArrayList<>(2);
+            keys.add(key(contestId, false, true));
+            keys.add(key(contestId, true, true));
+            redis.delete(keys);
+        } catch (Exception e) {
+            log.warn("standings cache evict(manager) failed contestId={}: {}", contestId, e.getMessage());
+        }
+    }
+
+    /** 封榜/解封/重算后:同时失效 manager + 用户视图(视图变化双方都刷) */
+    public void evictAll(String contestId) {
+        try {
+            List<String> keys = new ArrayList<>(4);
+            keys.add(key(contestId, false, true));
+            keys.add(key(contestId, true, true));
+            keys.add(key(contestId, false, false));
+            keys.add(key(contestId, true, false));
+            redis.delete(keys);
+        } catch (Exception e) {
+            log.warn("standings cache evict(all) failed contestId={}: {}", contestId, e.getMessage());
+        }
+    }
+
+    private String key(String contestId, boolean includeVirtual, boolean manager) {
+        return KEY_PREFIX + contestId + (includeVirtual ? ":incV" : ":noV") + (manager ? ":mgr" : ":user");
+    }
+
+    private String frozenKey(String contestId, boolean includeVirtual, OffsetDateTime freezeAt) {
+        return KEY_PREFIX + contestId + ":frozen:" + freezeAt.toInstant().toEpochMilli()
+                + (includeVirtual ? ":incV" : ":noV");
+    }
+}

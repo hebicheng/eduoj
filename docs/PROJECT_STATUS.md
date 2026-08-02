@@ -3,7 +3,7 @@
 > 换 session 后先读本文件，掌握"现在到哪一步、下一步该做什么"。
 > 每完成一件事 → 更新对应行的状态；每新增计划 → 追加一行。
 > **状态标记**：✅ 已完成 · 🟡 进行中 · ⬜ 待做 · ⚪ 待定/未排期
-> 最后更新：2026-07-03
+> 最后更新：2026-07-13
 
 ---
 
@@ -41,7 +41,7 @@
 | Flyway 迁移 | ✅ V1(users) + V2(problems) | 含 role_templates、notifications 表 |
 | 后端启动 | ✅ `mvn spring-boot:run` | 端口 8081，虚拟线程开启 |
 | 前端启动 | ✅ `npm run dev` | 端口 5173，MSW + Vite 代理混合 |
-| Vite 代理 | 🟡 `/api/auth`、`/api/problems`、`/api/submissions` | 其余全部 MSW mock |
+| Vite 代理 | 🟢 `/api/auth`、`/api/problems`、`/api/submissions`、`/api/contests` | contests 已走真实后端；其余部分仍可能 MSW mock |
 
 ---
 
@@ -111,12 +111,39 @@
 ### 流程 4：比赛闭环
 
 ```
-创建比赛 → 报名 → 参赛提交 → 榜单 → 结束/滚榜
+创建比赛 → 报名/进入 → 参赛提交 → 权威榜单 → 封榜/解封 → 结束/滚榜/终榜/Rating
 ```
 
-**当前全部 MSW，后端 `eduoj-module-contest` 仅有空 pom.xml。**
+| # | 环节 | 当前状态 | 缺口 |
+|---|---|---|---|
+| 4.1 | 管理端建赛/配题/发布 | ✅ 真后端 | 开赛前完整性清单（preflight 已提供） |
+| 4.2 | 报名/密码/进入/私有赛 | ✅ 真后端 | 私有赛仅创建者/管理员可见；口令赛管理端回显口令；不做协管员/邀请名单 |
+| 4.3 | 比赛上下文做题提交 | ✅ | 已支持 contest 上下文；`Pxxxx` 题号路径解析已修 |
+| 4.4 | 权威榜单 ACM/IOI | ✅ | 提交终态后 SSE `standings_updated` 推送；失败回退 8s 轮询 |
+| 4.5 | 封榜/解封/自动封榜 | ✅ | 运维审计 + 15s 调度自动封榜；手动封榜/解封可用 |
+| 4.6 | 公告/答疑/导出 | ✅ | 答疑可升级公告；CSV 导出可用；Excel 二期 |
+| 4.7 | 滚榜 reveal | ✅ MVP | 观赛只读链接增强(P2) |
+| 4.8 | 终榜 finalize + Rating | ✅ 真后端 | CF 风格结算 + rating_records + 排行榜/个人页；课程范围榜仍近似 |
+| 4.9 | 虚拟赛 | ✅ | 赛后发起/时间窗提交/独立虚拟榜/做题页虚拟 pill；不计 Rating；正式榜默认不含虚拟 |
 
-**下一步**：流程 1、2 稳定后再启动。比赛模块依赖题目+提交+用户三个模块。
+**冒烟结论（2026-07-13）**：
+- 管理端：建赛 → import-from-asset → 发布 → 封榜/解封 → 导出 CSV → finalize
+- 学生端：报名/进入 → contest 提交 → 榜单重算 → 封榜 pend 掩码
+- Rating：≥2 人官方榜 finalize 后写 `rating_records`，用户 rating 变更，`/api/ranking` 与 `/api/users/{id}/rating-records` 可读
+- 修复：Rating 期望排名公式方向错误；排行榜总榜 delta 近 30 天；`/api/problems/{id}` 支持 `Pxxxx`
+- 运维审计：`contest_audit_logs` + `GET /api/contests/{id}/audits`（publish/freeze/unfreeze/extend/export/finalize/reveal）
+- 榜单前端自动轮询 8s（页面隐藏暂停）
+- 榜单 SSE：`POST /standings/stream-token` + `GET /standings/stream`，事件 `ready`/`standings_updated`，前端失败回退轮询
+- 自动封榜调度：`ContestScheduleJob` 15s tick
+- 答疑升级公告：`POST /clarifications/{id}/promote` + 管理端按钮
+- 正式赛核心链路冒烟（2026-07-13）：建赛→preflight→发布→报名/进入→contest 提交→榜单→封榜→公告/答疑升级→导出/审计→finalize；学生 audits 403，admin canManage=true
+- 范围收敛：不做协管员/课程范围 Rating/滚榜观众端增强；管理权=创建者+全站管理员
+
+**下一步（一期正式赛范围内）**：自动封榜边界用例补强、全站 tsc residual 清理；虚拟赛主路径已冒烟。
+- 虚拟赛冒烟（2026-07-13）：ended+allowVirtual 建赛发布 → 学生 `/virtual` → `access.canSubmit=true` → solve context `virtual=true`+真实倒计时窗 → 提交进入 contest 上下文 → `standings?includeVirtual=true` 出现虚拟行且默认正式榜不含虚拟
+- 管理端运维审计：由 alert 升级为表格 Modal
+- 做题页 contest pill：去掉硬编码演示标题/倒计时，改用 solve envelope 真实 contextTitle/timeWindow/virtual
+> 说明：协管员、课程范围 Rating、滚榜观众端增强等不在当前一期范围，暂不排期。
 
 ---
 
@@ -142,7 +169,7 @@
 | `eduoj-module-problem` | 🟡 | ✅ V2 | 🟡 CRUD 已实现 | 缺测试数据管理、发布校验、answer 列 |
 | `eduoj-module-submission` | 🟡 | ✅ V3 | 🟡 submit/list/get/getCode 已实现 | 缺 SSE 推送、测试点明细、异步判题队列 |
 | `eduoj-judge-adapter` | ✅ | — | ✅ go-judge 编译+运行+checker | 支持 C/C++/Java/Python + SPJ（checker/spj 由接口请求体传入，/mate.json 瘦身为纯 testcase 清单） |
-| `eduoj-module-contest` | ⬜ | ⬜ | ⬜ | 空壳 |
+| `eduoj-module-contest` | 🟢 | 🟢 contests/registrations/standing/announcements/clarifications/reveal | 🟢 核心链路+滚榜可跑通 | 资格门禁/密码赛/导入发布/榜单封榜导出/公告答疑/加时复制/终榜Rating/滚榜揭晓 MVP 已通；缺 SSE 推送、Rating 全站排行榜/历史曲线、滚榜观众实时推送 |
 | `eduoj-module-course` | ⬜ | ⬜ | ⬜ | 空壳 |
 | `eduoj-module-system` | 🟡 | ⬜ | 🟡 空 API | 只有 SystemController 壳 |
 
@@ -183,3 +210,7 @@
 5. 动数据模型：`domain.ts` + 后端 Entity + Flyway 迁移 三方同步。
 6. 某模块后端就绪 → Vite proxy 加前缀 → MSW handler 删 → 验证通过后更新本文件。
 7. 每完成一项 → 更新本文件对应行的状态标记与"最后更新"日期。
+
+## 最近进展
+- - 2026-07-13 竞赛滚榜：`/api/contests/{id}/reveal*` + 前端 `/contests/:id/reveal`；私有赛改为仅创建者/管理员，取消邀请名单链路。
+- 2026-07-13 竞赛模块联调：导入题库题/发布自动放题、密码报名门禁、榜单导出、公告答疑、加时/复制、终榜确认+Rating 结算 MVP 已在本地 smoke 通过；仍缺 SSE 推送。

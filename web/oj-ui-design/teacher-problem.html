@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>我的题目 · EduOJ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/oj.css">
+<style>
+  .layout{display:grid;grid-template-columns:1fr 300px;gap:18px;align-items:start}
+  @media(max-width:1100px){.layout{grid-template-columns:1fr}}
+  .toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+  .toolbar .sp{flex:1}
+  .status-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+  .status-tab{display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:9px;border:1px solid var(--border);background:var(--panel);font-size:13px;font-weight:550;color:var(--ink-2);transition:.12s}
+  .status-tab:hover{border-color:var(--border-strong);color:var(--ink)}
+  .status-tab.active{background:var(--brand-soft);border-color:transparent;color:var(--brand-ink)}
+  .status-tab .cnt{font-size:11px;font-weight:700;background:#f1f2f4;color:var(--ink-3);padding:1px 7px;border-radius:999px}
+  .status-tab.active .cnt{background:var(--brand);color:#fff}
+  .prow{display:flex;align-items:center;gap:11px}
+  .prow .meta{line-height:1.3;min-width:0}
+  .prow .meta b{font-size:13.5px;font-weight:650}
+  .prow .meta small{font-size:11.5px;color:var(--ink-3);display:block}
+  .row-actions{display:flex;gap:4px;opacity:0;transition:.12s}
+  .table tbody tr:hover .row-actions{opacity:1}
+  .import-card{border:1.5px dashed var(--border-strong);border-radius:12px;padding:18px;background:#fafbff;transition:.12s}
+  .import-card:hover{border-color:var(--brand);background:var(--brand-soft)}
+  .import-card .ic{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;background:var(--brand-soft);color:var(--brand);margin-bottom:10px}
+  .import-card .ic [data-lucide]{width:18px;height:18px}
+  .import-card b{font-size:13.5px;font-weight:650;display:block;margin-bottom:4px}
+  .import-card small{font-size:12px;color:var(--ink-3);line-height:1.5;display:block}
+  .scope-callout{display:flex;gap:11px;padding:13px 15px;border-radius:11px;font-size:13px;line-height:1.6;background:var(--brand-soft);color:var(--brand-ink);margin-bottom:16px}
+  .scope-callout [data-lucide]{width:18px;height:18px;flex:none;margin-top:1px}
+  .pending-item{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line)}
+  .pending-item:last-child{border-bottom:none}
+  .pending-item .ic{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;background:var(--tle-soft);color:var(--tle-ink);flex:none}
+  .pending-item .ic [data-lucide]{width:14px;height:14px}
+  .pending-item .b{flex:1;min-width:0}
+  .pending-item .b .n{font-size:12.5px;font-weight:600;color:var(--ink)}
+  .pending-item .b .meta{font-size:11px;color:var(--ink-3);margin-top:1px}
+  .pending-item .acts{display:flex;gap:6px}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- TEACHER SIDEBAR -->
+  <aside class="sidebar">
+    <div class="brand"><span class="mark"><i data-lucide="braces"></i></span><span class="name">Edu<span>OJ</span></span></div>
+    <nav class="nav-group">
+      <div class="lbl">教学</div>
+      <a class="nav-item" href="teacher.html"><i data-lucide="gauge"></i>教学看板</a>
+      <a class="nav-item active" href="teacher-problem.html"><i data-lucide="file-pen-line"></i>我的题目</a>
+      <a class="nav-item" href="teacher-homework.html"><i data-lucide="clipboard-check"></i>作业与批改</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">学习</div>
+      <a class="nav-item" href="index.html"><i data-lucide="layout-dashboard"></i>工作台</a>
+      <a class="nav-item" href="problems.html"><i data-lucide="list-checks"></i>题库</a>
+      <a class="nav-item" href="contests.html"><i data-lucide="trophy"></i>比赛</a>
+      <a class="nav-item" href="homework.html"><i data-lucide="notebook-pen"></i>作业</a>
+      <a class="nav-item" href="course.html"><i data-lucide="graduation-cap"></i>我的课程</a>
+      <a class="nav-item" href="ranking.html"><i data-lucide="bar-chart-3"></i>排行榜</a>
+      <a class="nav-item" href="profile.html"><i data-lucide="user-round"></i>个人主页</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">切换角色</div>
+      <a class="nav-item" href="index.html"><i data-lucide="user-round"></i>学生</a>
+      <a class="nav-item" href="teacher.html"><i data-lucide="graduation-cap"></i>教师</a>
+      <a class="nav-item" href="admin-dashboard.html"><i data-lucide="shield"></i>管理员</a>
+      <a class="nav-item" href="admin-system.html"><i data-lucide="shield-check"></i>超管</a>
+    </nav>
+    <div class="foot">
+      <div class="user-mini">
+        <span class="avatar sm g4">王</span>
+        <span class="meta"><b>王建国</b><small>数据结构 · 任课教师</small></span>
+        <i data-lucide="chevrons-up-down"></i>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb"><span>教学</span><i data-lucide="chevron-right"></i><span>我的题目</span></div>
+      <div class="sp"></div>
+      <div class="searchbox"><i data-lucide="search"></i><input placeholder="搜索我的题目"><span class="kbd">⌘K</span></div>
+      <span class="badge teacher"><i data-lucide="graduation-cap"></i>教师</span>
+      <button class="btn btn-icon btn-ghost"><i data-lucide="bell"></i></button>
+    </header>
+
+    <main class="content narrow">
+      <div class="page-head">
+        <div>
+          <h2>我的题目</h2>
+          <p>管理你创建的题目 · 共 23 道 · 可提交审核后进入公共题库</p>
+        </div>
+        <div class="sp"></div>
+        <button class="btn btn-ghost btn-sm"><i data-lucide="file-import"></i>从公共题库导入</button>
+        <button class="btn btn-primary btn-sm"><i data-lucide="plus"></i>新建题目</button>
+      </div>
+
+      <!-- scope callout -->
+      <div class="scope-callout">
+        <i data-lucide="info"></i>
+        <span>你创建的题目默认仅在你的课程中使用。如需进入公共题库供全校使用，请提交审核，由管理员审批。也可从公共题库导入题目到自己的课程（需管理员审批）。</span>
+      </div>
+
+      <div class="layout">
+        <!-- LEFT: table -->
+        <div>
+          <div class="status-tabs">
+            <button class="status-tab active">全部 <span class="cnt">23</span></button>
+            <button class="status-tab">已发布 <span class="cnt">14</span></button>
+            <button class="status-tab">待审核 <span class="cnt">3</span></button>
+            <button class="status-tab">草稿 <span class="cnt">5</span></button>
+            <button class="status-tab">已驳回 <span class="cnt">1</span></button>
+          </div>
+
+          <div class="toolbar">
+            <button class="filter-pill active"><i data-lucide="layers"></i>难度</button>
+            <button class="filter-pill"><i data-lucide="tag"></i>知识点</button>
+            <button class="filter-pill"><i data-lucide="book-open"></i>使用场景</button>
+            <div class="sp"></div>
+            <button class="filter-pill"><i data-lucide="filter"></i>筛选</button>
+          </div>
+
+          <div class="card">
+            <table class="table">
+              <thead><tr>
+                <th style="width:200px">题目</th>
+                <th>难度</th>
+                <th>状态</th>
+                <th>使用场景</th>
+                <th class="num">提交/通过率</th>
+                <th style="width:120px">操作</th>
+              </tr></thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+
+          <div class="flex items-center justify-between mt-16">
+            <span class="muted t-sm">第 1–8 条，共 23 条</span>
+            <div class="flex gap-6">
+              <button class="btn btn-sm btn-ghost btn-icon"><i data-lucide="chevron-left"></i></button>
+              <button class="btn btn-sm btn-primary">1</button>
+              <button class="btn btn-sm btn-ghost">2</button>
+              <button class="btn btn-sm btn-ghost">3</button>
+              <button class="btn btn-sm btn-ghost btn-icon"><i data-lucide="chevron-right"></i></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT: import + pending -->
+        <div class="flex col gap-16">
+          <div class="import-card">
+            <span class="ic"><i data-lucide="file-import"></i></span>
+            <b>从公共题库导入</b>
+            <small>浏览 1,842 道公共题目，申请导入到你的课程。导入需管理员审批，审批通过后即可在作业/考试中使用。</small>
+            <button class="btn btn-ghost btn-sm btn-block mt-12" style="border-color:var(--brand);color:var(--brand-ink)"><i data-lucide="search" style="width:14px;height:14px"></i>浏览公共题库</button>
+          </div>
+
+          <div class="card card-pad">
+            <div class="sec-h">待审核 <span class="badge tle" style="margin-left:6px">3</span></div>
+            <div class="pending-item">
+              <span class="ic"><i data-lucide="clock"></i></span>
+              <div class="b"><div class="n">红黑树插入操作</div><div class="meta">提交于 2026-06-28 · 等待管理员</div></div>
+              <div class="acts"><button class="btn btn-icon btn-sm btn-ghost" title="查看"><i data-lucide="eye"></i></button></div>
+            </div>
+            <div class="pending-item">
+              <span class="ic"><i data-lucide="clock"></i></span>
+              <div class="b"><div class="n">AVL 树旋转</div><div class="meta">提交于 2026-06-25 · 等待管理员</div></div>
+              <div class="acts"><button class="btn btn-icon btn-sm btn-ghost" title="查看"><i data-lucide="eye"></i></button></div>
+            </div>
+            <div class="pending-item">
+              <span class="ic"><i data-lucide="clock"></i></span>
+              <div class="b"><div class="n">B+ 树查找</div><div class="meta">提交于 2026-06-22 · 等待管理员</div></div>
+              <div class="acts"><button class="btn btn-icon btn-sm btn-ghost" title="查看"><i data-lucide="eye"></i></button></div>
+            </div>
+          </div>
+
+          <div class="card card-pad">
+            <div class="sec-h">最近被驳回</div>
+            <div class="pending-item">
+              <span class="ic" style="background:var(--wa-soft);color:var(--wa-ink)"><i data-lucide="x-circle"></i></span>
+              <div class="b"><div class="n">二叉树层序遍历</div><div class="meta">与公共题库 #382 重复度 92%</div></div>
+              <div class="acts"><button class="btn btn-sm btn-ghost" style="color:var(--wa-ink)">修改重提</button></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="assets/oj.js"></script>
+<script>
+  const data=[
+    ['二叉树层序遍历','easy','published','作业 · 数据结构第4次',423,'58.2%'],
+    ['最近公共祖先 LCA','mid','published','作业 + 考试',312,'41.7%'],
+    ['红黑树插入操作','hard','pending','—',0,'—'],
+    ['AVL 树旋转','hard','pending','—',0,'—'],
+    ['B+ 树查找','mid','pending','—',0,'—'],
+    ['哈夫曼编码','mid','draft','—',0,'—'],
+    ['之字形遍历','easy','draft','—',0,'—'],
+    ['二叉树最大路径和','hard','rejected','—',0,'—'],
+  ];
+  const stMap={published:['已发布','ac'],pending:['待审核','tle'],draft:['草稿','gray'],rejected:['已驳回','wa']};
+  document.getElementById('rows').innerHTML=data.map(r=>{
+    const [title,diff,st,scene,sub,acc]=r;
+    const [sn,sb]=stMap[st];
+    return `<tr>
+      <td><div class="prow"><span class="meta"><b>${title}</b><small class="mono">#${Math.floor(Math.random()*900)+1000}</small></span></div></td>
+      <td><span class="diff ${diff}">${diff==='easy'?'简单':diff==='mid'?'中等':'困难'}</span></td>
+      <td><span class="badge ${sb}">${sn}</span></td>
+      <td class="muted-2 t-sm">${scene}</td>
+      <td class="num"><span class="muted tabnum">${sub}</span>${st==='published'?'<span class="t-xs muted"> · '+acc+'</span>':''}</td>
+      <td><div class="row-actions"><button class="btn btn-icon btn-sm btn-ghost" title="编辑"><i data-lucide="pencil"></i></button><button class="btn btn-icon btn-sm btn-ghost" title="更多"><i data-lucide="more-horizontal"></i></button></div></td>
+    </tr>`;
+  }).join('');
+  document.querySelectorAll('.status-tab').forEach(t=>t.addEventListener('click',()=>{
+    document.querySelectorAll('.status-tab').forEach(x=>x.classList.remove('active'));t.classList.add('active');
+  }));
+  window.ojIcons();
+</script>
+</body>
+</html>

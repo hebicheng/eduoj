@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>登录 · EduOJ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/oj.css">
+<style>
+  .auth{display:flex;min-height:100vh}
+
+  /* ---- LEFT brand panel ---- */
+  .auth .left{
+    width:52%;flex:none;position:relative;overflow:hidden;color:#fff;
+    background:linear-gradient(150deg,#4b4fd6 0%,#5a5fe0 45%,#6d72ff 100%);
+    display:flex;flex-direction:column;padding:48px 56px;
+  }
+  @media(max-width:920px){.auth .left{display:none}}
+  .auth .left::before{
+    content:"";position:absolute;inset:0;opacity:.5;
+    background-image:linear-gradient(rgba(255,255,255,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.06) 1px,transparent 1px);
+    background-size:34px 34px;mask-image:radial-gradient(120% 90% at 30% 10%,#000 30%,transparent 75%);
+  }
+  .auth .left .glow{position:absolute;width:420px;height:420px;border-radius:50%;background:rgba(255,255,255,.14);filter:blur(20px);right:-120px;bottom:-140px}
+  .auth .blogo{display:flex;align-items:center;gap:11px;position:relative;z-index:2}
+  .auth .blogo .mark{width:38px;height:38px;border-radius:11px;background:rgba(255,255,255,.16);display:grid;place-items:center;box-shadow:inset 0 0 0 1px rgba(255,255,255,.25)}
+  .auth .blogo .mark [data-lucide]{width:21px;height:21px;color:#fff}
+  .auth .blogo .name{font-weight:780;font-size:20px;letter-spacing:-.4px}
+
+  .auth .hero{margin-top:auto;position:relative;z-index:2}
+  .auth .hero h1{font-size:34px;font-weight:800;letter-spacing:-1px;line-height:1.25}
+  .auth .hero .tag{font-size:15px;color:rgba(255,255,255,.82);margin-top:14px;max-width:420px;line-height:1.6}
+
+  .auth .feats{margin-top:34px;display:flex;flex-direction:column;gap:16px;position:relative;z-index:2}
+  .auth .feats .f{display:flex;align-items:center;gap:13px}
+  .auth .feats .f .fi{width:36px;height:36px;border-radius:10px;background:rgba(255,255,255,.14);display:grid;place-items:center;flex:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.22)}
+  .auth .feats .f .fi [data-lucide]{width:18px;height:18px;color:#fff}
+  .auth .feats .f b{font-size:14.5px;font-weight:650;display:block}
+  .auth .feats .f small{font-size:12.5px;color:rgba(255,255,255,.72)}
+
+  .auth .codecard{
+    margin-top:38px;position:relative;z-index:2;border-radius:14px;overflow:hidden;
+    background:rgba(10,12,24,.32);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(4px);max-width:430px;
+  }
+  .auth .codecard .bar{display:flex;align-items:center;gap:7px;padding:9px 13px;border-bottom:1px solid rgba(255,255,255,.12)}
+  .auth .codecard .bar i{width:9px;height:9px;border-radius:50%;background:rgba(255,255,255,.4)}
+  .auth .codecard .bar span{margin-left:8px;font-size:11px;color:rgba(255,255,255,.6);font-family:var(--mono)}
+  .auth .codecard pre{font-family:var(--mono);font-size:12px;line-height:1.7;padding:13px 15px;color:rgba(255,255,255,.85);white-space:pre;overflow:hidden}
+  .auth .codecard .kw{color:#c5b6ff}.auth .codecard .fn{color:#9be7ff}.auth .codecard .ok{color:#8fe6b6}.auth .codecard .cm{color:rgba(255,255,255,.42)}
+
+  .auth .lfoot{margin-top:38px;position:relative;z-index:2;display:flex;align-items:center;gap:22px;font-size:12.5px;color:rgba(255,255,255,.7)}
+  .auth .lfoot span{display:flex;align-items:center;gap:6px}
+  .auth .lfoot [data-lucide]{width:14px;height:14px}
+
+  /* ---- RIGHT login panel ---- */
+  .auth .right{flex:1;display:flex;align-items:center;justify-content:center;padding:40px 24px;background:var(--bg)}
+  .auth .loginbox{width:100%;max-width:392px}
+  .auth .loginbox .h{margin-bottom:26px}
+  .auth .loginbox .mobile-logo{display:none;align-items:center;gap:9px;margin-bottom:22px}
+  .auth .loginbox .mobile-logo .mark{width:32px;height:32px;border-radius:9px;background:linear-gradient(140deg,#6d72ff,#4b4fd6);display:grid;place-items:center;color:#fff}
+  .auth .loginbox .mobile-logo .mark [data-lucide]{width:17px;height:17px}
+  .auth .loginbox .mobile-logo .name{font-weight:780;font-size:18px}
+  .auth .loginbox .mobile-logo .name span{color:var(--brand)}
+  @media(max-width:920px){.auth .loginbox .mobile-logo{display:flex}}
+  .auth .loginbox h2{font-size:24px;font-weight:800;letter-spacing:-.5px}
+  .auth .loginbox .sub{color:var(--ink-3);font-size:13.5px;margin-top:6px}
+
+  .auth .inwrap{position:relative}
+  .auth .inwrap>[data-lucide]{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:17px;height:17px;color:var(--ink-4)}
+  .auth .inwrap .input{padding-left:38px}
+  .auth .inwrap .eye{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:30px;height:30px;border-radius:7px;display:grid;place-items:center;color:var(--ink-4)}
+  .auth .inwrap .eye:hover{color:var(--ink-2);background:var(--panel-2)}
+
+  .auth .seg-block{margin-bottom:14px}
+  .auth .seg-hint{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ink-3);background:var(--brand-soft);padding:8px 12px;border-radius:9px;font-weight:550}
+  .auth .seg-hint [data-lucide]{width:14px;height:14px;color:var(--brand);flex:none}
+  .auth .role-select{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:20px}
+  .auth .role-card{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:13px 14px;border:1px solid var(--border);border-radius:12px;background:var(--panel);text-align:left;transition:.12s;position:relative}
+  .auth .role-card:hover{border-color:var(--brand);box-shadow:var(--shadow-sm)}
+  .auth .role-card.active{border-color:var(--brand);background:var(--brand-soft);box-shadow:0 0 0 3px var(--brand-ring)}
+  .auth .role-card .rc-ico{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;background:#f1f2f4;color:var(--ink-2);margin-bottom:6px}
+  .auth .role-card .rc-ico [data-lucide]{width:16px;height:16px}
+  .auth .role-card.active .rc-ico{background:var(--brand);color:#fff}
+  .auth .role-card b{font-size:14px;font-weight:700;color:var(--ink)}
+  .auth .role-card small{font-size:11.5px;color:var(--ink-3)}
+  .auth .role-card .rc-go{position:absolute;top:13px;right:14px;color:var(--ink-4)}
+  .auth .role-card.active .rc-go{color:var(--brand)}
+
+  .auth .rowline{display:flex;align-items:center;justify-content:space-between;margin:-2px 0 20px}
+  .auth .rowline .rm{display:flex;align-items:center;gap:9px;font-size:13px;color:var(--ink-2);font-weight:550}
+  .auth .rowline a{font-size:13px;color:var(--brand-ink);font-weight:600}
+  .auth .rowline a:hover{text-decoration:underline}
+
+  .auth .divline{display:flex;align-items:center;gap:12px;color:var(--ink-4);font-size:12px;margin:20px 0}
+  .auth .divline::before,.auth .divline::after{content:"";height:1px;background:var(--border);flex:1}
+
+  .auth .afoot{text-align:center;font-size:12.5px;color:var(--ink-3);margin-top:22px}
+  .auth .afoot a{color:var(--brand-ink);font-weight:600}
+</style>
+</head>
+<body>
+<div class="auth">
+  <!-- LEFT -->
+  <div class="left">
+    <span class="glow"></span>
+    <div class="blogo">
+      <span class="mark"><i data-lucide="braces"></i></span>
+      <span class="name">EduOJ</span>
+    </div>
+
+    <div class="hero">
+      <h1>让每一行代码<br>都被即时评测</h1>
+      <p class="tag">高校在线评测与教学一体化平台 —— 从布置作业、自动判题到学情分析，一站式贯通教学全流程。</p>
+
+      <div class="feats">
+        <div class="f">
+          <span class="fi"><i data-lucide="zap"></i></span>
+          <div><b>实时判题</b><small>毫秒级编译运行，支持 18 种语言与特判 SPJ</small></div>
+        </div>
+        <div class="f">
+          <span class="fi"><i data-lucide="shield-alert"></i></span>
+          <div><b>课堂考试防作弊</b><small>受控考试模式 · 切屏检测 · 代码相似度查重</small></div>
+        </div>
+        <div class="f">
+          <span class="fi"><i data-lucide="bar-chart-3"></i></span>
+          <div><b>学情分析</b><small>知识点掌握度热力图与班级能力画像</small></div>
+        </div>
+      </div>
+
+      <div class="codecard">
+        <div class="bar"><i></i><i></i><i></i><span>solution.cpp</span></div>
+<pre><span class="cm">// 数据结构 · 作业六 · 二叉树重建</span>
+<span class="kw">TreeNode</span>* <span class="fn">build</span>(vector&lt;int&gt;&amp; pre, vector&lt;int&gt;&amp; in) {
+    <span class="kw">if</span> (pre.empty()) <span class="kw">return</span> nullptr;
+    <span class="kw">auto</span> root = <span class="kw">new</span> TreeNode(pre[0]);
+    <span class="kw">return</span> root;  <span class="ok">// Accepted · 12ms · 3.4MB</span>
+}</pre>
+      </div>
+
+      <div class="lfoot">
+        <span><i data-lucide="users"></i>已服务 12,800+ 名师生</span>
+        <span><i data-lucide="check-circle-2"></i>累计判题 480 万次</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT -->
+  <div class="right">
+    <div class="loginbox">
+      <div class="mobile-logo">
+        <span class="mark"><i data-lucide="braces"></i></span>
+        <span class="name">Edu<span>OJ</span></span>
+      </div>
+
+      <div class="h">
+        <h2>登录 EduOJ</h2>
+        <p class="sub">欢迎回来，请登录以继续你的学习。</p>
+      </div>
+
+      <div class="seg-block">
+        <div class="seg-hint"><i data-lucide="info"></i>演示模式：选择角色以预览对应工作台</div>
+      </div>
+      <div class="role-select" id="roleSelect">
+        <button class="role-card active" data-role="student">
+          <span class="rc-ico"><i data-lucide="user-round"></i></span>
+          <b>学生</b>
+          <small>刷题 · 作业 · 比赛</small>
+          <span class="rc-go"><i data-lucide="arrow-right"></i></span>
+        </button>
+        <button class="role-card" data-role="teacher">
+          <span class="rc-ico"><i data-lucide="graduation-cap"></i></span>
+          <b>教师</b>
+          <small>教学 · 批改 · 出题</small>
+          <span class="rc-go"><i data-lucide="arrow-right"></i></span>
+        </button>
+        <button class="role-card" data-role="admin">
+          <span class="rc-ico"><i data-lucide="shield"></i></span>
+          <b>管理员</b>
+          <small>题目 · 比赛 · 用户</small>
+          <span class="rc-go"><i data-lucide="arrow-right"></i></span>
+        </button>
+        <button class="role-card" data-role="super">
+          <span class="rc-ico"><i data-lucide="shield-check"></i></span>
+          <b>超级管理员</b>
+          <small>系统 · 审计 · 配置</small>
+          <span class="rc-go"><i data-lucide="arrow-right"></i></span>
+        </button>
+      </div>
+
+      <div class="field">
+        <label>学号 / 邮箱</label>
+        <div class="inwrap">
+          <i data-lucide="user-round"></i>
+          <input class="input" type="text" placeholder="如 2023012045 或 you@campus.edu.cn" value="2023012045">
+        </div>
+      </div>
+
+      <div class="field" style="margin-bottom:14px">
+        <label>密码</label>
+        <div class="inwrap">
+          <i data-lucide="lock"></i>
+          <input class="input" id="pw" type="password" placeholder="请输入密码" value="········">
+          <button class="eye" id="eye" type="button"><i data-lucide="eye"></i></button>
+        </div>
+      </div>
+
+      <div class="rowline">
+        <label class="rm"><span class="switch on"></span>记住我</label>
+        <a href="#">忘记密码？</a>
+      </div>
+
+      <button class="btn btn-primary btn-lg btn-block" id="loginBtn"><i data-lucide="log-in"></i>登录</button>
+
+      <div class="divline">或</div>
+
+      <a href="index.html" class="btn btn-ghost btn-lg btn-block"><i data-lucide="shield"></i>使用校园统一身份认证登录</a>
+
+      <p class="afoot">还没有账号？<a href="#">联系任课教师开通</a></p>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="assets/oj.js"></script>
+<script>
+  const eye = document.getElementById('eye');
+  const pw = document.getElementById('pw');
+  eye.addEventListener('click', ()=>{
+    const show = pw.type === 'password';
+    pw.type = show ? 'text' : 'password';
+    eye.innerHTML = `<i data-lucide="${show ? 'eye-off' : 'eye'}"></i>`;
+    window.ojIcons();
+  });
+  let selRole='student';
+  const dest={student:'index.html',teacher:'teacher.html',admin:'admin-dashboard.html',super:'admin-system.html'};
+  document.querySelectorAll('.role-card').forEach(c=>{
+    c.addEventListener('click',()=>{
+      document.querySelectorAll('.role-card').forEach(x=>x.classList.remove('active'));
+      c.classList.add('active');selRole=c.dataset.role;
+    });
+  });
+  document.getElementById('loginBtn').addEventListener('click',()=>{
+    window.location.href=dest[selRole];
+  });
+  window.ojIcons();
+</script>
+</body>
+</html>

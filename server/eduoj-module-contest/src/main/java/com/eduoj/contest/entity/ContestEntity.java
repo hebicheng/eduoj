@@ -1,0 +1,45 @@
+package com.eduoj.contest.entity;
+
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
+import lombok.Data;
+
+import java.time.OffsetDateTime;
+import java.util.Map;
+
+@Data
+@TableName(value = "contests", autoResultMap = true)
+public class ContestEntity {
+
+    private String id;
+    private String slug;
+    private String title;
+    private String description;
+    private String tagline;
+    private Integer difficultyLevel;
+    private String difficultyText;
+    private Long creatorId;
+
+    @TableField("lifecycle_status")
+    private String lifecycleStatus;
+
+    private String format;
+    private String visibility;
+    private String password;
+    private OffsetDateTime startAt;
+    private OffsetDateTime endAt;
+    // v2 移除: requireRegistration / registrationOpenAt / allowLateJoin (DB 列已 drop,参见 V2__contest_v2_simplify.sql)
+    private Boolean allowVirtual;
+    private Boolean rated;
+    @TableField("exam_mode")
+    private Boolean examMode;
+    private Integer participants;
+    private Boolean frozen;
+
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private Map<String, Object> competitiveConfig;
+
+    private OffsetDateTime createdAt;
+    private OffsetDateTime updatedAt;
+}

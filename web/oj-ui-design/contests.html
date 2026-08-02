@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>比赛 · EduOJ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/oj.css">
+<style>
+  /* hero (正在进行) */
+  .hero{position:relative;overflow:hidden;border:1px solid var(--border);border-radius:var(--radius-xl);
+    background:linear-gradient(135deg,#3a3ec9 0%,#5a5fe0 52%,#7a7ef0 100%);color:#fff;box-shadow:var(--shadow-md)}
+  .hero::after{content:"";position:absolute;right:-80px;top:-90px;width:320px;height:320px;border-radius:50%;
+    background:radial-gradient(circle,rgba(255,255,255,.16),transparent 68%)}
+  .hero-in{position:relative;z-index:1;padding:22px 24px;display:grid;grid-template-columns:1fr 280px;gap:24px;align-items:center}
+  @media(max-width:880px){.hero-in{grid-template-columns:1fr}}
+  .hero .eyebrow{display:flex;align-items:center;gap:9px;font-size:12px;font-weight:650;letter-spacing:.4px;
+    text-transform:uppercase;color:rgba(255,255,255,.82);margin-bottom:10px}
+  .hero h3{font-size:24px;font-weight:800;letter-spacing:-.5px;margin-bottom:12px}
+  .hero .meta-row{display:flex;align-items:center;gap:18px;flex-wrap:wrap;font-size:13px;color:rgba(255,255,255,.9)}
+  .hero .meta-row .m{display:flex;align-items:center;gap:7px}
+  .hero .meta-row [data-lucide]{width:16px;height:16px;opacity:.92}
+  .badge.live.onbrand{background:rgba(255,255,255,.18);color:#fff;backdrop-filter:blur(2px)}
+  .badge.live.onbrand::before{background:#fff}
+  .badge.ghost{background:rgba(255,255,255,.16);color:#fff}
+  .hero .cd-box{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);border-radius:var(--radius-lg);
+    padding:18px;text-align:center;backdrop-filter:blur(3px)}
+  .hero .cd-box .lbl{font-size:11.5px;font-weight:600;letter-spacing:.6px;text-transform:uppercase;color:rgba(255,255,255,.78);margin-bottom:8px}
+  .hero .cd-box .cd{font-family:var(--mono);font-size:34px;font-weight:700;letter-spacing:1px;font-variant-numeric:tabular-nums;line-height:1}
+  .hero .btn-enter{background:#fff;color:var(--brand-ink);margin-top:14px;width:100%}
+  .hero .btn-enter:hover{background:#f3f4ff}
+
+  .clist{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:980px){.clist{grid-template-columns:1fr}}
+  .ccard{display:flex;flex-direction:column;gap:0;padding:0;overflow:hidden}
+  .ccard .cc-top{padding:16px 18px 14px}
+  .ccard .cc-title{display:flex;align-items:flex-start;gap:10px;margin-bottom:12px}
+  .ccard .cc-title h4{font-size:15.5px;font-weight:700;letter-spacing:-.2px;line-height:1.35}
+  .ccard .cc-title h4 a:hover{color:var(--brand)}
+  .ccard .cc-sp{flex:1}
+  .ccard .cc-info{display:flex;flex-direction:column;gap:9px;font-size:12.5px;color:var(--ink-2)}
+  .ccard .cc-info .li{display:flex;align-items:center;gap:8px}
+  .ccard .cc-info .li [data-lucide]{width:15px;height:15px;color:var(--ink-3)}
+  .ccard .cc-info .li b{color:var(--ink);font-variant-numeric:tabular-nums}
+  .ccard .cc-foot{margin-top:auto;padding:13px 18px;border-top:1px solid var(--line);background:var(--panel-2);
+    display:flex;align-items:center;gap:10px}
+  .ccard .cc-foot .sp{flex:1}
+  .fmt{font-size:11px;font-weight:700;letter-spacing:.3px;padding:3px 8px;border-radius:6px;background:#f1f2f4;color:var(--ink-2)}
+  .fmt.acm{background:var(--brand-soft);color:var(--brand-ink)}
+  .fmt.oi{background:var(--tle-soft);color:var(--tle-ink)}
+  .fmt.oi{background:var(--ac-soft);color:var(--ac-ink)}
+  .fmt.cf{background:var(--info-soft);color:var(--info)}
+  .diffhint{display:flex;align-items:center;gap:4px}
+  .diffhint .b{width:5px;height:13px;border-radius:2px;background:#e3e6ec}
+  .diffhint .b.on1{background:var(--easy)}.diffhint .b.on2{background:var(--mid)}.diffhint .b.on3{background:var(--hard)}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span class="mark"><i data-lucide="braces"></i></span><span class="name">Edu<span>OJ</span></span></div>
+    <nav class="nav-group">
+      <div class="lbl">学习</div>
+      <a class="nav-item" href="index.html"><i data-lucide="layout-dashboard"></i>工作台</a>
+      <a class="nav-item" href="problems.html"><i data-lucide="list-checks"></i>题库</a>
+      <a class="nav-item active" href="contests.html"><i data-lucide="trophy"></i>比赛</a>
+      <a class="nav-item" href="homework.html"><i data-lucide="notebook-pen"></i>作业<span class="tag-num">2</span></a>
+      <a class="nav-item" href="course.html"><i data-lucide="graduation-cap"></i>我的课程</a>
+      <a class="nav-item" href="ranking.html"><i data-lucide="bar-chart-3"></i>排行榜</a>
+      <a class="nav-item" href="profile.html"><i data-lucide="user-round"></i>个人主页</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">教师</div>
+      <a class="nav-item" href="teacher.html"><i data-lucide="gauge"></i>教学看板</a>
+      <a class="nav-item" href="teacher-problem.html"><i data-lucide="file-pen-line"></i>题目管理</a>
+      <a class="nav-item" href="teacher-homework.html"><i data-lucide="clipboard-check"></i>作业与批改</a>
+    </nav>
+    <nav class="nav-group">
+      <div class="lbl">切换角色</div>
+      <a class="nav-item" href="index.html"><i data-lucide="user-round"></i>学生</a>
+      <a class="nav-item" href="teacher.html"><i data-lucide="graduation-cap"></i>教师</a>
+      <a class="nav-item" href="admin-dashboard.html"><i data-lucide="shield"></i>管理员</a>
+      <a class="nav-item" href="admin-system.html"><i data-lucide="shield-check"></i>超管</a>
+    </nav>
+    <div class="foot">
+      <div class="user-mini">
+        <span class="avatar sm">陈</span>
+        <span class="meta"><b>陈思远</b><small>计算机2301 · 学生</small></span>
+        <i data-lucide="chevrons-up-down"></i>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb"><span>学习</span><i data-lucide="chevron-right"></i><span>比赛</span></div>
+      <div class="sp"></div>
+      <div class="searchbox"><i data-lucide="search"></i><input placeholder="搜索比赛名称、主办、赛制"><span class="kbd">⌘K</span></div>
+      <button class="btn btn-icon btn-ghost"><i data-lucide="bell"></i></button>
+    </header>
+
+    <main class="content narrow">
+      <div class="page-head">
+        <div>
+          <h2>比赛</h2>
+          <p>共 48 场比赛 · 进行中 1 · 即将开始 3 · 本学期已参赛 11 场</p>
+        </div>
+        <div class="sp"></div>
+        <div class="segmented">
+          <button class="active" data-group="cfilter">进行中</button>
+          <button data-group="cfilter">即将开始</button>
+          <button data-group="cfilter">已结束</button>
+          <button data-group="cfilter">我的</button>
+        </div>
+      </div>
+
+      <!-- HERO: 正在进行 -->
+      <div class="hero mb-24">
+        <div class="hero-in">
+          <div>
+            <div class="eyebrow"><i data-lucide="zap"></i>正在进行</div>
+            <h3>数据结构周赛 #07</h3>
+            <div class="flex items-center gap-8 wrap mb-16">
+              <span class="badge live onbrand">进行中</span>
+              <span class="badge ghost"><i data-lucide="trophy"></i>ACM 赛制</span>
+              <span class="badge ghost"><i data-lucide="list-checks"></i>5 题</span>
+            </div>
+            <div class="meta-row">
+              <span class="m"><i data-lucide="users"></i><b>128</b> 人参赛</span>
+              <span class="m"><i data-lucide="calendar"></i>06/30 14:00 – 17:00</span>
+              <span class="m"><i data-lucide="layers"></i>线段树 / 并查集 / 单调栈</span>
+            </div>
+          </div>
+          <div class="cd-box">
+            <div class="lbl"><i data-lucide="timer" style="width:13px;height:13px;vertical-align:-2px"></i> 距结束剩余</div>
+            <div class="cd mono" id="heroCd">01:12:40</div>
+            <a href="contest.html" class="btn btn-lg btn-enter"><i data-lucide="play"></i>进入比赛</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="sec-h mb-16">全部比赛</div>
+      <div class="clist" id="clist"></div>
+
+      <div class="flex items-center justify-between mt-24">
+        <span class="muted t-sm">第 1–6 场，共 48 场</span>
+        <div class="flex gap-6">
+          <button class="btn btn-sm btn-ghost btn-icon"><i data-lucide="chevron-left"></i></button>
+          <button class="btn btn-sm btn-primary">1</button>
+          <button class="btn btn-sm btn-ghost">2</button>
+          <button class="btn btn-sm btn-ghost">3</button>
+          <button class="btn btn-sm btn-ghost">…</button>
+          <button class="btn btn-sm btn-ghost">8</button>
+          <button class="btn btn-sm btn-ghost btn-icon"><i data-lucide="chevron-right"></i></button>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="assets/oj.js"></script>
+<script>
+  // contest cards: status = upcoming | ended
+  const contests = [
+    {title:'新生杯算法赛',          fmt:'acm', fmtl:'ACM', status:'upcoming',
+     time:'07/02 19:00 – 22:00', dur:'3 小时', probs:6, users:312, diff:1, hint:'入门 / 基础',
+     tag:'面向 2025 级新生'},
+    {title:'OI 模拟赛 Round 3',     fmt:'oi',  fmtl:'OI',  status:'upcoming',
+     time:'07/05 09:00 – 13:00', dur:'4 小时', probs:4, users:86,  diff:3, hint:'省选难度',
+     tag:'部分分计分'},
+    {title:'Codeforces Div.3 镜像赛', fmt:'cf', fmtl:'CF', status:'upcoming',
+     time:'07/06 22:05 – 00:05', dur:'2 小时', probs:7, users:154, diff:2, hint:'CF 1500-1900',
+     tag:'与 CF 同步开赛'},
+    {title:'期中编程能力测验',        fmt:'acm', fmtl:'ACM', status:'ended',
+     time:'06/18 14:00 – 16:30', dur:'2.5 小时', probs:5, users:241, diff:2, hint:'综合考查',
+     tag:'我的排名 #14 · 解出 3/5', rank:14},
+    {title:'数据结构周赛 #06',       fmt:'acm', fmtl:'ACM', status:'ended', virtual:true,
+     time:'06/23 14:00 – 17:00', dur:'3 小时', probs:5, users:131, diff:2, hint:'树状数组 / 堆',
+     tag:'支持虚拟参赛'},
+    {title:'图论专题挑战赛',          fmt:'oi', fmtl:'OI', status:'ended',
+     time:'06/12 19:00 – 22:00', dur:'3 小时', probs:6, users:97,  diff:3, hint:'最短路 / 网络流',
+     tag:'我的排名 #31 · 解出 2/6', rank:31},
+  ];
+
+  const diffHint = d => {
+    let b = '';
+    for(let i=1;i<=3;i++) b += `<span class="b ${i<=d?'on'+d:''}"></span>`;
+    return `<span class="diffhint" title="难度">${b}</span>`;
+  };
+
+  document.getElementById('clist').innerHTML = contests.map(c=>{
+    const statusBadge = c.status==='upcoming'
+      ? `<span class="badge brand"><i data-lucide="clock"></i>即将开始</span>`
+      : `<span class="badge gray"><i data-lucide="flag"></i>已结束</span>`;
+    let foot = '';
+    if(c.status==='upcoming'){
+      foot = `<button class="btn btn-sm btn-primary"><i data-lucide="user-plus"></i>报名</button>
+              <a href="contest.html" class="btn btn-sm btn-ghost"><i data-lucide="info"></i>详情</a>`;
+    }else{
+      foot = `<a href="contest.html" class="btn btn-sm btn-soft"><i data-lucide="bar-chart-3"></i>查看榜单</a>`;
+      if(c.virtual) foot += `<a href="contest.html" class="btn btn-sm btn-ghost"><i data-lucide="history"></i>虚拟参赛</a>`;
+    }
+    return `<div class="card card-hover ccard">
+      <div class="cc-top">
+        <div class="cc-title">
+          <div>
+            <h4><a href="contest.html">${c.title}</a></h4>
+            <div class="flex items-center gap-8 mt-8">
+              <span class="fmt ${c.fmt}">${c.fmtl} 赛制</span>
+              ${statusBadge}
+            </div>
+          </div>
+          <span class="cc-sp"></span>
+        </div>
+        <div class="cc-info">
+          <div class="li"><i data-lucide="calendar"></i>${c.time} <span class="muted">· ${c.dur}</span></div>
+          <div class="li"><i data-lucide="list-checks"></i><b>${c.probs}</b> 道题目<span class="dot-sep">·</span><i data-lucide="users" style="margin-left:0"></i><b>${c.users}</b> 人参赛</div>
+          <div class="li"><i data-lucide="signal"></i>难度 ${diffHint(c.diff)}<span class="muted">${c.hint}</span></div>
+          <div class="li"><i data-lucide="bookmark"></i><span class="muted">${c.tag}</span></div>
+        </div>
+      </div>
+      <div class="cc-foot">${foot}<span class="sp"></span>
+        <span class="muted t-xs"><i data-lucide="bookmark-plus" style="width:15px;height:15px"></i></span>
+      </div>
+    </div>`;
+  }).join('');
+
+  // hero countdown
+  (function(){
+    let t = 1*3600 + 12*60 + 40;
+    const el = document.getElementById('heroCd');
+    function tick(){
+      if(t<0) return;
+      const h=String(Math.floor(t/3600)).padStart(2,'0');
+      const m=String(Math.floor(t%3600/60)).padStart(2,'0');
+      const s=String(t%60).padStart(2,'0');
+      el.textContent = `${h}:${m}:${s}`;
+      t--;
+    }
+    tick(); setInterval(tick,1000);
+  })();
+
+  window.ojIcons();
+</script>
+</body>
+</html>
