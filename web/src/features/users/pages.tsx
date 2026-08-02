@@ -1,48 +1,37 @@
 import {
-  BarChart3,
-  BookOpen,
   ChevronLeft,
   ChevronRight,
   Download,
   FileSpreadsheet,
-  GraduationCap,
-  Info,
   KeyRound,
+  Layers,
   MoreHorizontal,
-  ScrollText,
   Search,
-  Settings,
   Shield,
   ShieldCheck,
   SquarePen,
-  Trophy,
   Upload,
   UserCog,
   UserPlus,
   UserRound,
   Users,
+  GraduationCap,
+  UserCheck,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../shared/api';
+import { FilterSelect } from '../../shared/components/FilterSelect';
 import { Badge, Button, Card, Modal } from '../../shared/ui';
 import type { Role, User, UserImportItem } from '../../shared/types';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
 
-/** 角色 Tab（对齐原型 admin-users.html；无助教，助教为课程域角色） */
 const ROLE_TABS: Array<{ key: string; label: string }> = [
   { key: 'all', label: '全部' },
-  { key: 'super', label: '超级管理员' },
+  { key: 'super', label: '超管' },
   { key: 'admin', label: '管理员' },
   { key: 'teacher', label: '教师' },
   { key: 'user', label: '学生' },
-];
-
-const STATUS_TABS: Array<{ key: string; label: string }> = [
-  { key: 'all', label: '全部状态' },
-  { key: 'active', label: '活跃' },
-  { key: 'pending', label: '待审核' },
-  { key: 'disabled', label: '已封禁' },
 ];
 
 const ROLE_LABEL: Record<string, string> = { super: '超级管理员', admin: '管理员', teacher: '教师', user: '学生' };
@@ -60,17 +49,6 @@ const STATUS_DOT: Record<string, string> = { active: 'on', pending: 'off', disab
 const STATUS_LABEL: Record<string, string> = { active: '活跃', pending: '未激活', disabled: '已封禁', locked: '已锁定' };
 
 const fmtDate = (iso?: string) => (iso ? iso.slice(0, 10) : '-');
-const fmtLastLogin = (iso?: string) => {
-  if (!iso) return '从未登录';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '-';
-  const now = new Date();
-  const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
-  if (sameDay(d, now)) return `今天 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  const yesterday = new Date(now); yesterday.setDate(now.getDate() - 1);
-  if (sameDay(d, yesterday)) return `昨天 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  return fmtDate(iso);
-};
 
 /** 解析 CSV 为导入条目（列：学号,姓名,角色,邮箱,班级；跳过表头/空行） */
 function parseImportCsv(text: string): UserImportItem[] {
@@ -119,7 +97,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
   const [input, setInput] = useState('');
   const [keyword, setKeyword] = useState('');
   const [roleTab, setRoleTab] = useState('all');
-  const [statusTab, setStatusTab] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
   const [roleCounts, setRoleCounts] = useState<Record<string, number>>({});
   const [stats, setStats] = useState({ todayNew: 0, pending: 0 });
   const [loading, setLoading] = useState(false);
@@ -153,7 +131,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
     }
   };
 
-  useEffect(() => { load(1, roleTab, statusTab, keyword); }, [roleTab, statusTab, keyword, page, user.id]);
+  useEffect(() => { load(1, roleTab, statusFilter, keyword); }, [roleTab, statusFilter, keyword, page, user.id]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
@@ -169,7 +147,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
       });
       toast('success', '账号已创建');
       setAddOpen(false);
-      load(1, roleTab, statusTab, keyword);
+      load(1, roleTab, statusFilter, keyword);
     } catch {
       toast('error', '创建失败，用户名可能已存在');
     }
@@ -193,7 +171,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
       const created = await api.importUsers({ users: importItems });
       toast('success', `成功导入 ${created.length} 名用户`);
       setImportOpen(false); setImportItems([]); setImportFileName('');
-      load(1, roleTab, statusTab, keyword);
+      load(1, roleTab, statusFilter, keyword);
     } catch {
       toast('error', '导入失败，请检查数据格式');
     }
@@ -207,147 +185,111 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
     );
   };
 
+  const activeCount = roleCounts[roleTab] ?? 0;
+
   return (
     <div>
+      {/* ── 页头：标题 + 统计 + 操作（对齐管理端题库页） ── */}
       <div className="page-head">
         <div className="copy">
           <h2>用户管理</h2>
-          <div className="users-kpi">
-            <span className="muted">共 <b>{roleCounts.all?.toLocaleString() ?? '-'}</b> 名用户</span>
-            <span className="muted">今日新增 <b>{stats.todayNew}</b></span>
-            <span className="muted">待审核 <b>{stats.pending}</b></span>
-          </div>
+          <p>共 {roleCounts.all?.toLocaleString() ?? '-'} 名用户 · 今日新增 {stats.todayNew} · 待审核 {stats.pending}</p>
         </div>
-        <div className="sp" />
         <Button className="btn-ghost btn-sm" icon={<FileSpreadsheet />} onClick={() => setImportOpen(true)}>批量导入</Button>
         <Button className="btn-ghost btn-sm" icon={<Download />} onClick={exportCsv}>导出</Button>
         <Button className="btn-primary btn-sm" icon={<UserPlus />} onClick={() => setAddOpen(true)}>添加用户</Button>
       </div>
 
-      <div className="users-layout">
-        {/* ── 左栏：列表 ── */}
-        <div>
-          <div className="role-tabs">
-            {ROLE_TABS.map((tab) => (
-              <button key={tab.key} className={`role-tab ${roleTab === tab.key ? 'active' : ''}`}
-                onClick={() => { setRoleTab(tab.key); setPage(1); }}>
-                {tab.label} <span className="cnt">{roleCounts[tab.key] ?? 0}</span>
-              </button>
-            ))}
-          </div>
+      {/* ── KPI 卡片（对齐管理端 metric-grid） ── */}
+      <div className="metric-grid">
+        <Metric icon={<Users />} label="总用户" value={roleCounts.all ?? 0} />
+        <Metric icon={<GraduationCap />} label="教师" value={roleCounts.teacher ?? 0} />
+        <Metric icon={<Shield />} label="管理员" value={roleCounts.admin ?? 0} />
+        <Metric icon={<UserCheck />} label="今日新增" value={stats.todayNew} />
+      </div>
 
-          <div className="toolbar" style={{ marginBottom: 12 }}>
-            <div className="searchbox" style={{ flex: '1 1 240px' }}>
-              <Search />
-              <input placeholder="搜索学号、姓名、邮箱" value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') { setKeyword(input.trim()); setPage(1); } }} />
-            </div>
-            <div className="sp" />
-            {STATUS_TABS.map((tab) => (
-              <button key={tab.key} className={`filter-pill ${statusTab === tab.key ? 'active' : ''}`}
-                onClick={() => { setStatusTab(tab.key); setPage(1); }}>{tab.label}</button>
-            ))}
-          </div>
-
-          <Card>
-            <table className="table">
-              <thead><tr>
-                <th style={{ width: 210 }}>用户</th>
-                <th>角色</th>
-                <th>所属</th>
-                <th>状态</th>
-                <th className="num">注册时间</th>
-                <th className="num">最后登录</th>
-                <th style={{ width: 92 }}>操作</th>
-              </tr></thead>
-              <tbody>
-                {users.length === 0 ? (
-                  <tr><td colSpan={7}><span className="muted t-sm" style={{ display: 'block', padding: '18px 0', textAlign: 'center' }}>{loading ? '加载中…' : '没有匹配的用户'}</span></td></tr>
-                ) : users.map((target) => (
-                  <tr key={target.id}>
-                    <td>
-                      <div className="user-cell">
-                        <span className="avatar sm" style={{ background: AVATAR_BG[target.role] ?? AVATAR_BG.user }}>
-                          {(target.realName || target.username).slice(0, 1)}
-                        </span>
-                        <span className="meta">
-                          <b>{target.realName}</b>
-                          <small>{target.studentNo || target.username}</small>
-                        </span>
-                      </div>
-                    </td>
-                    <td><Badge tone={ROLE_TONE[target.role] ?? 'gray'}>{ROLE_ICON[target.role]}{ROLE_LABEL[target.role] ?? target.role}</Badge></td>
-                    <td className="muted-2">{target.className || target.department || '-'}</td>
-                    <td><span className={`status-dot ${STATUS_DOT[target.status] ?? 'off'}`} /><span className="t-sm">{STATUS_LABEL[target.status] ?? target.status}</span></td>
-                    <td className="num muted tabnum">{fmtDate(target.registeredAt)}</td>
-                    <td className="num muted tabnum">{fmtLastLogin(target.lastLoginAt)}</td>
-                    <td>
-                      <div className="row-actions">
-                        <Button className="btn-icon btn-sm btn-ghost" icon={<SquarePen />} title="编辑"
-                          onClick={() => { setEditing(target); setResetResult(null); }} />
-                        <Button className="btn-icon btn-sm btn-ghost" icon={<MoreHorizontal />} title="更多" />
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Card>
-
-          <div className="flex items-center justify-between mt-16">
-            <span className="muted t-sm">第 {total === 0 ? 0 : (page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)} 条，共 {total.toLocaleString()} 条</span>
-            <div className="flex gap-6">
-              <Button className="btn btn-sm btn-ghost btn-icon" icon={<ChevronLeft />} disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))} />
-              <span className="btn btn-sm btn-primary">{page}</span>
-              <Button className="btn btn-sm btn-ghost btn-icon" icon={<ChevronRight />} disabled={page >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))} />
-            </div>
-          </div>
+      {/* ── 角色 Tab（对齐管理端 problem-manage-tabs） ── */}
+      <div className="toolbar problem-manage-toolbar">
+        <div className="tabs problem-manage-tabs">
+          {ROLE_TABS.map((tab) => (
+            <button key={tab.key} className={roleTab === tab.key ? 'active' : ''}
+              onClick={() => { setRoleTab(tab.key); setPage(1); }}>
+              {tab.label}
+              <span className="cnt">{roleCounts[tab.key] ?? 0}</span>
+            </button>
+          ))}
         </div>
+      </div>
 
-        {/* ── 右栏：权限概览 / 快速添加 / 批量导入 ── */}
-        <div className="flex col gap-16">
-          <div className="card card-pad role-card">
-            <div className="sec-h">角色权限概览</div>
-            <div className="head">
-              <Badge tone={ROLE_TONE[roleTab === 'all' ? 'admin' : roleTab]}>
-                {ROLE_ICON[roleTab === 'all' ? 'admin' : roleTab]}{ROLE_LABEL[roleTab === 'all' ? 'admin' : roleTab]}
-              </Badge>
-              <span className="muted t-sm">{roleTab === 'all' ? roleCounts.all ?? 0 : roleCounts[roleTab] ?? 0} 人</span>
-            </div>
-            <p className="t-sm muted-2 mb-12">可管理题目、比赛、课程与用户，查看全局学情。不可修改系统配置、不可任命其他管理员。</p>
-            <div className="perm-matrix">
-              <div className="perm-line"><span className="p"><BookOpen />全局题目管理</span><span className="switch on" /></div>
-              <div className="perm-line"><span className="p"><Trophy />创建/管理比赛</span><span className="switch on" /></div>
-              <div className="perm-line"><span className="p"><Users />管理教师与学生</span><span className="switch on" /></div>
-              <div className="perm-line"><span className="p"><GraduationCap />课程管理</span><span className="switch on" /></div>
-              <div className="perm-line"><span className="p"><BarChart3 />全局学情查看</span><span className="switch on" /></div>
-              <div className="perm-line"><span className="p"><Settings />系统配置</span><span className="switch" /></div>
-              <div className="perm-line"><span className="p"><UserCog />任命管理员</span><span className="switch" /></div>
-              <div className="perm-line"><span className="p"><ScrollText />审计日志</span><span className="switch" /></div>
-            </div>
-            <p className="t-xs muted mt-12"><Info style={{ width: 12, height: 12 }} /> 仅超级管理员可修改角色权限</p>
-          </div>
+      {/* ── 筛选行：状态 + 搜索 ── */}
+      <div className="toolbar problem-manage-toolbar">
+        <FilterSelect icon={<Layers />} label="状态" value={statusFilter} onChange={(v) => { setStatusFilter(v); setPage(1); }} options={[
+          { value: 'all', label: '全部状态' },
+          { value: 'active', label: '活跃' },
+          { value: 'pending', label: '待审核' },
+          { value: 'disabled', label: '已封禁' },
+        ]} />
+        <label className="searchbox problem-searchbox">
+          <Search />
+          <input placeholder="搜索学号、姓名、邮箱" value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { setKeyword(input.trim()); setPage(1); } }} />
+        </label>
+      </div>
 
-          <div className="card card-pad">
-            <div className="sec-h">快速添加</div>
-            <QuickAddForm onSubmit={createOne} submitLabel="创建账号" />
-          </div>
+      {/* ── 用户表格（6 列，固定宽度不换行） ── */}
+      <Card>
+        <table className="table user-table">
+          <thead><tr>
+            <th style={{ width: 230 }}>用户</th>
+            <th style={{ width: 100 }}>角色</th>
+            <th style={{ width: 140 }}>所属</th>
+            <th style={{ width: 92 }}>状态</th>
+            <th style={{ width: 112 }} className="num">注册时间</th>
+            <th style={{ width: 84 }}>操作</th>
+          </tr></thead>
+          <tbody>
+            {users.length === 0 ? (
+              <tr><td colSpan={6}><span className="muted t-sm" style={{ display: 'block', padding: '18px 0', textAlign: 'center' }}>{loading ? '加载中…' : '没有匹配的用户'}</span></td></tr>
+            ) : users.map((target) => (
+              <tr key={target.id}>
+                <td>
+                  <div className="user-cell">
+                    <span className="avatar sm" style={{ background: AVATAR_BG[target.role] ?? AVATAR_BG.user }}>
+                      {(target.realName || target.username).slice(0, 1)}
+                    </span>
+                    <span className="meta">
+                      <b>{target.realName}</b>
+                      <small>{target.studentNo || target.username}</small>
+                    </span>
+                  </div>
+                </td>
+                <td><Badge tone={ROLE_TONE[target.role] ?? 'gray'}>{ROLE_ICON[target.role]}{ROLE_LABEL[target.role] ?? target.role}</Badge></td>
+                <td style={{ maxWidth: 140 }}><span className="td-ellipsis">{target.className || target.department || '-'}</span></td>
+                <td><span className={`status-dot ${STATUS_DOT[target.status] ?? 'off'}`} /><span className="t-sm">{STATUS_LABEL[target.status] ?? target.status}</span></td>
+                <td className="num muted tabnum">{fmtDate(target.registeredAt)}</td>
+                <td>
+                  <div className="row-actions">
+                    <Button className="btn-icon btn-sm btn-ghost" icon={<SquarePen />} title="编辑"
+                      onClick={() => { setEditing(target); setResetResult(null); }} />
+                    <Button className="btn-icon btn-sm btn-ghost" icon={<MoreHorizontal />} title="更多" />
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Card>
 
-          <div className="card card-pad">
-            <div className="sec-h">批量导入</div>
-            <div className="import-zone" onClick={() => fileRef.current?.click()}>
-              <Upload />
-              <b>点击或拖拽上传 CSV</b>
-              <small>模板：学号 · 姓名 · 角色 · 邮箱 · 班级</small>
-            </div>
-            <Button className="btn-ghost btn-sm btn-block mt-8" icon={<Download />}
-              onClick={() => downloadCsv('eduoj-import-template.csv', ['学号', '姓名', '角色', '邮箱', '班级'], [['2026010001', '示例学生', '学生', 'stu@edu.cn', '计算机2601']])}>
-              下载导入模板
-            </Button>
-          </div>
+      {/* ── 分页 ── */}
+      <div className="flex items-center justify-between mt-16">
+        <span className="muted t-sm">第 {total === 0 ? 0 : (page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)} 条，共 {total.toLocaleString()} 条</span>
+        <div className="flex gap-6">
+          <Button className="btn btn-sm btn-ghost btn-icon" icon={<ChevronLeft />} disabled={page <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))} />
+          <span className="btn btn-sm btn-primary">{page}</span>
+          <Button className="btn btn-sm btn-ghost btn-icon" icon={<ChevronRight />} disabled={page >= totalPages}
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))} />
         </div>
       </div>
 
@@ -355,7 +297,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
       <Modal title="编辑用户" open={!!editing} onClose={() => setEditing(null)}>
         {editing ? (
           <EditForm key={editing.id} target={editing} toast={toast}
-            onChanged={(updated) => { setEditing(updated); load(page, roleTab, statusTab, keyword); }}
+            onChanged={(updated) => { setEditing(updated); load(page, roleTab, statusFilter, keyword); }}
             onResetPassword={async () => {
               const res = await api.resetUserPassword(editing.id);
               setResetResult({ username: res.username, password: res.password });
@@ -372,7 +314,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
 
       {/* ── 添加用户 ── */}
       <Modal title="添加用户" open={addOpen} onClose={() => setAddOpen(false)}>
-        <QuickAddForm onSubmit={createOne} submitLabel="创建账号并发送激活邮件" />
+        <QuickAddForm onSubmit={createOne} submitLabel="创建账号" />
       </Modal>
 
       {/* ── 批量导入 ── */}
@@ -406,7 +348,11 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
   );
 }
 
-/** 快速添加表单（右栏卡片内嵌 + 添加用户 Modal 复用；自带提交按钮） */
+function Metric({ icon, label, value }: { icon: React.ReactNode; label: string; value: number }) {
+  return <div className="metric"><div className="label">{icon}{label}</div><div className="value">{value.toLocaleString()}</div></div>;
+}
+
+/** 快速添加表单（添加用户 Modal 内） */
 function QuickAddForm({ onSubmit, submitLabel }: {
   onSubmit: (values: { realName: string; studentNo?: string; email?: string; role: Role; className?: string }) => void;
   submitLabel: string;
