@@ -79,7 +79,7 @@ public class UserService {
         long total = defaultZero(userMapper.selectCount(w));
         w.orderByDesc(UserEntity::getId);
         long pn = pageNo == null || pageNo < 1 ? 1 : pageNo;
-        long ps = pageSize == null || pageSize < 1 ? 20 : Math.min(pageSize, 100);
+        long ps = pageSize == null || pageSize < 1 ? 20 : Math.min(pageSize, 500);
         List<UserEntity> rows = userMapper.selectList(w.last("LIMIT " + ps + " OFFSET " + ((pn - 1) * ps)));
         List<UserView> items = rows.stream().map(UserView::from).toList();
 

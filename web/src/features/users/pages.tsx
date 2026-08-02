@@ -5,7 +5,6 @@ import {
   FileSpreadsheet,
   KeyRound,
   Layers,
-  MoreHorizontal,
   Search,
   Shield,
   ShieldCheck,
@@ -21,7 +20,8 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../shared/api';
 import { FilterSelect } from '../../shared/components/FilterSelect';
-import { Badge, Button, Card, Modal } from '../../shared/ui';
+import { SelectMenu } from '../../shared/components/SelectMenu';
+import { Badge, Button, Card, ConfirmDialog, Modal } from '../../shared/ui';
 import type { Role, User, UserImportItem } from '../../shared/types';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
@@ -145,7 +145,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
         role: values.role,
         className: values.className || undefined,
       });
-      toast('success', '账号已创建');
+      toast('success', '账号已创建，请用「编辑 → 重置密码」设置初始密码');
       setAddOpen(false);
       load(1, roleTab, statusFilter, keyword);
     } catch {
@@ -177,12 +177,25 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
     }
   };
 
-  const exportCsv = () => {
-    downloadCsv(
-      `eduoj-users-${new Date().toISOString().slice(0, 10)}.csv`,
-      ['用户名', '姓名', '角色', '邮箱', '班级', '院系', '状态'],
-      users.map((u) => [u.username, u.realName, ROLE_LABEL[u.role] ?? u.role, u.email, u.className, u.department, STATUS_LABEL[u.status] ?? u.status]),
-    );
+  const exportCsv = async () => {
+    try {
+      // 导出当前筛选范围（后端 pageSize 上限 500）
+      const res = await api.listUsers({
+        keyword: keyword || undefined,
+        role: roleTab === 'all' ? undefined : roleTab,
+        status: statusFilter === 'all' ? undefined : statusFilter,
+        pageNo: 1,
+        pageSize: 500,
+      });
+      downloadCsv(
+        `eduoj-users-${new Date().toISOString().slice(0, 10)}.csv`,
+        ['用户名', '姓名', '角色', '邮箱', '班级', '院系', '状态'],
+        res.items.map((u) => [u.username, u.realName, ROLE_LABEL[u.role] ?? u.role, u.email, u.className, u.department, STATUS_LABEL[u.status] ?? u.status]),
+      );
+      toast('success', `已导出 ${res.items.length} 条（当前筛选范围）`);
+    } catch {
+      toast('error', '导出失败');
+    }
   };
 
   const activeCount = roleCounts[roleTab] ?? 0;
@@ -272,7 +285,6 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
                   <div className="row-actions">
                     <Button className="btn-icon btn-sm btn-ghost" icon={<SquarePen />} title="编辑"
                       onClick={() => { setEditing(target); setResetResult(null); }} />
-                    <Button className="btn-icon btn-sm btn-ghost" icon={<MoreHorizontal />} title="更多" />
                   </div>
                 </td>
               </tr>
@@ -296,7 +308,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
       {/* ── 编辑抽屉 ── */}
       <Modal title="编辑用户" open={!!editing} onClose={() => setEditing(null)}>
         {editing ? (
-          <EditForm key={editing.id} target={editing} toast={toast}
+          <EditForm key={editing.id} target={editing} currentUserId={user.id} toast={toast}
             onChanged={(updated) => { setEditing(updated); load(page, roleTab, statusFilter, keyword); }}
             onResetPassword={async () => {
               const res = await api.resetUserPassword(editing.id);
@@ -380,13 +392,14 @@ function QuickAddForm({ onSubmit, submitLabel }: {
         <div className="field" style={{ margin: 0 }}><label>学号/工号</label><input className="input" placeholder="唯一标识" value={studentNo} onChange={(e) => setStudentNo(e.target.value)} /></div>
       </div>
       <div className="field" style={{ margin: 0 }}><label>邮箱</label><input className="input" type="email" placeholder="campus.edu.cn" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
-      <div className="field" style={{ margin: 0 }}><label>角色</label>
-        <select className="select" value={role} onChange={(e) => setRole(e.target.value as Role)}>
-          <option value="user">学生</option>
-          <option value="teacher">教师</option>
-          <option value="admin">管理员</option>
-          <option value="super">超级管理员</option>
-        </select>
+      <div className="field" style={{ margin: 0 }}>
+        <label>角色</label>
+        <SelectMenu value={role} onChange={setRole} options={[
+          { value: 'user', label: '学生' },
+          { value: 'teacher', label: '教师' },
+          { value: 'admin', label: '管理员' },
+          { value: 'super', label: '超级管理员' },
+        ]} />
       </div>
       <div className="field" style={{ margin: 0 }}><label>所属班级/院系</label><input className="input" placeholder="如 计算机2301" value={className} onChange={(e) => setClassName(e.target.value)} /></div>
       <Button className="btn-primary btn-block" icon={<UserPlus />}>{submitLabel}</Button>
@@ -395,8 +408,8 @@ function QuickAddForm({ onSubmit, submitLabel }: {
 }
 
 /** 编辑表单（资料 + 角色 + 禁用 + 重置密码） */
-function EditForm({ target, toast, onChanged, onResetPassword }: {
-  target: User; toast: ToastFn;
+function EditForm({ target, currentUserId, toast, onChanged, onResetPassword }: {
+  target: User; currentUserId: string; toast: ToastFn;
   onChanged: (updated: User) => void; onResetPassword: () => Promise<void>;
 }) {
   const [realName, setRealName] = useState(target.realName);
@@ -405,6 +418,13 @@ function EditForm({ target, toast, onChanged, onResetPassword }: {
   const [department, setDepartment] = useState(target.department ?? '');
   const [role, setRole] = useState<Role>(target.role);
   const [saving, setSaving] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmDisable, setConfirmDisable] = useState(false);
+
+  // 超管账号与当前登录账号不可在前端禁用（后端同样有保护）
+  const isSuper = target.role === 'super';
+  const isSelf = target.id === currentUserId;
+  const canToggleDisable = !isSuper && !isSelf;
 
   const save = async () => {
     setSaving(true);
@@ -428,44 +448,83 @@ function EditForm({ target, toast, onChanged, onResetPassword }: {
       const disabled = target.status !== 'disabled';
       const updated = await api.disableUser(target.id, disabled);
       toast('success', disabled ? '账号已禁用' : '账号已启用');
+      setConfirmDisable(false);
       onChanged(updated);
     } catch {
       toast('error', '操作失败');
     }
   };
 
+  const statusLabel = STATUS_LABEL[target.status] ?? target.status;
+
   return (
-    <div className="flex col gap-12">
-      <div className="user-cell">
-        <span className="avatar" style={{ background: AVATAR_BG[target.role] ?? AVATAR_BG.user }}>
+    <div className="flex col gap-14">
+      {/* 目标用户信息条（紧凑，避免头重脚轻） */}
+      <div className="flex items-center gap-10" style={{ paddingBottom: 12, borderBottom: '1px solid var(--line)' }}>
+        <span className="avatar sm" style={{ background: AVATAR_BG[target.role] ?? AVATAR_BG.user }}>
           {(target.realName || target.username).slice(0, 1)}
         </span>
-        <span className="meta"><b>{target.realName}</b><small>{target.studentNo || target.username}</small></span>
-      </div>
-      <div className="grid2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-        <div className="field" style={{ margin: 0 }}><label>姓名</label><input className="input" value={realName} onChange={(e) => setRealName(e.target.value)} /></div>
-        <div className="field" style={{ margin: 0 }}><label>角色</label>
-          <select className="select" value={role} onChange={(e) => setRole(e.target.value as Role)}>
-            <option value="user">学生</option>
-            <option value="teacher">教师</option>
-            <option value="admin">管理员</option>
-            <option value="super">超级管理员</option>
-          </select>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="flex items-center gap-8">
+            <b className="t-sm">{target.realName}</b>
+            <Badge tone={ROLE_TONE[target.role] ?? 'gray'}>{ROLE_LABEL[target.role] ?? target.role}</Badge>
+          </div>
+          <div className="muted t-xs" style={{ marginTop: 3 }}>
+            {target.studentNo || target.username} · <span className={`status-dot ${STATUS_DOT[target.status] ?? 'off'}`} />{statusLabel}
+          </div>
         </div>
       </div>
-      <div className="field" style={{ margin: 0 }}><label>邮箱</label><input className="input" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
-      <div className="grid2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+
+      {/* 表单（2 列紧凑排布） */}
+      <div className="grid2">
+        <div className="field" style={{ margin: 0 }}><label>姓名</label><input className="input" value={realName} onChange={(e) => setRealName(e.target.value)} /></div>
         <div className="field" style={{ margin: 0 }}><label>班级</label><input className="input" value={className} onChange={(e) => setClassName(e.target.value)} /></div>
+      </div>
+      <div className="grid2">
+        <div className="field" style={{ margin: 0 }}><label>邮箱</label><input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
         <div className="field" style={{ margin: 0 }}><label>院系</label><input className="input" value={department} onChange={(e) => setDepartment(e.target.value)} /></div>
       </div>
-      <div className="flex gap-6" style={{ paddingTop: 8, borderTop: '1px solid var(--line)' }}>
-        <Button className="btn-primary btn-sm" icon={<UserCog />} disabled={saving} onClick={save}>保存修改</Button>
-        <Button className="btn-ghost btn-sm" icon={<KeyRound />} onClick={onResetPassword}>重置密码</Button>
-        <Button className="btn-ghost btn-sm" icon={target.status === 'disabled' ? <ShieldCheck /> : <Users />}
-          onClick={toggleDisable}>
-          {target.status === 'disabled' ? '启用账号' : '禁用账号'}
-        </Button>
+      <div className="field" style={{ margin: 0 }}>
+        <label>角色</label>
+        <SelectMenu value={role} onChange={setRole} disabled={isSelf} options={[
+          { value: 'user', label: '学生' },
+          { value: 'teacher', label: '教师' },
+          { value: 'admin', label: '管理员' },
+          { value: 'super', label: '超级管理员' },
+        ]} />
       </div>
+
+      {/* 操作 */}
+      <div className="flex gap-6" style={{ paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+        <Button className="btn-primary btn-sm" icon={<UserCog />} disabled={saving} onClick={save}>保存修改</Button>
+        <Button className="btn-ghost btn-sm" icon={<KeyRound />} onClick={() => setConfirmReset(true)}>重置密码</Button>
+        {canToggleDisable ? (
+          <Button className="btn-ghost btn-sm" icon={target.status === 'disabled' ? <ShieldCheck /> : <Users />}
+            onClick={() => setConfirmDisable(true)}>
+            {target.status === 'disabled' ? '启用账号' : '禁用账号'}
+          </Button>
+        ) : null}
+      </div>
+
+      <ConfirmDialog
+        open={confirmReset}
+        title="重置密码"
+        detail={`将把「${target.realName}」的密码重置为随机值，重置后旧密码立即失效。新密码仅显示一次。`}
+        confirmText="确认重置"
+        onCancel={() => setConfirmReset(false)}
+        onConfirm={async () => { setConfirmReset(false); await onResetPassword(); }}
+      />
+      <ConfirmDialog
+        open={confirmDisable}
+        title={target.status === 'disabled' ? '启用账号' : '禁用账号'}
+        detail={target.status === 'disabled'
+          ? `启用后「${target.realName}」可正常登录。`
+          : `禁用后「${target.realName}」将无法登录，历史提交与成绩保留。`}
+        danger={target.status !== 'disabled'}
+        confirmText={target.status === 'disabled' ? '确认启用' : '确认禁用'}
+        onCancel={() => setConfirmDisable(false)}
+        onConfirm={toggleDisable}
+      />
     </div>
   );
 }
