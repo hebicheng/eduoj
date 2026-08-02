@@ -109,6 +109,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
   const [addOpen, setAddOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importItems, setImportItems] = useState<UserImportItem[]>([]);
+  const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [importFileName, setImportFileName] = useState('');
   const [resetResult, setResetResult] = useState<{ username: string; password: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -178,12 +179,14 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
   const doImport = async () => {
     if (importItems.length === 0) return;
     try {
-      const created = await api.importUsers({ users: importItems });
-      toast('success', `成功导入 ${created.length} 名用户`);
-      setImportOpen(false);
-      setImportItems([]);
-      setImportFileName('');
+      const res = await api.importUsers({ users: importItems });
+      setImportResult(res);
       load(1, roleTab, statusFilter, keyword);
+      if (res.failures.length === 0) {
+        toast('success', `成功导入 ${res.success.length} 名用户`);
+      } else {
+        toast('info', `导入完成：成功 ${res.success.length}，失败 ${res.failures.length}（见明细）`);
+      }
     } catch {
       toast('error', '导入失败，请检查数据格式');
     }
@@ -343,7 +346,38 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
 
       {/* ── 批量导入 ── */}
       <Modal title="批量导入用户" open={importOpen}
-        onClose={() => { setImportOpen(false); setImportItems([]); setImportFileName(''); }}>
+        onClose={() => { setImportOpen(false); setImportItems([]); setImportFileName(''); setImportResult(null); }}>
+        {importResult ? (
+          <div className="flex col gap-12">
+            <div className="import-preview" style={{ padding: '12px 14px' }}>
+              <div className="t-sm fw6" style={{ marginBottom: 4 }}>
+                成功 {importResult.success.length} 人
+                {importResult.failures.length > 0 ? <span className="muted" style={{ fontWeight: 400 }}> · 失败 {importResult.failures.length} 人（未入库）</span> : null}
+              </div>
+              {importResult.failures.length > 0 ? (
+                <>
+                  <div className="t-xs muted" style={{ marginBottom: 8 }}>失败明细（修正后重新导入即可，不影响已成功的行）：</div>
+                  <table>
+                    <thead><tr><th style={{ width: 48 }}>行</th><th>姓名</th><th>原因</th></tr></thead>
+                    <tbody>
+                      {importResult.failures.map((f, i) => (
+                        <tr key={i}>
+                          <td className="num muted">{f.line}</td>
+                          <td>{f.name || '-'}</td>
+                          <td style={{ color: 'var(--wa)' }}>{f.reason}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </>
+              ) : null}
+            </div>
+            <Button className="btn-primary btn-block" icon={<Check />}
+              onClick={() => { setImportOpen(false); setImportItems([]); setImportFileName(''); setImportResult(null); }}>
+              完成
+            </Button>
+          </div>
+        ) : (
         <div className="import-zone" onClick={() => fileRef.current?.click()}>
           <Upload />
           <b>点击选择 CSV 文件</b>
@@ -370,7 +404,8 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
               <Button className="btn-primary btn-sm" icon={<Upload />} onClick={doImport}>导入 {importItems.length} 人</Button>
             </div>
           </>
-        ) : null}
+        )}
+        )}
       </Modal>
     </div>
   );

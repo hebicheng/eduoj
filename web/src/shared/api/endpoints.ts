@@ -1,5 +1,5 @@
 import { http } from './http';
-import type { AckView, AuditLog, Comment, Contest, ContestPersistPayload, Course, Discussion, Homework, Problem, ProblemBankProgress, ProblemListMeta, ProblemSolveEnvelope, Role, RunResult, Solution, Submission, SubmissionSummary, Testcase, TestcaseEntry, User, UserActivityPoint, UserImportItem, UserListResult, UserRecentProblem, UserRecommendedProblem, UserStats, UserSubmissionActivity, UserTopicMastery } from '../types';
+import type { AckView, AuditLog, Comment, Contest, ContestPersistPayload, Course, Discussion, Homework, Problem, ProblemBankProgress, ProblemListMeta, ProblemSolveEnvelope, Role, RunResult, Solution, Submission, SubmissionSummary, Testcase, TestcaseEntry, User, UserActivityPoint, ImportResult, UserImportItem, UserListResult, UserRecentProblem, UserRecommendedProblem, UserStats, UserSubmissionActivity, UserTopicMastery } from '../types';
 import { normalizeProblemIdLike } from '../lib/problemIdentity';
 
 /** 用户管理列表查询参数 */
@@ -225,7 +225,7 @@ export const api = {
   assignRole: (targetId: string, role: Role) => http.post<User>(`/api/users/${targetId}/roles`, { role }),
   resetUserPassword: (targetId: string) => http.post<{ id: string; username: string; password: string }>(`/api/users/${targetId}/reset-password`),
   importUsers: (payload: { users: UserImportItem[] } | { names: string[] }) =>
-    http.post<User[]>('/api/users/import', payload),
+    http.post<ImportResult>('/api/users/import', payload),
 
   systemData: () => http.get<SystemData>('/api/system/config'),
   saveSystemConfig: (patch: Partial<SystemConfig> = {}) => http.patch<SystemConfig>('/api/system/config', patch),

@@ -105,6 +105,19 @@ export interface UserListResult {
   stats: { todayNew: number; pending: number };
 }
 
+/** 批量导入失败项 */
+export interface ImportFailure {
+  line: number;
+  name: string;
+  reason: string;
+}
+
+/** 批量导入结果：逐行独立执行，成功与失败分别返回 */
+export interface ImportResult {
+  success: User[];
+  failures: ImportFailure[];
+}
+
 /** 批量导入条目（对齐后端 /api/users/import 的 users 数组） */
 export interface UserImportItem {
   realName: string;

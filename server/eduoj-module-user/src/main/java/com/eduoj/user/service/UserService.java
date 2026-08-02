@@ -5,6 +5,7 @@ import com.eduoj.common.error.ApiException;
 import com.eduoj.common.error.ErrorCode;
 import com.eduoj.common.security.AuthPrincipal;
 import com.eduoj.common.security.Capability;
+import com.eduoj.user.dto.ImportResult;
 import com.eduoj.user.dto.UserListResult;
 import com.eduoj.user.dto.UserView;
 import com.eduoj.user.entity.UserEntity;
@@ -103,8 +104,8 @@ public class UserService {
         return createUserInternal(me, payload, false);
     }
 
-    /** POST /api/users/import — 批量导入。支持 {names:[...]} 与 {users:[{realName,studentNo,role,email,className,department,password}]} */
-    public List<UserView> importUsers(AuthPrincipal me, Map<String, Object> payload) {
+    /** POST /api/users/import — 批量导入。逐行独立执行，返回成功与失败明细（行号/原因）。 */
+    public ImportResult importUsers(AuthPrincipal me, Map<String, Object> payload) {
         requireCan(me, Capability.USER_CREATE_ALL);
         List<Map<String, Object>> items = new ArrayList<>();
         if (payload.get("users") instanceof List<?> rawUsers) {
@@ -121,7 +122,22 @@ public class UserService {
         if (items.isEmpty()) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "导入名单不能为空");
         }
-        return items.stream().map(item -> createUserInternal(me, item, true)).toList();
+
+        List<UserView> success = new ArrayList<>();
+        List<ImportResult.Failure> failures = new ArrayList<>();
+        for (int i = 0; i < items.size(); i++) {
+            Map<String, Object> item = items.get(i);
+            int line = i + 1; // 第 N 条记录（CSV 中对应数据行，表头不计）
+            String name = str(item, "realName");
+            try {
+                success.add(createUserInternal(me, item, true));
+            } catch (ApiException e) {
+                failures.add(new ImportResult.Failure(line, name, e.getMessage()));
+            } catch (Exception e) {
+                failures.add(new ImportResult.Failure(line, name, "数据不合法"));
+            }
+        }
+        return new ImportResult(success, failures);
     }
 
     /** PATCH /api/users/{id} — 更新资料字段（不改 username / roles / 密码） */
@@ -184,16 +200,16 @@ public class UserService {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "用户名不能为空");
         }
         if ((username == null || username.isBlank()) && autoUsername) {
-            username = genUsername(str(payload, "realName"));
+            // 自动导入：优先用学号作为用户名（校园场景学号=登录名），无学号时用姓名生成
+            String no = blankToNull(str(payload, "studentNo"));
+            username = no != null ? no : genUsername(str(payload, "realName"));
         }
         String finalUsername = username.trim();
         Long exists = userMapper.selectCount(new LambdaQueryWrapper<UserEntity>()
                 .eq(UserEntity::getUsername, finalUsername));
         if (exists != null && exists > 0) {
-            if (!autoUsername) {
-                throw new ApiException(ErrorCode.CONFLICT, "用户名已存在");
-            }
-            finalUsername = finalUsername + System.currentTimeMillis() % 100000; // 自动导入冲突时追加后缀
+            // 不再静默改名：用户名/学号重复直接报错，由导入失败明细提示
+            throw new ApiException(ErrorCode.CONFLICT, "用户名(学号)已存在: " + finalUsername);
         }
 
         String roleRaw = str(payload, "role");
@@ -204,13 +220,30 @@ public class UserService {
         if (rawPwd == null || rawPwd.isBlank()) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "初始密码不能为空");
         }
+        // 学号/邮箱重复校验（email 有 DB 唯一约束，这里提前给出友好错误，避免 500）
+        String studentNo = blankToNull(str(payload, "studentNo"));
+        String email = blankToNull(str(payload, "email"));
+        if (studentNo != null) {
+            Long dup = userMapper.selectCount(new LambdaQueryWrapper<UserEntity>()
+                    .eq(UserEntity::getStudentNo, studentNo));
+            if (dup != null && dup > 0) {
+                throw new ApiException(ErrorCode.CONFLICT, "学号已存在: " + studentNo);
+            }
+        }
+        if (email != null) {
+            Long dup = userMapper.selectCount(new LambdaQueryWrapper<UserEntity>()
+                    .eq(UserEntity::getEmail, email));
+            if (dup != null && dup > 0) {
+                throw new ApiException(ErrorCode.CONFLICT, "邮箱已被使用: " + email);
+            }
+        }
 
         UserEntity u = new UserEntity();
         u.setUsername(finalUsername);
         u.setRealName(realName == null || realName.isBlank() ? finalUsername : realName.trim());
         u.setHandle(str(payload, "handle"));
-        u.setEmail(blankToNull(str(payload, "email")));
-        u.setStudentNo(blankToNull(str(payload, "studentNo")));
+        u.setEmail(email);
+        u.setStudentNo(studentNo);
         u.setClassName(blankToNull(str(payload, "className")));
         u.setDepartment(blankToNull(str(payload, "department")));
         u.setRoles(roles);
