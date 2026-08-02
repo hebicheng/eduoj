@@ -35,7 +35,7 @@ export const api = {
   listProblemsPage: (query: ProblemPageQuery = {}) =>
     http.getEnvelope<Problem[], ProblemListMeta>('/api/problems', query),
   getProblemBankProgress: () => http.get<ProblemBankProgress>('/api/problems/my-progress'),
-  getRandomProblem: () => http.get<Problem | null>('/api/problems/random'),
+  getRandomProblem: (mode?: 'unsolved') => http.get<Problem | null>('/api/problems/random', mode ? { mode } : undefined),
   getProblem: (id: string) => http.get<Problem>(`/api/problems/${normalizeProblemIdLike(id)}`),
   /** 做题页统一响应：题目快照 + 策略 + 状态 + 导航 */
   getProblemSolve: (id: string, contextType?: string, contextId?: string) =>

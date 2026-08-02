@@ -94,17 +94,20 @@ public class AmqpConfig {
     }
 
     @Bean
-    public Binding submitBinding(Queue submitQueue, DirectExchange judgeExchange) {
+    public Binding submitBinding(@Qualifier("submitQueue") Queue submitQueue,
+                                 @Qualifier("judgeExchange") DirectExchange judgeExchange) {
         return BindingBuilder.bind(submitQueue).to(judgeExchange).with(SUBMIT_ROUTING_KEY);
     }
 
     @Bean
-    public Binding runBinding(Queue runQueue, DirectExchange judgeExchange) {
+    public Binding runBinding(@Qualifier("runQueue") Queue runQueue,
+                              @Qualifier("judgeExchange") DirectExchange judgeExchange) {
         return BindingBuilder.bind(runQueue).to(judgeExchange).with(RUN_ROUTING_KEY);
     }
 
     @Bean
-    public Binding dlqBinding(Queue dlq, DirectExchange dlxExchange) {
+    public Binding dlqBinding(@Qualifier("dlq") Queue dlq,
+                              @Qualifier("dlxExchange") DirectExchange dlxExchange) {
         return BindingBuilder.bind(dlq).to(dlxExchange).with("dlq");
     }
 

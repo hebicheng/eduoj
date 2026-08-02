@@ -3,13 +3,13 @@
 > 换 session 后先读本文件，掌握"现在到哪一步、下一步该做什么"。
 > 每完成一件事 → 更新对应行的状态；每新增计划 → 追加一行。
 > **状态标记**：✅ 已完成 · 🟡 进行中 · ⬜ 待做 · ⚪ 待定/未排期
-> 最后更新：2026-07-13
+> 最后更新：2026-08-02
 
 ---
 
 ## 0. 全局约束（不变）
 
-- **原型优先、一比一还原**：先读 `web/oj-ui-design/*.html` 与已有代码，内容/图标/布局/视觉层级/交互五项对齐，只能优化不能简化。
+- **原型优先、一比一还原**：先读 `web/oj-ui-design/*.html` 与已有代码，内容/图标/布局/视觉层级/交互五项对齐，只能优化不能简化。无原型的页面按项目设计语言（indigo 品牌色、Lucide 图标、无 emoji、绿仅用于 AC）自行设计。
 - **Mock 走真实 API**：MSW 拦截 `/api/**`，前端一律 `fetch('/api/...')`，鉴权走 token，不传 user 参数。
 - **MSW + 真实后端混合联调**：Vite 只代理已接入真实后端的精确前缀；某模块后端就绪后，加代理前缀、删对应 MSW handler。
 - **需求文档为准**：任何行为改动同步 `docs/01~06`。
@@ -26,9 +26,11 @@
 | 01 | 题目模块 | v1.2 | ✅ （已加 blank 填空题） |
 | 02 | 提交与判题模块 | v1.0 | ✅ （待 blank 联动小改） |
 | 03 | 比赛模块 | v1.0 | ✅ |
-| 04 | 课程模块 | v1.0 | ✅ |
+| 04 | 课程模块 | **v2.0** | ✅ **方案定稿（07-19），待实现** |
 | 05 | 用户与权限模块 | v1.0 | ✅ |
 | 06 | 系统管理模块 | v1.0 | ✅ |
+
+补充设计文档（均已定稿）：`13-全站提交中心`、`14-题目标识与上下文题目设计`、`15-题目统计与个人统计设计`。
 
 ---
 
@@ -38,124 +40,78 @@
 |---|---|---|
 | PostgreSQL 16 | ✅ 本机运行 | DB `eduoj`，用户 `eduoj/eduoj_dev` |
 | Redis 7 | ✅ 本机运行 | JWT 吊销、会话管理 |
-| Flyway 迁移 | ✅ V1(users) + V2(problems) | 含 role_templates、notifications 表 |
+| RabbitMQ | ✅ 本机运行 | 判题优先级队列、领域事件 |
+| MinIO | 🟡 未接入 | 测试数据当前落本地盘 `server/data/testcase/`；MinIO 接入排期 P1 |
+| Flyway 迁移 | ✅ | `R__platform_schema.sql`(20 表) + V1(users) + V20-V25 增量 + V24(考试会话) |
 | 后端启动 | ✅ `mvn spring-boot:run` | 端口 8081，虚拟线程开启 |
 | 前端启动 | ✅ `npm run dev` | 端口 5173，MSW + Vite 代理混合 |
-| Vite 代理 | 🟢 `/api/auth`、`/api/problems`、`/api/submissions`、`/api/contests` | contests 已走真实后端；其余部分仍可能 MSW mock |
+| **git 版本控制** | ✅ **2026-08-02 重建** | 三端合并为单仓库基线（见 §6）；原内层历史备份 `~/workspace/OJ-git-history-backup-20260802/` |
 
 ---
 
 ## 3. 核心业务流程（按优先级）
 
-### 流程 1：题目消费闭环 🔴 最高优先级
+### 流程 1：题目消费闭环 ✅ 已全部走通（真实后端）
 
 ```
 学生浏览题库 → 打开题目 → 写代码/填空 → 提交 → 判题 → 看到结果
 ```
 
-**这是 OJ 最核心的价值链路，目前完全走 MSW，必须第一个跑通真实后端。**
+- 题库列表/详情/solve envelope（含 prev/next 导航）✅
+- 做题页（program/function/blank）✅
+- 提交 → MQ → JudgeWorker → oj-judger → SSE 逐帧回推 → 终态 ✅
+- 切流：Vite proxy 已覆盖 `/api/problems` `/api/submissions` ✅
 
-| # | 环节 | 当前状态 | 缺口 |
-|---|---|---|---|
-| 1.1 | 题库列表 | 🟡 后端 `GET /api/problems` 已实现（ProblemController） | 前端仍走 MSW；加 Vite proxy 后切流 |
-| 1.2 | 题目详情 | 🟡 后端 `GET /api/problems/{id}` 已实现 | 同上 |
-| 1.3 | 做题页 | ✅ 前端 solvePage 已就绪（含 blank 变体） | — |
-| 1.4 | 提交接口 | ✅ | `POST /api/submissions`：SubmissionController/Service/Entity/V3 迁移已完成 |
-| 1.5 | 判题执行 | ✅ | go-judge v1.12 真实判题：C(gcc)/C++(g++)/Java/ Python → 编译 → 沙箱运行 → checker 比对 → AC/WA/CE/RE |
-| 1.6 | 结果返回 | 🟡 | 提交列表/详情/代码查看 ✅；SSE 状态推送待 P2 |
-| 1.7 | 切流 | ✅ | Vite proxy 已加 `/api/problems` + `/api/submissions`，MSW 对应 handler 已失效 |
-| 1.8 | 前端验证 | ⬜ | 重启前端 dev server，浏览器走通完整链路 |
-
-**下一步**：从 1.4 开始——写 `eduoj-module-submission` 的 Entity + Flyway 迁移 + Controller + Service，先打通最简单的 program 提交→入库→判题→返回结果链路。
-
----
-
-### 流程 2：题目生产闭环
+### 流程 2：题目生产闭环 🟡（剩 2.3 测试数据版本管理 + 2.5 审批前端细节）
 
 ```
 教师/管理员创建题目 → 配置测试数据/答案 → 发布 → 出现在题库
 ```
 
-| # | 环节 | 当前状态 | 缺口 |
+| # | 环节 | 状态 | 缺口 |
 |---|---|---|---|
-| 2.1 | 题目 CRUD | ✅ 后端 ProblemController 已实现 | 前端管理页还在走 MSW |
-| 2.2 | 管理页 UI | 🟡 managePages.tsx 基础版 | blank 类型下缺少「参考答案+大小写敏感+去空白」编辑区 |
-| 2.3 | 测试数据管理 | ⬜ | 上传/下载/版本管理（MinIO），前后端均无 |
-| 2.4 | 发布校验 | 🟡 后端有 publish 接口 | 缺校验逻辑（blank 题无 answer 不能发布、program 题无测试数据不能发布） |
-| 2.5 | 审批流 | ⬜ | 公开题库准入审批，前后端均无 |
-| 2.6 | 切流 | ⬜ | problem CRUD 后端就绪后可切流 |
+| 2.1 | 题目 CRUD / draft / 发布 / retire | ✅ | — |
+| 2.2 | 发布校验（blank 无答案 / program 无测试数据不可发布） | ✅ | — |
+| 2.3 | 测试数据管理 | 🟡 | 上传/绑定已可用（本地盘）；MinIO 版本管理 P1 |
+| 2.4 | 审批流 review（pass/reject） | ✅ 后端 | 管理端审批 UI 细节待验 |
+| 2.5 | 重判（单提交/单题全量 + preview） | ✅ | — |
 
-**下一步**：等流程 1 跑通后再做。优先做 2.2（前端 blank 编辑区，P0 小改动）、2.4（发布校验）。
+### 流程 3：用户体系闭环 🟡（3.4/3.5/3.6 未做）
 
----
-
-### 流程 3：用户体系闭环
-
-```
-注册/登录 → 角色权限 → 个人中心 → 管理端用户管理
-```
-
-| # | 环节 | 当前状态 | 缺口 |
+| # | 环节 | 状态 | 缺口 |
 |---|---|---|---|
-| 3.1 | 登录/登出 | ✅ `POST /api/auth/login`、`GET /api/auth/me` 真实后端 | — |
-| 3.2 | JWT 鉴权 | ✅ JwtAuthFilter + TokenService | — |
-| 3.3 | 个人中心 | ✅ 前端 profile 页 | 仍走 MSW（`GET /api/users/me` 等） |
-| 3.4 | 用户管理 CRUD | ⬜ | `/api/users/*` 全部走 MSW，后端 UserController 未写 |
+| 3.1 | 登录/登出/me | ✅ 真实后端 | — |
+| 3.2 | JWT 鉴权 + 角色能力码 | ✅ | — |
+| 3.3 | 个人中心 | 🟡 | 前端走 MSW，待接真实统计接口（docs/15 阶段 2） |
+| 3.4 | 用户管理 CRUD | ⬜ | 后端 UserController 未写 |
 | 3.5 | 注册/激活/忘记密码 | ⬜ | 前后端均无 |
 | 3.6 | 2FA | ⬜ | 前后端均无 |
 
-**下一步**：等流程 1 跑通后做 3.4（用户管理 CRUD 后端），这是管理端的基础。
-
----
-
-### 流程 4：比赛闭环
+### 流程 4：比赛闭环 ✅ 已全部走通（含考试模式）
 
 ```
 创建比赛 → 报名/进入 → 参赛提交 → 权威榜单 → 封榜/解封 → 结束/滚榜/终榜/Rating
 ```
 
-| # | 环节 | 当前状态 | 缺口 |
-|---|---|---|---|
-| 4.1 | 管理端建赛/配题/发布 | ✅ 真后端 | 开赛前完整性清单（preflight 已提供） |
-| 4.2 | 报名/密码/进入/私有赛 | ✅ 真后端 | 私有赛仅创建者/管理员可见；口令赛管理端回显口令；不做协管员/邀请名单 |
-| 4.3 | 比赛上下文做题提交 | ✅ | 已支持 contest 上下文；`Pxxxx` 题号路径解析已修 |
-| 4.4 | 权威榜单 ACM/IOI | ✅ | 提交终态后 SSE `standings_updated` 推送；失败回退 8s 轮询 |
-| 4.5 | 封榜/解封/自动封榜 | ✅ | 运维审计 + 15s 调度自动封榜；手动封榜/解封可用 |
-| 4.6 | 公告/答疑/导出 | ✅ | 答疑可升级公告；CSV 导出可用；Excel 二期 |
-| 4.7 | 滚榜 reveal | ✅ MVP | 观赛只读链接增强(P2) |
-| 4.8 | 终榜 finalize + Rating | ✅ 真后端 | CF 风格结算 + rating_records + 排行榜/个人页；课程范围榜仍近似 |
-| 4.9 | 虚拟赛 | ✅ | 赛后发起/时间窗提交/独立虚拟榜/做题页虚拟 pill；不计 Rating；正式榜默认不含虚拟 |
+- 建赛/配题/发布/preflight/密码赛/私有赛 ✅
+- 比赛上下文提交、`Pxxxx` 题号解析 ✅
+- 权威榜单 ACM/IOI + SSE `standings_updated` + 8s 轮询回退 ✅
+- 封榜/解封/自动封榜（15s 调度）/运维审计 ✅
+- 公告/答疑升级公告/CSV 导出 ✅
+- 滚榜 reveal MVP、终榜 finalize + Rating（rating_records/排行榜/个人页）✅
+- 虚拟赛（独立虚拟榜/不计 Rating）✅
+- **考试模式：exam-sessions/heartbeat/events/hand-in/监考台 ✅（07-19 闭环）**
+- 范围收敛（已确认不做）：协管员、课程范围 Rating、滚榜观众端增强
 
-**冒烟结论（2026-07-13）**：
-- 管理端：建赛 → import-from-asset → 发布 → 封榜/解封 → 导出 CSV → finalize
-- 学生端：报名/进入 → contest 提交 → 榜单重算 → 封榜 pend 掩码
-- Rating：≥2 人官方榜 finalize 后写 `rating_records`，用户 rating 变更，`/api/ranking` 与 `/api/users/{id}/rating-records` 可读
-- 修复：Rating 期望排名公式方向错误；排行榜总榜 delta 近 30 天；`/api/problems/{id}` 支持 `Pxxxx`
-- 运维审计：`contest_audit_logs` + `GET /api/contests/{id}/audits`（publish/freeze/unfreeze/extend/export/finalize/reveal）
-- 榜单前端自动轮询 8s（页面隐藏暂停）
-- 榜单 SSE：`POST /standings/stream-token` + `GET /standings/stream`，事件 `ready`/`standings_updated`，前端失败回退轮询
-- 自动封榜调度：`ContestScheduleJob` 15s tick
-- 答疑升级公告：`POST /clarifications/{id}/promote` + 管理端按钮
-- 正式赛核心链路冒烟（2026-07-13）：建赛→preflight→发布→报名/进入→contest 提交→榜单→封榜→公告/答疑升级→导出/审计→finalize；学生 audits 403，admin canManage=true
-- 范围收敛：不做协管员/课程范围 Rating/滚榜观众端增强；管理权=创建者+全站管理员
-
-**下一步（一期正式赛范围内）**：自动封榜边界用例补强、全站 tsc residual 清理；虚拟赛主路径已冒烟。
-- 虚拟赛冒烟（2026-07-13）：ended+allowVirtual 建赛发布 → 学生 `/virtual` → `access.canSubmit=true` → solve context `virtual=true`+真实倒计时窗 → 提交进入 contest 上下文 → `standings?includeVirtual=true` 出现虚拟行且默认正式榜不含虚拟
-- 管理端运维审计：由 alert 升级为表格 Modal
-- 做题页 contest pill：去掉硬编码演示标题/倒计时，改用 solve envelope 真实 contextTitle/timeWindow/virtual
-> 说明：协管员、课程范围 Rating、滚榜观众端增强等不在当前一期范围，暂不排期。
-
----
-
-### 流程 5：教学闭环
+### 流程 5：教学闭环 ⬜（方案已定稿，待实现）
 
 ```
 建课 → 加学生 → 布置作业/考试 → 提交 → 批改/查重 → 成绩
 ```
 
-**当前全部 MSW，后端 `eduoj-module-course` 仅有空 pom.xml。**
-
-**下一步**：流程 1、2、3 稳定后启动。依赖比赛引擎（复用竞赛引擎）。
+- **docs/04 课程模块 v2.0（07-19 定稿）**：课程壳 + 作业/考试复用活动引擎，P0 验收标准 16 条已列出
+- 后端 `eduoj-module-course` 为空壳；前端 courses/homeworks 走 MSW
+- **实施策略（2026-08-02 定）**：壳层复用比赛引擎（考试模式已实现），**不做活动引擎物理抽取**（留作长期演进），避免大重构风险
 
 ---
 
@@ -163,54 +119,68 @@
 
 | 模块 | 代码 | DB 表 | API | 说明 |
 |---|---|---|---|---|
-| `eduoj-common` | ✅ | — | — | ApiResponse、ErrorCode、Role/Capability |
-| `eduoj-app` | ✅ | — | — | 启动类、SecurityConfig、JwtAuthFilter |
-| `eduoj-module-user` | 🟡 | ✅ V1 | 🟡 仅 auth | 缺 UserController（CRUD） |
-| `eduoj-module-problem` | 🟡 | ✅ V2 | 🟡 CRUD 已实现 | 缺测试数据管理、发布校验、answer 列 |
-| `eduoj-module-submission` | 🟡 | ✅ V3 | 🟡 submit/list/get/getCode 已实现 | 缺 SSE 推送、测试点明细、异步判题队列 |
-| `eduoj-judge-adapter` | ✅ | — | ✅ go-judge 编译+运行+checker | 支持 C/C++/Java/Python + SPJ（checker/spj 由接口请求体传入，/mate.json 瘦身为纯 testcase 清单） |
-| `eduoj-module-contest` | 🟢 | 🟢 contests/registrations/standing/announcements/clarifications/reveal | 🟢 核心链路+滚榜可跑通 | 资格门禁/密码赛/导入发布/榜单封榜导出/公告答疑/加时复制/终榜Rating/滚榜揭晓 MVP 已通；缺 SSE 推送、Rating 全站排行榜/历史曲线、滚榜观众实时推送 |
-| `eduoj-module-course` | ⬜ | ⬜ | ⬜ | 空壳 |
-| `eduoj-module-system` | 🟡 | ⬜ | 🟡 空 API | 只有 SystemController 壳 |
+| `eduoj-common` | ✅ | — | — | ApiResponse、ErrorCode、Capability、ContextResolver 接口 |
+| `eduoj-app` | ✅ | — | — | 启动类、SecurityConfig、JwtAuthFilter、DevDataInitializer |
+| `eduoj-module-user` | 🟡 | ✅ users/role_templates/notifications | 🟡 仅 auth + stats | 缺 UserController（CRUD）、注册/激活/2FA |
+| `eduoj-module-problem` | ✅ | ✅ problems/testcase/context_problems/drafts/solutions/discussions/comments/votes/reports | ✅ 全量 | CRUD/发布/审批/SPJ/测试数据/solve envelope/重判/草稿/讨论区 Phase1 |
+| `eduoj-module-submission` | ✅ | ✅ submissions/testcase_results/judge_tasks | ✅ submit/run/rejudge/list | SSE + MQ 异步判题 + JudgeTaskScanner 兜底 |
+| `eduoj-judge-adapter` | ✅ | — | ✅ go-judge 编译+运行+checker | JudgerClient(SSE)+健康轮询 |
+| `eduoj-module-contest` | ✅ | ✅ 20+ 表 | ✅ ~50 接口 | 核心链路+考试模式+滚榜+Rating 全通 |
+| `eduoj-module-course` | ⬜ | ⬜ | ⬜ | 空壳；方案定稿 docs/04 v2.0 |
+| `eduoj-module-system` | 🟡 | ⬜ | 🟡 空 API | 仅 /config(硬编码) + /health |
+| `eduoj-infra` | 🟡 | — | — | 空 pom，适配层未建 |
 
 ---
 
-## 5. 当前任务：流程 1 前端验证
+## 5. 当前任务与下一步（2026-08-02 起执行《EduOJ-现状盘点与下一步规划报告》）
 
-### 刚完成
+### 阶段 0：工程基线 🔴（进行中）
 
-- **oj-judger 判题服务全面加固**（2026-07-03）：
-  - 并发信号量 + health 计数器修复 + 请求体大小限制 + 上下文超时
-  - Prometheus metrics 端点 (`GET /api/metrics`)
-  - 后端主动 Poll 健康检查（拉模式，零耦合）
-  - Seccomp 系统调用过滤默认启用
-  - Java 侧 JudgerClient SSE 客户端 + 重试 + 断路器
-  - 完整综合文档：[09-oj-judger-综合能力文档.md](./09-oj-judger-综合能力文档.md)
-  - 部署文档：[10-oj-judger-部署文档.md](./10-oj-judger-部署文档.md)
-  - 测试文档：[11-oj-judger-测试文档.md](./11-oj-judger-测试文档.md) (36 个 curl 用例)
-- go-judge 镜像构建 + 部署（Dockerfile + docker run）
-- `eduoj-judge-adapter` 完整实现：JudgeClient + JudgeService（编译→运行→checker）
-- `SubmissionService` 集成真实判题：program 提交 → go-judge 编译运行 → 更新 verdict
-- curl 验证：CE ✅ / WA ✅ / AC ✅（score=100, time=41ms, memory=24MB）
-- 部署文档：`docs/07-判题机部署文档.md`
+- [x] 0.1 **git 单仓库基线**：server/web/judger 三内嵌仓库扁平化合并（553 文件），原历史备份 `~/workspace/OJ-git-history-backup-20260802/`
+- [ ] 0.2 文档同步（本文档已更新，其余按需）
+- [ ] 0.3 比赛回归测试基座（docs/04 §14.4 清单，课程接入前的安全网）
+- [ ] 0.4 启动一键化脚本
 
-### 下一步
+### 阶段 1：已走通业务做实 🟡
 
-1. 重启前端 dev server，浏览器走通完整链路
-2. 流程 2：管理页 blank 编辑区 + 发布校验
+按 docs/12 §4 执行顺序（现成路线图）：
+
+| 批次 | 内容 | 状态 |
+|---|---|---|
+| 1-A | 题库分页 + 随机一题（`/api/problems` 服务端分页 + `/problems/random?mode=unsolved`） | ⬜ |
+| 1-B | 个人统计接口族（user_problem_state + user_daily_activity + `/api/users/me/*`，新建 module-stats） | ⬜ |
+| 1-C | 前端回填（Dashboard/Profile/题库页去写死数据：316/1647/142、合成热力图、硬编码雷达） | ⬜ |
+| 1-D | 用户模块补全（UserController CRUD、注册/激活/忘记密码、个人中心接真数据） | ⬜ |
+| 1-E | 系统模块（审计查询/站点配置/备份接口） | ⬜ |
+| 1-F | 提交中心收尾（`/api/submissions/all`、KPI 真统计） | ⬜ |
+
+### 阶段 2：课程教学闭环 🟡（docs/04 v2.0，壳层复用策略）
+
+2-A 课程领域与加入 → 2-B 作业壳 → 2-C 考试壳（复用比赛考试模式）→ 2-D 教学统计导出 → 2-E 教师端 UI 改造
+
+### 阶段 3：差异化增强（标签词库 / 题解 Phase2 / 查重 JPlag / subtask / 考试暗色监考页）
+
+### 阶段 4：生产化（业务端部署 / 备份 / 监控告警 / 压测）
+
+### 阶段 5：AI 能力（P2/P3，业务稳定后再做）
 
 ---
 
-## 6. 使用约定（换 session 参照）
+## 6. 版本控制约定（2026-08-02 起生效）
 
-1. 开新会话 → 先读本文件 + `docs/01~06`。
-2. 推进 = 按 §3 核心流程，一条流程从前到后完整跑通再做下一条。
-3. 动前端：先看 `oj-ui-design/` 原型 + 现有 `features/xxx/*.tsx`；只能扩不能砍。
-4. 动接口：`endpoints.ts` + handlers + Controller 三方同步。
-5. 动数据模型：`domain.ts` + 后端 Entity + Flyway 迁移 三方同步。
-6. 某模块后端就绪 → Vite proxy 加前缀 → MSW handler 删 → 验证通过后更新本文件。
-7. 每完成一项 → 更新本文件对应行的状态标记与"最后更新"日期。
+1. **单仓库**：`~/workspace/OJ-New` 是唯一 git 仓库（根 .git），server/web/judger 为普通目录。
+2. **提交规范**：每完成一项功能一个 commit；message 描述做了什么 + 关键决策。
+3. **禁止**：把 `node_modules/`、`target/`、judger 二进制（`oj-judger`/`go-judge`）、`.DS_Store`、本地测试数据（`server/data/`）提交入库（.gitignore 已配置）。
+4. 原三内嵌仓库历史（2026-08-02 前）：备份在 `~/workspace/OJ-git-history-backup-20260802/{server,web,judger}.git`，如需查旧历史可 `git -C <备份目录> log`。
+
+---
 
 ## 最近进展
-- - 2026-07-13 竞赛滚榜：`/api/contests/{id}/reveal*` + 前端 `/contests/:id/reveal`；私有赛改为仅创建者/管理员，取消邀请名单链路。
-- 2026-07-13 竞赛模块联调：导入题库题/发布自动放题、密码报名门禁、榜单导出、公告答疑、加时/复制、终榜确认+Rating 结算 MVP 已在本地 smoke 通过；仍缺 SSE 推送。
+
+- 2026-08-02 工程基线：git 单仓库重建（阶段 0.1）
+- 2026-07-19 课程模块需求 v2.0 定稿（教学容器 + 作业/考试复用活动引擎方案）
+- 2026-07-13 竞赛滚榜 reveal + 私有赛收敛；比赛考试模式联调
+- 2026-07-11 文档 13/14/15 定稿（提交中心/题目标识/统计设计）
+- 2026-07-10 题目模块：草稿保存、讨论区 Phase1
+- 2026-07-08 题目模块：solve envelope、重判、提交中心、安全加固
+- 2026-07-03 oj-judger 判题服务加固 + 部署文档（新 07 替代旧 07）

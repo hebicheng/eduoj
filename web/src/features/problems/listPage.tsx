@@ -157,13 +157,17 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
     toast('info', '已重置题库筛选');
   };
   const goRandomProblem = async () => {
-    const list = await api.listProblems({ type, search, difficulty, tag: tag === 'all' ? undefined : tag, status });
-    const random = list[Math.floor(Math.random() * list.length)];
-    if (!random) {
-      toast('error', '当前筛选下没有可挑战题目');
-      return;
+    try {
+      // 走后端随机接口（mode=unsolved：优先抽未通过题，全 AC 时回退全量），避免前端全量拉取列表
+      const random = await api.getRandomProblem('unsolved');
+      if (!random) {
+        toast('error', '当前筛选下没有可挑战题目');
+        return;
+      }
+      navigate(`/problems/${problemCanonicalId(random)}`);
+    } catch {
+      toast('error', '随机题目拉取失败，请稍后再试');
     }
-    navigate(`/problems/${problemCanonicalId(random)}`);
   };
   return (
     <div className="pset">

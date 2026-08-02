@@ -374,14 +374,27 @@ public class ProblemService {
         return view;
     }
 
-    public ProblemView random(Long userId) {
+    /**
+     * 随机一题。mode=unsolved 且已登录时，优先从未通过的题目中随机；
+     * 全部已 AC（或未登录 / 其他 mode）时回退全量随机。
+     */
+    public ProblemView random(Long userId, String mode) {
         LambdaQueryWrapper<ProblemEntity> w = new LambdaQueryWrapper<ProblemEntity>()
                 .eq(ProblemEntity::getKind, "asset")
                 .eq(ProblemEntity::getStatus, "published");
         applyPublicAssetClause(w);
         List<ProblemEntity> all = problemMapper.selectList(w);
         if (all.isEmpty()) throw ApiException.notFound("题库为空");
-        ProblemView view = ProblemView.from(all.get((int) (System.nanoTime() % all.size())));
+
+        List<ProblemEntity> pool = all;
+        if ("unsolved".equals(mode) && userId != null) {
+            Map<Integer, Boolean> solved = batchSolveStatus(userId, all);
+            List<ProblemEntity> unsolved = all.stream()
+                    .filter(p -> !Boolean.TRUE.equals(solved.get(p.getId())))
+                    .toList();
+            if (!unsolved.isEmpty()) pool = unsolved;
+        }
+        ProblemView view = ProblemView.from(pool.get((int) (System.nanoTime() % pool.size())));
         enrichOwnerDisplay(view);
         return view;
     }

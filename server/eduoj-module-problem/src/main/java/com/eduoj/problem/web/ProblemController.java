@@ -49,8 +49,9 @@ public class ProblemController {
     }
 
     @GetMapping("/random")
-    public ApiResponse<ProblemView> random(@AuthenticationPrincipal AuthPrincipal me) {
-        return ApiResponse.ok(problemService.random(me == null ? null : me.userId()));
+    public ApiResponse<ProblemView> random(@AuthenticationPrincipal AuthPrincipal me,
+                                           @RequestParam(required = false) String mode) {
+        return ApiResponse.ok(problemService.random(me == null ? null : me.userId(), mode));
     }
 
     @GetMapping("/{id}")
