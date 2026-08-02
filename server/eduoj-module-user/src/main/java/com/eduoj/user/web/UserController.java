@@ -2,6 +2,7 @@ package com.eduoj.user.web;
 
 import com.eduoj.common.api.ApiResponse;
 import com.eduoj.common.security.AuthPrincipal;
+import com.eduoj.user.dto.UserCreateResult;
 import com.eduoj.user.dto.UserListResult;
 import com.eduoj.user.dto.UserView;
 import com.eduoj.user.service.UserService;
@@ -40,7 +41,7 @@ public class UserController {
     }
 
     @PostMapping("/api/users")
-    public ApiResponse<UserView> create(@AuthenticationPrincipal AuthPrincipal me,
+    public ApiResponse<UserCreateResult> create(@AuthenticationPrincipal AuthPrincipal me,
                                         @RequestBody Map<String, Object> payload) {
         return ApiResponse.ok(userService.create(me, payload));
     }
@@ -61,7 +62,7 @@ public class UserController {
     }
 
     @PostMapping("/api/users/import")
-    public ApiResponse<List<UserView>> importUsers(@AuthenticationPrincipal AuthPrincipal me,
+    public ApiResponse<List<UserCreateResult>> importUsers(@AuthenticationPrincipal AuthPrincipal me,
                                                    @RequestBody Map<String, Object> payload) {
         return ApiResponse.ok(userService.importUsers(me, payload));
     }

@@ -1,6 +1,8 @@
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Download,
   FileSpreadsheet,
   KeyRound,
@@ -105,9 +107,11 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
 
   const [editing, setEditing] = useState<User | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [createResult, setCreateResult] = useState<UserCreateResult | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importItems, setImportItems] = useState<UserImportItem[]>([]);
   const [importFileName, setImportFileName] = useState('');
+  const [importResult, setImportResult] = useState<UserCreateResult[] | null>(null);
   const [resetResult, setResetResult] = useState<{ username: string; password: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -136,18 +140,24 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
-  const createOne = async (values: { realName: string; studentNo?: string; email?: string; role: Role; className?: string }) => {
+  const createOne = async (values: { realName: string; studentNo?: string; email?: string; role: Role; className?: string; password?: string }) => {
     try {
-      await api.createUser({
+      const res = await api.createUser({
         username: values.studentNo || `u${Date.now()}`,
         realName: values.realName,
         studentNo: values.studentNo || undefined,
         email: values.email || undefined,
         role: values.role,
         className: values.className || undefined,
+        password: values.password || undefined,
       });
-      toast('success', '账号已创建，请用「编辑 → 重置密码」设置初始密码');
-      setAddOpen(false);
+      if (res.password) {
+        // 系统随机生成的密码：展示给管理员转告用户
+        setCreateResult(res);
+      } else {
+        toast('success', '账号已创建');
+        setAddOpen(false);
+      }
       load(1, roleTab, statusFilter, keyword);
     } catch {
       toast('error', '创建失败，用户名可能已存在');
@@ -170,8 +180,8 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
     if (importItems.length === 0) return;
     try {
       const created = await api.importUsers({ users: importItems });
+      setImportResult(created);
       toast('success', `成功导入 ${created.length} 名用户`);
-      setImportOpen(false); setImportItems([]); setImportFileName('');
       load(1, roleTab, statusFilter, keyword);
     } catch {
       toast('error', '导入失败，请检查数据格式');
@@ -326,13 +336,57 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
       </Modal>
 
       {/* ── 添加用户 ── */}
-      <Modal title="添加用户" open={addOpen} onClose={() => setAddOpen(false)}>
-        <QuickAddForm onSubmit={createOne} submitLabel="创建账号" />
+      <Modal title="添加用户" open={addOpen} onClose={() => { setAddOpen(false); setCreateResult(null); }}>
+        {createResult ? (
+          <div className="flex col gap-12">
+            <div className="import-preview" style={{ padding: '14px 16px' }}>
+              <div className="t-sm fw6" style={{ marginBottom: 10 }}>账号已创建，初始密码（仅显示一次，请立即告知用户）：</div>
+              <div className="flex items-center gap-10" style={{ marginBottom: 10 }}>
+                <span className="avatar sm" style={{ background: AVATAR_BG[createResult.user.role] ?? AVATAR_BG.user }}>
+                  {(createResult.user.realName || createResult.user.username).slice(0, 1)}
+                </span>
+                <div>
+                  <b className="t-sm">{createResult.user.realName}</b>
+                  <div className="muted t-xs">{createResult.user.studentNo || createResult.user.username}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-8">
+                <code style={{ fontSize: 16, color: 'var(--brand-ink)', padding: '7px 12px', background: 'var(--panel-2)', borderRadius: 8 }}>{createResult.password}</code>
+                <Button className="btn-ghost btn-sm" icon={<Copy />} onClick={() => { navigator.clipboard?.writeText(createResult.password ?? ''); toast('success', '密码已复制'); }}>
+                  复制
+                </Button>
+              </div>
+            </div>
+            <Button className="btn-primary btn-block" icon={<Check />} onClick={() => { setAddOpen(false); setCreateResult(null); }}>完成</Button>
+          </div>
+        ) : (
+          <QuickAddForm onSubmit={createOne} submitLabel="创建账号" />
+        )}
       </Modal>
 
       {/* ── 批量导入 ── */}
       <Modal title="批量导入用户" open={importOpen}
-        onClose={() => { setImportOpen(false); setImportItems([]); setImportFileName(''); }}>
+        onClose={() => { setImportOpen(false); setImportItems([]); setImportFileName(''); setImportResult(null); }}>
+        {importResult ? (
+          <div className="flex col gap-12">
+            <p className="t-sm muted">导入完成。随机生成的初始密码仅显示一次，请立即转告对应学生/教师。</p>
+            <div className="import-preview">
+              <table><thead><tr><th>姓名</th><th>用户名</th><th>初始密码</th></tr></thead>
+                <tbody>{importResult.map((r, i) => (
+                  <tr key={i}>
+                    <td>{r.user.realName}</td>
+                    <td className="mono">{r.user.username}</td>
+                    <td>{r.password ? <code style={{ color: 'var(--brand-ink)' }}>{r.password}</code> : '已设置'}</td>
+                  </tr>
+                ))}</tbody></table>
+            </div>
+            <Button className="btn-primary btn-block" icon={<Check />}
+              onClick={() => { setImportOpen(false); setImportItems([]); setImportFileName(''); setImportResult(null); }}>
+              完成
+            </Button>
+          </div>
+        ) : (
+          <>
             <div className="import-zone" onClick={() => fileRef.current?.click()}>
               <Upload />
               <b>点击选择 CSV 文件</b>
@@ -355,12 +409,14 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
                         <td>{item.password ? '已设置' : '随机'}</td></tr>
                     ))}</tbody></table>
                 </div>
-            <div className="flex justify-between mt-12" style={{ alignItems: 'center' }}>
-              <span className="muted t-sm">{importFileName}</span>
-              <Button className="btn-primary btn-sm" icon={<Upload />} onClick={doImport}>导入 {importItems.length} 人</Button>
-            </div>
+                <div className="flex justify-between mt-12" style={{ alignItems: 'center' }}>
+                  <span className="muted t-sm">{importFileName}</span>
+                  <Button className="btn-primary btn-sm" icon={<Upload />} onClick={doImport}>导入 {importItems.length} 人</Button>
+                </div>
+              </>
+            ) : null}
           </>
-        ) : null}
+        )}
       </Modal>
     </div>
   );
@@ -383,7 +439,7 @@ function QuickAddForm({ onSubmit, submitLabel }: {
   const [password, setPassword] = useState('');
 
   return (
-    <form className="flex col gap-12" onSubmit={(e) => {
+    <form className="edit-form" onSubmit={(e) => {
       e.preventDefault();
       if (!realName.trim()) return;
       onSubmit({
@@ -415,9 +471,7 @@ function QuickAddForm({ onSubmit, submitLabel }: {
         </div>
         <div className="form-field"><label>所属班级/院系</label><input className="input" placeholder="如 计算机2301" value={className} onChange={(e) => setClassName(e.target.value)} /></div>
       </div>
-      <div style={{ paddingTop: 4 }}>
-        <Button className="btn-primary btn-block" icon={<UserPlus />}>{submitLabel}</Button>
-      </div>
+      <Button className="btn-primary btn-block" icon={<UserPlus />}>{submitLabel}</Button>
     </form>
   );
 }
@@ -473,9 +527,9 @@ function EditForm({ target, currentUserId, toast, onChanged, onResetPassword }: 
   const statusLabel = STATUS_LABEL[target.status] ?? target.status;
 
   return (
-    <div className="flex col gap-14">
-      {/* 目标用户信息条（紧凑，避免头重脚轻） */}
-      <div className="flex items-center gap-10" style={{ paddingBottom: 12, borderBottom: '1px solid var(--line)' }}>
+    <div className="edit-form">
+      {/* 目标用户信息条（紧凑） */}
+      <div className="flex items-center gap-10">
         <span className="avatar sm" style={{ background: AVATAR_BG[target.role] ?? AVATAR_BG.user }}>
           {(target.realName || target.username).slice(0, 1)}
         </span>
@@ -490,7 +544,7 @@ function EditForm({ target, currentUserId, toast, onChanged, onResetPassword }: 
         </div>
       </div>
 
-      {/* 表单（项目 form-field 风格，2 列紧凑排布） */}
+      {/* 表单（项目 form-field 风格，2 列排布） */}
       <div className="form-2col">
         <div className="form-field"><label>姓名</label><input className="input" value={realName} onChange={(e) => setRealName(e.target.value)} /></div>
         <div className="form-field"><label>班级</label><input className="input" value={className} onChange={(e) => setClassName(e.target.value)} /></div>
@@ -509,8 +563,8 @@ function EditForm({ target, currentUserId, toast, onChanged, onResetPassword }: 
         ]} />
       </div>
 
-      {/* 操作（与底部留出间距） */}
-      <div className="flex gap-6" style={{ paddingTop: 12, marginBottom: 6, borderTop: '1px solid var(--line)' }}>
+      {/* 操作（edit-form gap 16 分隔；底部留足间距不贴边） */}
+      <div className="flex gap-6" style={{ paddingBottom: 10 }}>
         <Button className="btn-primary btn-sm" icon={<UserCog />} disabled={saving} onClick={save}>保存修改</Button>
         <Button className="btn-ghost btn-sm" icon={<KeyRound />} onClick={() => setConfirmReset(true)}>重置密码</Button>
         {canToggleDisable ? (
