@@ -82,8 +82,8 @@
 |---|---|---|---|
 | 3.1 | 登录/登出/me | ✅ 真实后端 | — |
 | 3.2 | JWT 鉴权 + 角色能力码 | ✅ | — |
-| 3.3 | 个人中心 | 🟡 | 前端走 MSW，待接真实统计接口（docs/15 阶段 2） |
-| 3.4 | 用户管理 CRUD | ⬜ | 后端 UserController 未写 |
+| 3.3 | 个人中心 | ✅ | stats/heatmap/topic-mastery/recent-problems 已接真实后端（docs/15 阶段 1~3 完成） |
+| 3.4 | 用户管理 CRUD | ✅ **2026-08-02** | UserController 6 接口（列表/创建/更新/禁用/批量导入/角色），超管能力码鉴权，已切流 |
 | 3.5 | 注册/激活/忘记密码 | ⬜ | 前后端均无 |
 | 3.6 | 2FA | ⬜ | 前后端均无 |
 
@@ -121,7 +121,7 @@
 |---|---|---|---|---|
 | `eduoj-common` | ✅ | — | — | ApiResponse、ErrorCode、Capability、ContextResolver 接口 |
 | `eduoj-app` | ✅ | — | — | 启动类、SecurityConfig、JwtAuthFilter、DevDataInitializer |
-| `eduoj-module-user` | 🟡 | ✅ users/role_templates/notifications | 🟡 仅 auth + stats | 缺 UserController（CRUD）、注册/激活/2FA |
+| `eduoj-module-user` | ✅ | ✅ users/role_templates/notifications | ✅ auth + stats + **用户管理 CRUD** | UserController 6 接口（2026-08-02）；注册/激活/2FA 未做 |
 | `eduoj-module-problem` | ✅ | ✅ problems/testcase/context_problems/drafts/solutions/discussions/comments/votes/reports | ✅ 全量 | CRUD/发布/审批/SPJ/测试数据/solve envelope/重判/草稿/讨论区 Phase1 |
 | `eduoj-module-submission` | ✅ | ✅ submissions/testcase_results/judge_tasks | ✅ submit/run/rejudge/list | SSE + MQ 异步判题 + JudgeTaskScanner 兜底 |
 | `eduoj-judge-adapter` | ✅ | — | ✅ go-judge 编译+运行+checker | JudgerClient(SSE)+健康轮询 |
@@ -148,8 +148,9 @@
 | 批次 | 内容 | 状态 |
 |---|---|---|
 | 1-A | 题库分页 + 随机一题（服务端分页 ✅ 已存在；`/problems/random?mode=unsolved` ✅ 已实现：优先未 AC，全 AC 回退全量；前端随机按钮已接后端接口） | ✅ 2026-08-02 |
-| 1-B | 个人统计接口族（user_problem_state + user_daily_activity + `/api/users/me/*`，新建 module-stats） | ⬜ |
-| 1-C | 前端回填（Dashboard/Profile/题库页去写死数据：316/1647/142、合成热力图、硬编码雷达） | ⬜ |
+| 1-B | 个人统计接口族（`/api/users/me/stats` `activity-heatmap` `topic-mastery` `recent-problems` `recommended-problems` `submission-activity` 均已实现并接真数据；聚合表 user_problem_state/user_daily_activity 首版直接扫 submissions，P1 再物化） | ✅ 已存在（文档滞后） |
+| 1-C | 前端回填（Dashboard/Profile/题库页：写死数据已全部替换为真实接口） | ✅ 已存在（文档滞后） |
+| 1-D | 用户模块补全（UserController CRUD + 批量导入 + 角色分配；前端 SuperUsersPage 已切流 MSW→真实后端） | ✅ 2026-08-02 |
 | 1-D | 用户模块补全（UserController CRUD、注册/激活/忘记密码、个人中心接真数据） | ⬜ |
 | 1-E | 系统模块（审计查询/站点配置/备份接口） | ⬜ |
 | 1-F | 提交中心收尾（`/api/submissions/all`、KPI 真统计） | ⬜ |
@@ -175,8 +176,28 @@
 
 ---
 
+## 7. 后端启动方式（2026-08-02 踩坑固化，必须照做）
+
+```bash
+cd ~/workspace/OJ-New/server
+
+# ① 改动任何模块源码后，先 install 更新本地仓库（spring-boot:run 从 ~/.m2 解析兄弟模块 jar，
+#    不 install 会导致"改了源码接口 404 / 定时任务跑旧 SQL"）
+mvn -q install -DskipTests
+
+# ② 启动（eduoj-app 模块；必须用 jvmArguments 显式指定端口，
+#    否则在 WorkBuddy 沙箱环境下 server.port 会被覆盖为随机端口）
+cd eduoj-app && mvn spring-boot:run -Dspring-boot.run.jvmArguments="-Dserver.port=8081"
+```
+
+- 曾踩坑：不 install 直接跑 → 新写接口 404（UserController）、定时任务查已删列（require_registration）报错，均为 ~/.m2 旧 jar 滞后所致。
+- 沙箱网络：本机 curl 会走 HTTP 代理(127.0.0.1:60644)导致 localhost 502，验证接口用 `python3 -c`（urllib 禁代理）或 `--noproxy`。
+
+---
+
 ## 最近进展
 
+- 2026-08-02 **1-D 完成**：UserController 6 接口（列表/创建/更新/禁用/批量导入/角色），9 项验证通过；前端 SuperUsersPage 切流真实后端；全量 install 固化
 - 2026-08-02 阶段 0 完成 + 1-A 完成：git 单仓库重建、SmokeTest 基座（顺带修复 AmqpConfig 注入歧义）、dev-env.sh、随机一题 unsolved 增强
 - 2026-07-19 课程模块需求 v2.0 定稿（教学容器 + 作业/考试复用活动引擎方案）
 - 2026-07-13 竞赛滚榜 reveal + 私有赛收敛；比赛考试模式联调

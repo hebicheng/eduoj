@@ -16,7 +16,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api/auth': { target: 'http://localhost:8081', changeOrigin: true },
-      '/api/users/me': { target: 'http://localhost:8081', changeOrigin: true },
+      '/api/users': { target: 'http://localhost:8081', changeOrigin: true },
       '/api/problems': { target: 'http://localhost:8081', changeOrigin: true },
       '/api/contests': { target: 'http://localhost:8081', changeOrigin: true },
       '/api/discussions': { target: 'http://localhost:8081', changeOrigin: true },
