@@ -50,7 +50,7 @@ const STATUS_LABEL: Record<string, string> = { active: '活跃', pending: '未�
 
 const fmtDate = (iso?: string) => (iso ? iso.slice(0, 10) : '-');
 
-/** 解析 CSV 为导入条目（列：学号,姓名,角色,邮箱,班级；跳过表头/空行） */
+/** 解析 CSV 为导入条目（列：学号,姓名,角色,邮箱,班级,密码；跳过表头/空行） */
 function parseImportCsv(text: string): UserImportItem[] {
   const roleMap: Record<string, Role> = {
     学生: 'user', 教师: 'teacher', 管理员: 'admin', 超管: 'super', 超级管理员: 'super',
@@ -62,7 +62,7 @@ function parseImportCsv(text: string): UserImportItem[] {
     if (!line) continue;
     const cols = line.split(/[,，\t]/).map((c) => c.trim());
     if (cols[0] === '学号' || cols[0] === '姓名' || cols[0] === 'studentNo') continue;
-    const [studentNo, realName, role, email, className] = cols;
+    const [studentNo, realName, role, email, className, password] = cols;
     if (!realName) continue;
     items.push({
       realName,
@@ -70,6 +70,7 @@ function parseImportCsv(text: string): UserImportItem[] {
       role: role ? roleMap[role] : undefined,
       email: email || undefined,
       className: className || undefined,
+      password: password || undefined,
     });
   }
   return items;
@@ -332,23 +333,28 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
       {/* ── 批量导入 ── */}
       <Modal title="批量导入用户" open={importOpen}
         onClose={() => { setImportOpen(false); setImportItems([]); setImportFileName(''); }}>
-        <div className="import-zone" onClick={() => fileRef.current?.click()}>
-          <Upload />
-          <b>点击选择 CSV 文件</b>
-          <small>模板：学号 · 姓名 · 角色 · 邮箱 · 班级（角色可填 学生/教师/管理员/超管）</small>
-        </div>
-        <input ref={fileRef} type="file" accept=".csv,text/csv" style={{ display: 'none' }}
-          onChange={(e) => pickFile(e.target.files?.[0])} />
-        {importItems.length > 0 ? (
-          <>
-            <div className="import-preview">
-              <table><thead><tr><th>姓名</th><th>学号</th><th>角色</th><th>邮箱</th><th>班级</th></tr></thead>
-                <tbody>{importItems.map((item, i) => (
-                  <tr key={i}><td>{item.realName}</td><td>{item.studentNo || '-'}</td>
-                    <td>{item.role ? ROLE_LABEL[item.role] : '学生'}</td>
-                    <td>{item.email || '-'}</td><td>{item.className || '-'}</td></tr>
-                ))}</tbody></table>
+            <div className="import-zone" onClick={() => fileRef.current?.click()}>
+              <Upload />
+              <b>点击选择 CSV 文件</b>
+              <small>模板：学号 · 姓名 · 角色 · 邮箱 · 班级 · 密码（密码留空则随机生成）</small>
             </div>
+            <input ref={fileRef} type="file" accept=".csv,text/csv" style={{ display: 'none' }}
+              onChange={(e) => pickFile(e.target.files?.[0])} />
+            <Button className="btn-ghost btn-sm mt-8" icon={<Download />}
+              onClick={() => downloadCsv('eduoj-import-template.csv', ['学号', '姓名', '角色', '邮箱', '班级', '密码'], [['2026010001', '示例学生', '学生', 'stu@edu.cn', '计算机2601', '']])}>
+              下载导入模板
+            </Button>
+            {importItems.length > 0 ? (
+              <>
+                <div className="import-preview">
+                  <table><thead><tr><th>姓名</th><th>学号</th><th>角色</th><th>邮箱</th><th>班级</th><th>初始密码</th></tr></thead>
+                    <tbody>{importItems.map((item, i) => (
+                      <tr key={i}><td>{item.realName}</td><td>{item.studentNo || '-'}</td>
+                        <td>{item.role ? ROLE_LABEL[item.role] : '学生'}</td>
+                        <td>{item.email || '-'}</td><td>{item.className || '-'}</td>
+                        <td>{item.password ? '已设置' : '随机'}</td></tr>
+                    ))}</tbody></table>
+                </div>
             <div className="flex justify-between mt-12" style={{ alignItems: 'center' }}>
               <span className="muted t-sm">{importFileName}</span>
               <Button className="btn-primary btn-sm" icon={<Upload />} onClick={doImport}>导入 {importItems.length} 人</Button>
@@ -364,9 +370,9 @@ function Metric({ icon, label, value }: { icon: React.ReactNode; label: string; 
   return <div className="metric"><div className="label">{icon}{label}</div><div className="value">{value.toLocaleString()}</div></div>;
 }
 
-/** 快速添加表单（添加用户 Modal 内） */
+/** 快速添加表单（添加用户 Modal 内，项目 form-field 风格） */
 function QuickAddForm({ onSubmit, submitLabel }: {
-  onSubmit: (values: { realName: string; studentNo?: string; email?: string; role: Role; className?: string }) => void;
+  onSubmit: (values: { realName: string; studentNo?: string; email?: string; role: Role; className?: string; password?: string }) => void;
   submitLabel: string;
 }) {
   const [realName, setRealName] = useState('');
@@ -374,9 +380,10 @@ function QuickAddForm({ onSubmit, submitLabel }: {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('user');
   const [className, setClassName] = useState('');
+  const [password, setPassword] = useState('');
 
   return (
-    <form className="add-form" onSubmit={(e) => {
+    <form className="flex col gap-12" onSubmit={(e) => {
       e.preventDefault();
       if (!realName.trim()) return;
       onSubmit({
@@ -385,24 +392,32 @@ function QuickAddForm({ onSubmit, submitLabel }: {
         email: email.trim() || undefined,
         role,
         className: className.trim() || undefined,
+        password: password || undefined,
       });
     }}>
-      <div className="grid2">
-        <div className="field" style={{ margin: 0 }}><label>姓名</label><input className="input" placeholder="真实姓名" value={realName} onChange={(e) => setRealName(e.target.value)} required /></div>
-        <div className="field" style={{ margin: 0 }}><label>学号/工号</label><input className="input" placeholder="唯一标识" value={studentNo} onChange={(e) => setStudentNo(e.target.value)} /></div>
+      <div className="form-2col">
+        <div className="form-field"><label>姓名</label><input className="input" placeholder="真实姓名" value={realName} onChange={(e) => setRealName(e.target.value)} required /></div>
+        <div className="form-field"><label>学号/工号</label><input className="input" placeholder="唯一标识" value={studentNo} onChange={(e) => setStudentNo(e.target.value)} /></div>
       </div>
-      <div className="field" style={{ margin: 0 }}><label>邮箱</label><input className="input" type="email" placeholder="campus.edu.cn" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
-      <div className="field" style={{ margin: 0 }}>
-        <label>角色</label>
-        <SelectMenu value={role} onChange={setRole} options={[
-          { value: 'user', label: '学生' },
-          { value: 'teacher', label: '教师' },
-          { value: 'admin', label: '管理员' },
-          { value: 'super', label: '超级管理员' },
-        ]} />
+      <div className="form-2col">
+        <div className="form-field"><label>邮箱</label><input className="input" type="email" placeholder="campus.edu.cn" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+        <div className="form-field"><label>初始密码</label><input className="input" type="text" placeholder="留空则随机生成" value={password} onChange={(e) => setPassword(e.target.value)} /></div>
       </div>
-      <div className="field" style={{ margin: 0 }}><label>所属班级/院系</label><input className="input" placeholder="如 计算机2301" value={className} onChange={(e) => setClassName(e.target.value)} /></div>
-      <Button className="btn-primary btn-block" icon={<UserPlus />}>{submitLabel}</Button>
+      <div className="form-2col">
+        <div className="form-field">
+          <label>角色</label>
+          <SelectMenu value={role} onChange={setRole} options={[
+            { value: 'user', label: '学生' },
+            { value: 'teacher', label: '教师' },
+            { value: 'admin', label: '管理员' },
+            { value: 'super', label: '超级管理员' },
+          ]} />
+        </div>
+        <div className="form-field"><label>所属班级/院系</label><input className="input" placeholder="如 计算机2301" value={className} onChange={(e) => setClassName(e.target.value)} /></div>
+      </div>
+      <div style={{ paddingTop: 4 }}>
+        <Button className="btn-primary btn-block" icon={<UserPlus />}>{submitLabel}</Button>
+      </div>
     </form>
   );
 }
@@ -475,16 +490,16 @@ function EditForm({ target, currentUserId, toast, onChanged, onResetPassword }: 
         </div>
       </div>
 
-      {/* 表单（2 列紧凑排布） */}
-      <div className="grid2">
-        <div className="field" style={{ margin: 0 }}><label>姓名</label><input className="input" value={realName} onChange={(e) => setRealName(e.target.value)} /></div>
-        <div className="field" style={{ margin: 0 }}><label>班级</label><input className="input" value={className} onChange={(e) => setClassName(e.target.value)} /></div>
+      {/* 表单（项目 form-field 风格，2 列紧凑排布） */}
+      <div className="form-2col">
+        <div className="form-field"><label>姓名</label><input className="input" value={realName} onChange={(e) => setRealName(e.target.value)} /></div>
+        <div className="form-field"><label>班级</label><input className="input" value={className} onChange={(e) => setClassName(e.target.value)} /></div>
       </div>
-      <div className="grid2">
-        <div className="field" style={{ margin: 0 }}><label>邮箱</label><input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
-        <div className="field" style={{ margin: 0 }}><label>院系</label><input className="input" value={department} onChange={(e) => setDepartment(e.target.value)} /></div>
+      <div className="form-2col">
+        <div className="form-field"><label>邮箱</label><input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+        <div className="form-field"><label>院系</label><input className="input" value={department} onChange={(e) => setDepartment(e.target.value)} /></div>
       </div>
-      <div className="field" style={{ margin: 0 }}>
+      <div className="form-field">
         <label>角色</label>
         <SelectMenu value={role} onChange={setRole} disabled={isSelf} options={[
           { value: 'user', label: '学生' },
@@ -494,8 +509,8 @@ function EditForm({ target, currentUserId, toast, onChanged, onResetPassword }: 
         ]} />
       </div>
 
-      {/* 操作 */}
-      <div className="flex gap-6" style={{ paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+      {/* 操作（与底部留出间距） */}
+      <div className="flex gap-6" style={{ paddingTop: 12, marginBottom: 6, borderTop: '1px solid var(--line)' }}>
         <Button className="btn-primary btn-sm" icon={<UserCog />} disabled={saving} onClick={save}>保存修改</Button>
         <Button className="btn-ghost btn-sm" icon={<KeyRound />} onClick={() => setConfirmReset(true)}>重置密码</Button>
         {canToggleDisable ? (

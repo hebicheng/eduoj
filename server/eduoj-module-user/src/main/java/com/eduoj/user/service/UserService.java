@@ -199,6 +199,11 @@ public class UserService {
         String roleRaw = str(payload, "role");
         List<String> roles = List.of(roleRaw == null || roleRaw.isBlank() ? "USER" : normalizeRole(roleRaw));
         String realName = str(payload, "realName");
+        // 初始密码：显式提供则使用（管理员代设），否则随机（之后走重置密码）
+        String rawPwd = str(payload, "password");
+        String passwordHash = (rawPwd != null && !rawPwd.isBlank())
+                ? passwordEncoder.encode(rawPwd.trim())
+                : passwordEncoder.encode(randomPassword());
 
         UserEntity u = new UserEntity();
         u.setUsername(finalUsername);
@@ -208,7 +213,7 @@ public class UserService {
         u.setStudentNo(blankToNull(str(payload, "studentNo")));
         u.setClassName(blankToNull(str(payload, "className")));
         u.setDepartment(blankToNull(str(payload, "department")));
-        u.setPasswordHash(passwordEncoder.encode(randomPassword()));
+        u.setPasswordHash(passwordHash);
         u.setRoles(roles);
         u.setStatus("active");
         u.setRating(0);

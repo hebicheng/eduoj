@@ -113,6 +113,8 @@ export interface UserImportItem {
   email?: string;
   className?: string;
   department?: string;
+  /** 初始密码；留空则后端随机生成 */
+  password?: string;
 }
 
 export interface Problem {
