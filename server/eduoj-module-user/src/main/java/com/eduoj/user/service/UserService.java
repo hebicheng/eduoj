@@ -1,9 +1,11 @@
 package com.eduoj.user.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.eduoj.common.error.ApiException;
 import com.eduoj.common.error.ErrorCode;
 import com.eduoj.common.security.AuthPrincipal;
 import com.eduoj.common.security.Capability;
+import com.eduoj.user.dto.UserListResult;
 import com.eduoj.user.dto.UserView;
 import com.eduoj.user.entity.UserEntity;
 import com.eduoj.user.mapper.UserMapper;
@@ -11,6 +13,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -24,6 +31,8 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class UserService {
+
+    private static final Set<String> ALLOWED_ROLES = Set.of("USER", "TEACHER", "ADMIN", "SUPER");
 
     private final UserMapper userMapper;
     private final AuthService authService;
@@ -41,57 +50,78 @@ public class UserService {
         return u;
     }
 
-    /** GET /api/users — 用户列表（可选 keyword 模糊搜索 username/realName/email/studentNo） */
-    public List<UserView> list(AuthPrincipal me, String keyword) {
+    /**
+     * GET /api/users — 用户管理列表。
+     * 支持 keyword（username/realName/email/studentNo 模糊）、role（主角色）、
+     * status（active/pending/disabled/locked）筛选 + pageNo/pageSize 分页；
+     * 返回角色计数（roleCounts，全量口径）与页头统计（stats：今日新增/待审核）。
+     */
+    public UserListResult list(AuthPrincipal me, String keyword, String role, String status,
+                               Long pageNo, Long pageSize) {
         requireCan(me, Capability.USER_LIST_ALL);
-        List<UserEntity> users;
+
+        LambdaQueryWrapper<UserEntity> w = new LambdaQueryWrapper<>();
         if (keyword != null && !keyword.isBlank()) {
             String kw = keyword.trim();
-            users = userMapper.selectList(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<UserEntity>()
-                    .like(UserEntity::getUsername, kw)
+            w.and(q -> q.like(UserEntity::getUsername, kw)
                     .or().like(UserEntity::getRealName, kw)
                     .or().like(UserEntity::getEmail, kw)
-                    .or().like(UserEntity::getStudentNo, kw)
-                    .orderByDesc(UserEntity::getId));
-        } else {
-            users = userMapper.selectList(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<UserEntity>()
-                    .orderByDesc(UserEntity::getId));
+                    .or().like(UserEntity::getStudentNo, kw));
         }
-        return users.stream().map(UserView::from).toList();
+        if (role != null && !role.isBlank()) {
+            w.apply("roles ->> 0 = {0}", role.trim().toUpperCase());
+        }
+        if (status != null && !status.isBlank()) {
+            w.eq(UserEntity::getStatus, status.trim());
+        }
+
+        // 先 count（此时 w 无 orderBy，避免 PG 对 COUNT+ORDER BY 报错）
+        long total = defaultZero(userMapper.selectCount(w));
+        w.orderByDesc(UserEntity::getId);
+        long pn = pageNo == null || pageNo < 1 ? 1 : pageNo;
+        long ps = pageSize == null || pageSize < 1 ? 20 : Math.min(pageSize, 100);
+        List<UserEntity> rows = userMapper.selectList(w.last("LIMIT " + ps + " OFFSET " + ((pn - 1) * ps)));
+        List<UserView> items = rows.stream().map(UserView::from).toList();
+
+        Map<String, Long> roleCounts = new LinkedHashMap<>();
+        roleCounts.put("all", defaultZero(userMapper.selectCount(null)));
+        for (Map<String, Object> row : userMapper.countByPrimaryRole()) {
+            String r = String.valueOf(row.get("role")).toLowerCase();
+            roleCounts.put(r, ((Number) row.get("count")).longValue());
+        }
+
+        LocalDateTime dayStart = LocalDate.now().atStartOfDay();
+        UserListResult.HeaderStats stats = new UserListResult.HeaderStats(
+                defaultZero(userMapper.countRegisteredSince(dayStart)),
+                defaultZero(userMapper.countPending()));
+        return new UserListResult(items, pn, ps, total, roleCounts, stats);
     }
 
     /** POST /api/users — 创建用户（初始密码随机，status=active，角色默认 USER） */
     public UserView create(AuthPrincipal me, Map<String, Object> payload) {
         requireCan(me, Capability.USER_CREATE_ALL);
-        String username = str(payload, "username");
-        String realName = str(payload, "realName");
-        if (username == null || username.isBlank()) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED, "用户名不能为空");
-        }
-        Long exists = userMapper.selectCount(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<UserEntity>()
-                .eq(UserEntity::getUsername, username.trim()));
-        if (exists != null && exists > 0) {
-            throw new ApiException(ErrorCode.CONFLICT, "用户名已存在");
-        }
+        return createUserInternal(me, payload, false);
+    }
 
-        UserEntity u = new UserEntity();
-        u.setUsername(username.trim());
-        u.setRealName(realName == null || realName.isBlank() ? username.trim() : realName.trim());
-        u.setHandle(str(payload, "handle"));
-        u.setEmail(blankToNull(str(payload, "email")));
-        u.setStudentNo(blankToNull(str(payload, "studentNo")));
-        u.setClassName(blankToNull(str(payload, "className")));
-        u.setDepartment(blankToNull(str(payload, "department")));
-        // 初始随机密码（12 位），管理员线下告知或走重置
-        u.setPasswordHash(passwordEncoder.encode(randomPassword()));
-        u.setRoles(List.of("USER"));
-        u.setStatus("active");
-        u.setRating(0);
-        u.setSolved(0);
-        u.setSubmissions(0);
-        u.setRegisteredAt(java.time.OffsetDateTime.now());
-        userMapper.insert(u);
-        return UserView.from(u);
+    /** POST /api/users/import — 批量导入。支持 {names:[...]} 与 {users:[{realName,studentNo,role,email,className,department}]} */
+    public List<UserView> importUsers(AuthPrincipal me, Map<String, Object> payload) {
+        requireCan(me, Capability.USER_CREATE_ALL);
+        List<Map<String, Object>> items = new ArrayList<>();
+        if (payload.get("users") instanceof List<?> rawUsers) {
+            for (Object o : rawUsers) {
+                if (o instanceof Map<?, ?> m) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> mm = (Map<String, Object>) m;
+                    items.add(mm);
+                }
+            }
+        } else if (payload.get("names") instanceof List<?> rawNames) {
+            for (Object n : rawNames) items.add(Map.of("realName", String.valueOf(n)));
+        }
+        if (items.isEmpty()) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "导入名单不能为空");
+        }
+        return items.stream().map(item -> createUserInternal(me, item, true)).toList();
     }
 
     /** PATCH /api/users/{id} — 更新资料字段（不改 username / roles / 密码） */
@@ -123,27 +153,10 @@ public class UserService {
         return UserView.from(u);
     }
 
-    /** POST /api/users/import — 批量导入（body: {names: string[]}，按姓名创建账号） */
-    public List<UserView> importUsers(AuthPrincipal me, Map<String, Object> payload) {
-        requireCan(me, Capability.USER_CREATE_ALL);
-        Object raw = payload.get("names");
-        if (!(raw instanceof List<?> names) || names.isEmpty()) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED, "names 不能为空");
-        }
-        return names.stream()
-                .map(String::valueOf)
-                .map(name -> create(me, Map.of("realName", name, "username", genUsername(name))))
-                .toList();
-    }
-
     /** POST /api/users/{id}/roles — 分配主角色（body: {role: user|teacher|admin|super}） */
     public UserView assignRole(AuthPrincipal me, Long id, String role) {
         requireCan(me, Capability.ROLE_ASSIGN);
-        String upper = role == null ? "" : role.trim().toUpperCase();
-        Set<String> allowed = Set.of("USER", "TEACHER", "ADMIN", "SUPER");
-        if (!allowed.contains(upper)) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED, "非法角色: " + role);
-        }
+        String upper = normalizeRole(role);
         UserEntity u = requireUserEntity(id);
         if (id.equals(me.userId())) {
             throw new ApiException(ErrorCode.FORBIDDEN, "不能修改自己的角色");
@@ -153,7 +166,70 @@ public class UserService {
         return UserView.from(u);
     }
 
-    // ── helpers ──
+    /** POST /api/users/{id}/reset-password — 重置为随机密码，明文仅返回一次 */
+    public Map<String, Object> resetPassword(AuthPrincipal me, Long id) {
+        requireCan(me, Capability.USER_UPDATE_ALL);
+        UserEntity u = requireUserEntity(id);
+        String pwd = randomPassword();
+        u.setPasswordHash(passwordEncoder.encode(pwd));
+        userMapper.updateById(u);
+        return Map.of("id", String.valueOf(id), "username", u.getUsername(), "password", pwd);
+    }
+
+    // ── internal ──
+
+    private UserView createUserInternal(AuthPrincipal me, Map<String, Object> payload, boolean autoUsername) {
+        String username = str(payload, "username");
+        if ((username == null || username.isBlank()) && !autoUsername) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "用户名不能为空");
+        }
+        if ((username == null || username.isBlank()) && autoUsername) {
+            username = genUsername(str(payload, "realName"));
+        }
+        String finalUsername = username.trim();
+        Long exists = userMapper.selectCount(new LambdaQueryWrapper<UserEntity>()
+                .eq(UserEntity::getUsername, finalUsername));
+        if (exists != null && exists > 0) {
+            if (!autoUsername) {
+                throw new ApiException(ErrorCode.CONFLICT, "用户名已存在");
+            }
+            finalUsername = finalUsername + System.currentTimeMillis() % 100000; // 自动导入冲突时追加后缀
+        }
+
+        String roleRaw = str(payload, "role");
+        List<String> roles = List.of(roleRaw == null || roleRaw.isBlank() ? "USER" : normalizeRole(roleRaw));
+        String realName = str(payload, "realName");
+
+        UserEntity u = new UserEntity();
+        u.setUsername(finalUsername);
+        u.setRealName(realName == null || realName.isBlank() ? finalUsername : realName.trim());
+        u.setHandle(str(payload, "handle"));
+        u.setEmail(blankToNull(str(payload, "email")));
+        u.setStudentNo(blankToNull(str(payload, "studentNo")));
+        u.setClassName(blankToNull(str(payload, "className")));
+        u.setDepartment(blankToNull(str(payload, "department")));
+        u.setPasswordHash(passwordEncoder.encode(randomPassword()));
+        u.setRoles(roles);
+        u.setStatus("active");
+        u.setRating(0);
+        u.setSolved(0);
+        u.setSubmissions(0);
+        u.setRegisteredAt(OffsetDateTime.now());
+        userMapper.insert(u);
+        return UserView.from(u);
+    }
+
+    private static String normalizeRole(String role) {
+        String upper = role == null ? "" : role.trim().toUpperCase();
+        if (!ALLOWED_ROLES.contains(upper)) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "非法角色: " + role);
+        }
+        return upper;
+    }
+
+    private static long defaultZero(Long v) {
+        return v == null ? 0L : v;
+    }
 
     private static String str(Map<String, Object> payload, String key) {
         Object v = payload.get(key);

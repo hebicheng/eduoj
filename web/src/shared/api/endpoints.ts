@@ -1,6 +1,9 @@
 import { http } from './http';
-import type { AckView, AuditLog, Comment, Contest, ContestPersistPayload, Course, Discussion, Homework, Problem, ProblemBankProgress, ProblemListMeta, ProblemSolveEnvelope, Role, RunResult, Solution, Submission, SubmissionSummary, Testcase, TestcaseEntry, User, UserActivityPoint, UserRecentProblem, UserRecommendedProblem, UserStats, UserSubmissionActivity, UserTopicMastery } from '../types';
+import type { AckView, AuditLog, Comment, Contest, ContestPersistPayload, Course, Discussion, Homework, Problem, ProblemBankProgress, ProblemListMeta, ProblemSolveEnvelope, Role, RunResult, Solution, Submission, SubmissionSummary, Testcase, TestcaseEntry, User, UserActivityPoint, UserImportItem, UserListResult, UserRecentProblem, UserRecommendedProblem, UserStats, UserSubmissionActivity, UserTopicMastery } from '../types';
 import { normalizeProblemIdLike } from '../lib/problemIdentity';
+
+/** 用户管理列表查询参数 */
+type UserListQuery = { keyword?: string; role?: string; status?: string; pageNo?: number; pageSize?: number };
 
 type ProblemPatch = Partial<Pick<Problem,
   'displayIndex' | 'title' | 'type' | 'difficulty' | 'tags' | 'statement' | 'source' | 'practiceMode'
@@ -198,8 +201,9 @@ export const api = {
   resolvePlagiarism: (homeworkId: string, pairId: string, action: 'false_positive' | 'violation') =>
     http.post<boolean>(`/api/plagiarism/${homeworkId}/resolve`, { pairId, action }),
 
-  listUsers: (scope: 'all' | 'course' = 'all', courseId?: string) =>
-    scope === 'all' ? http.get<User[]>('/api/users') : http.get<User[]>(`/api/courses/${courseId}/students`),
+  listUsers: (query: UserListQuery = {}) => http.get<UserListResult>('/api/users', query),
+  /** 课程学生列表（保留，供课程模块使用） */
+  listCourseStudents: (courseId: string) => http.get<User[]>(`/api/courses/${courseId}/students`),
   getMyStats: () => http.get<UserStats>('/api/users/me/stats'),
   getMyActivityHeatmap: () => http.get<UserActivityPoint[]>('/api/users/me/activity-heatmap'),
   getMyTopicMastery: () => http.get<UserTopicMastery[]>('/api/users/me/topic-mastery'),
@@ -219,6 +223,9 @@ export const api = {
   updateUser: (targetId: string, patch: Partial<User>) => http.patch<User>(`/api/users/${targetId}`, patch),
   disableUser: (targetId: string, disabled: boolean) => http.post<User>(`/api/users/${targetId}/disable`, { disabled }),
   assignRole: (targetId: string, role: Role) => http.post<User>(`/api/users/${targetId}/roles`, { role }),
+  resetUserPassword: (targetId: string) => http.post<{ id: string; username: string; password: string }>(`/api/users/${targetId}/reset-password`),
+  importUsers: (payload: { users: UserImportItem[] } | { names: string[] }) =>
+    http.post<User[]>('/api/users/import', payload),
 
   systemData: () => http.get<SystemData>('/api/system/config'),
   saveSystemConfig: (patch: Partial<SystemConfig> = {}) => http.patch<SystemConfig>('/api/system/config', patch),

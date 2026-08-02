@@ -90,7 +90,29 @@ export interface User {
   solved: number;
   submissions: number;
   handle?: string;
+  registeredAt?: string;
+  lastLoginAt?: string;
   capabilities?: Capability[] | string[];
+}
+
+/** 用户管理列表响应（分页 + 角色计数 + 页头统计） */
+export interface UserListResult {
+  items: User[];
+  pageNo: number;
+  pageSize: number;
+  total: number;
+  roleCounts: Record<string, number>;
+  stats: { todayNew: number; pending: number };
+}
+
+/** 批量导入条目（对齐后端 /api/users/import 的 users 数组） */
+export interface UserImportItem {
+  realName: string;
+  studentNo?: string;
+  role?: Role;
+  email?: string;
+  className?: string;
+  department?: string;
 }
 
 export interface Problem {

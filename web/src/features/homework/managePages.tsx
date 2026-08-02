@@ -66,7 +66,7 @@ export function TeacherHomeworkPage({ user, toast }: { user: User; toast: ToastF
   const [students, setStudents] = useState<User[]>([]);
   const [code, setCode] = useState<string>('');
   const refresh = () => api.listHomeworks('teaching').then(setHomeworks);
-  useEffect(() => { refresh(); api.listUsers('course', 'c-ds').then(setStudents); }, [user]);
+  useEffect(() => { refresh(); api.listCourseStudents('c-ds').then(setStudents); }, [user]);
   return (
     <div>
       <div className="page-head"><div className="copy"><h2>作业与批改</h2><p>布置作业、批改提交、查看代码查重结果。</p></div><Button className="btn-ghost" icon={<Download />} onClick={() => toast('success', '成绩单已导出')}>导出成绩单</Button></div>

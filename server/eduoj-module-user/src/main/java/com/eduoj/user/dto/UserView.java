@@ -27,6 +27,8 @@ public record UserView(
         int rating,
         int solved,
         int submissions,
+        String registeredAt,
+        String lastLoginAt,
         Set<String> capabilities) {
 
     public static UserView from(UserEntity u) {
@@ -40,6 +42,9 @@ public record UserView(
                 String.valueOf(u.getId()), u.getUsername(), u.getHandle(), u.getRealName(),
                 u.getAvatarText(), u.getEmail(), u.getStudentNo(), u.getClassName(), u.getDepartment(),
                 roles.isEmpty() ? "user" : roles.get(0), roles, u.getStatus(),
-                u.getRating(), u.getSolved(), u.getSubmissions(), caps);
+                u.getRating(), u.getSolved(), u.getSubmissions(),
+                u.getRegisteredAt() == null ? null : u.getRegisteredAt().toString(),
+                u.getLastLoginAt() == null ? null : u.getLastLoginAt().toString(),
+                caps);
     }
 }
