@@ -15,7 +15,7 @@ import {
 import { ProblemsPage, ProblemSolvePage, TeacherProblemsPage, AdminProblemsPage, SuperProblemsPage, ProblemEditPage } from '../features/problems';
 import { ContestsPage, ContestDetailPage, AdminContestsPage, ContestEditPage } from '../features/contests';
 import { HomeworkPage, TeacherHomeworkPage } from '../features/homework';
-import { CourseListPage, CourseDetailPage, SuperCoursesPage, TeacherCoursesPage, AssignmentManagePage, AssignmentDetailPage, CourseEditPage, AssignmentEditPage } from '../features/courses';
+import { CourseListPage, CourseDetailPage, SuperCoursesPage, TeacherCoursesPage, AssignmentDetailPage, CourseEditPage, AssignmentEditPage } from '../features/courses';
 import { SuperUsersPage } from '../features/users';
 import { SuperSystemPage } from '../features/system';
 import { ProfilePage } from '../features/profile';

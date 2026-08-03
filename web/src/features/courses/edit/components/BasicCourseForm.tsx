@@ -1,5 +1,5 @@
 import { KeyRound } from 'lucide-react';
-import { Card } from '../../../../shared/ui';
+import { Card, MarkdownToolbarEditor } from '../../../../shared/ui';
 import type { CourseDraft } from '../types';
 
 export function BasicCourseForm({
@@ -32,12 +32,11 @@ export function BasicCourseForm({
           </label>
           <div className="form-field span-2">
             <span>课程描述</span>
-            <textarea
-              className="input"
-              rows={4}
+            <MarkdownToolbarEditor
+              value={draft.description ?? ''}
+              onChange={(v) => setDraft({ ...draft, description: v })}
               placeholder="课程简介、授课安排等（可选）"
-              value={draft.description}
-              onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+              rows={4}
             />
           </div>
           <div className="form-field span-2">
