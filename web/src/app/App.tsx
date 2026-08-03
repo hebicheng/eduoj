@@ -16,7 +16,6 @@ import { ProblemsPage, ProblemSolvePage, TeacherProblemsPage, AdminProblemsPage,
 import { ContestsPage, ContestDetailPage, AdminContestsPage, ContestEditPage } from '../features/contests';
 import { HomeworkPage, TeacherHomeworkPage } from '../features/homework';
 import { CourseListPage, CourseDetailPage, SuperCoursesPage } from '../features/courses';
-import { TeacherDashboard } from '../features/analytics';
 import { SuperUsersPage } from '../features/users';
 import { SuperSystemPage } from '../features/system';
 import { ProfilePage } from '../features/profile';
@@ -337,7 +336,6 @@ function pageMeta(route: string): PageMeta {
   if (path === '/teacher/problems/new') return { title: '新建题目', crumb: '教师', capability: 'problem.course.create' };
   if (path.startsWith('/teacher/problems')) return { title: '我的题目', crumb: '教师', capability: 'problem.course.create' };
   if (path.startsWith('/teacher/homework')) return { title: '作业与批改', crumb: '教师', capability: 'homework.create.own' };
-  if (path.startsWith('/teacher')) return { title: '教学看板', crumb: '教师', capability: 'course.analytics.read.own' };
   if (path.startsWith('/admin/contests/') && path.includes('/problems/')) return { title: '编辑比赛题', crumb: '出题管理', capability: 'contest.create.own' };
   if (path.startsWith('/admin/problems/') && path.endsWith('/edit')) return { title: '编辑题目', crumb: '出题管理', capability: 'problem.create.own' };
   if (path === '/admin/problems/new') return { title: '新建题目', crumb: '出题管理', capability: 'problem.create.own' };
@@ -380,7 +378,6 @@ function renderPage(route: string, user: User, toast: (type: Toast['type'], mess
   if (path.startsWith('/profile')) return <ProfilePage user={user} />;
   if (path.startsWith('/teacher/problems')) return <TeacherProblemsPage user={user} toast={toast} />;
   if (path.startsWith('/teacher/homework')) return <TeacherHomeworkPage user={user} toast={toast} />;
-  if (path.startsWith('/teacher')) return <TeacherDashboard user={user} toast={toast} />;
   if (path.startsWith('/admin/problems')) return <AdminProblemsPage user={user} toast={toast} />;
   if (path === '/admin/contests/new') return <ContestEditPage user={user} contestId="new" toast={toast} />;
   if (path.startsWith('/admin/contests/') && path.endsWith('/edit')) return <ContestEditPage user={user} contestId={path.split('/')[3] ?? ''} toast={toast} />;
