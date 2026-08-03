@@ -109,7 +109,7 @@ export function problemContextNote(mode: ProblemMode) {
 /** 前端 route mode → 后端 API contextType。课程考试路径 mode=exam，实际复用 contest 引擎。 */
 export function apiContextType(mode: ProblemMode): ProblemMode | undefined {
   if (mode === 'public') return undefined;
-  if (mode === 'exam') return 'contest';
+  // 课程考试由 course 模块 CourseProblemSolveContextHandler 承接（docs/16），不再映射为 contest
   return mode;
 }
 

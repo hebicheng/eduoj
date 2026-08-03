@@ -15,7 +15,7 @@ import {
 import { ProblemsPage, ProblemSolvePage, TeacherProblemsPage, AdminProblemsPage, SuperProblemsPage, ProblemEditPage } from '../features/problems';
 import { ContestsPage, ContestDetailPage, AdminContestsPage, ContestEditPage } from '../features/contests';
 import { HomeworkPage, TeacherHomeworkPage } from '../features/homework';
-import { CourseListPage, CourseDetailPage, SuperCoursesPage, TeacherCoursesPage, CourseManagePage, AssignmentManagePage } from '../features/courses';
+import { CourseListPage, CourseDetailPage, SuperCoursesPage, TeacherCoursesPage, CourseManagePage, AssignmentManagePage, AssignmentDetailPage } from '../features/courses';
 import { SuperUsersPage } from '../features/users';
 import { SuperSystemPage } from '../features/system';
 import { ProfilePage } from '../features/profile';
@@ -166,22 +166,22 @@ export function App() {
       );
     }
     if (subType === 'homework' && subId) {
-      // /courses/:id/homework/:hwId → 作业详情
+      // /courses/:id/homework/:hwId → 作业详情（真实后端）
       return (
         <>
           <AppShell user={currentUser} route={route} title="作业详情" crumb="学习" onLogout={logout} onSearch={(keyword) => toast('info', keyword ? `搜索：${keyword}` : '请输入搜索关键字')}>
-            <HomeworkPage user={currentUser} courseId={courseId} homeworkId={subId} toast={toast} />
+            <AssignmentDetailPage user={currentUser} courseId={courseId} assignmentId={subId} mode="homework" toast={toast} />
           </AppShell>
           <Toasts toasts={toasts} onClose={(id) => setToasts((items) => items.filter((item) => item.id !== id))} />
         </>
       );
     }
     if (subType === 'exam' && subId) {
-      // /courses/:id/exam/:examId → 考试详情(复用 ContestDetailPage，与比赛一致体验)
+      // /courses/:id/exam/:examId → 考试详情（真实后端，题目列表+入场）
       return (
         <>
           <AppShell user={currentUser} route={route} title="考试详情" crumb="学习" onLogout={logout} onSearch={(keyword) => toast('info', keyword ? `搜索：${keyword}` : '请输入搜索关键字')}>
-            <ContestDetailPage user={currentUser} contestId={subId} courseId={courseId} toast={toast} />
+            <AssignmentDetailPage user={currentUser} courseId={courseId} assignmentId={subId} mode="exam" toast={toast} />
           </AppShell>
           <Toasts toasts={toasts} onClose={(id) => setToasts((items) => items.filter((item) => item.id !== id))} />
         </>
