@@ -19,6 +19,8 @@ export default defineConfig({
       '/api/users': { target: 'http://localhost:8081', changeOrigin: true },
       '/api/problems': { target: 'http://localhost:8081', changeOrigin: true },
       '/api/contests': { target: 'http://localhost:8081', changeOrigin: true },
+      '/api/courses': { target: 'http://localhost:8081', changeOrigin: true },
+      '/api/assignments': { target: 'http://localhost:8081', changeOrigin: true },
       '/api/discussions': { target: 'http://localhost:8081', changeOrigin: true },
       '/api/solutions': { target: 'http://localhost:8081', changeOrigin: true },
       '/api/submissions': { target: 'http://localhost:8081', changeOrigin: true },

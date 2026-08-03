@@ -724,14 +724,44 @@ export interface RunResult {
 export interface Course {
   id: string;
   name: string;
-  code?: string;
-  term?: string;
-  teacherIds: string[];
-  studentIds: string[];
-  status: 'active' | 'archived' | string;
-  progress?: number;
-  score?: number;
   description?: string;
+  joinCode: string;
+  visibility: 'public' | 'private' | string;
+  status: 'draft' | 'published' | 'archived' | string;
+  ownerId: string;
+  ownerName?: string;
+  myRole?: 'owner' | 'teacher' | 'student' | null;
+  memberCount: number;
+  createdAt?: string;
+}
+
+/** 课程成员 */
+export interface CourseMember {
+  userId: string;
+  role: 'owner' | 'teacher' | 'student' | string;
+  realName?: string;
+  joinedAt?: string;
+}
+
+/** 作业/考试活动 */
+export interface Assignment {
+  id: string;
+  courseId: string;
+  type: 'homework' | 'exam';
+  title: string;
+  description?: string;
+  status: 'draft' | 'published' | 'closed' | 'graded' | string;
+  startsAt?: string;
+  endsAt?: string;
+  activityId: string;
+  problemCount: number;
+}
+
+/** 作业/考试题单条目 */
+export interface AssignmentProblem {
+  label: string;
+  problemId: string;
+  title?: string;
 }
 
 export interface Homework {

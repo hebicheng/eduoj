@@ -1,4 +1,3 @@
-import { courseHandlers } from './courses';
 import { homeworkHandlers } from './homeworks';
 import { systemHandlers } from './system';
 
@@ -11,7 +10,8 @@ import { systemHandlers } from './system';
  */
 export const handlers = [
   // problem + submission + contest + users 已接真实后端，MSW 不再拦截（见 vite.config.ts）
-  ...courseHandlers,
+  // 课程域已接真实后端（/api/courses → Vite proxy → :8081），MSW 不再拦截
+  // 作业 mock 保留（旧教师作业页 /api/homeworks 仍在使用，待迁移后清理）
   ...homeworkHandlers,
   ...systemHandlers,
 ];

@@ -227,6 +227,7 @@ const studentNav: NavItem[] = [
 
 const teacherNav: NavItem[] = [
   { label: '我的题目', path: '/teacher/problems', icon: FileText, capability: 'problem.course.create' },
+  { label: '我的课程', path: '/teacher/courses', icon: GraduationCap, capability: 'course.create.own' },
   { label: '作业与批改', path: '/teacher/homework', icon: ClipboardCheck, capability: 'homework.create.own' },
 ];
 
