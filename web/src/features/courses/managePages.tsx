@@ -59,7 +59,7 @@ export function SuperCoursesPage({ user, toast }: { user: User; toast: ToastFn }
           <tbody>
             {visible.map((course) => (
               <tr key={course.id}>
-                <td><a className="title" href={`/super/courses/${course.id}`}>{course.name}</a></td>
+                <td><a className="title" href={`/super/courses/${course.id}/edit`}>{course.name}</a></td>
                 <td>{course.ownerName || '-'}</td>
                 <td className="num">{course.memberCount}</td>
                 <td><Badge tone={STATUS_TONE[course.status] ?? 'gray'}>{course.status}</Badge></td>

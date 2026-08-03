@@ -755,6 +755,12 @@ export interface Assignment {
   endsAt?: string;
   activityId: string;
   problemCount: number;
+  /** 截止后允许提交（逾期标记） */
+  allowLate?: boolean;
+  /** 提交次数上限（空 = 不限） */
+  maxSubmissions?: number;
+  /** 考试模式：固定时间窗 + 入场计时 */
+  examMode?: boolean;
 }
 
 /** 作业/考试题单条目 */

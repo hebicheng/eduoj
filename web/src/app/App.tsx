@@ -15,7 +15,7 @@ import {
 import { ProblemsPage, ProblemSolvePage, TeacherProblemsPage, AdminProblemsPage, SuperProblemsPage, ProblemEditPage } from '../features/problems';
 import { ContestsPage, ContestDetailPage, AdminContestsPage, ContestEditPage } from '../features/contests';
 import { HomeworkPage, TeacherHomeworkPage } from '../features/homework';
-import { CourseListPage, CourseDetailPage, SuperCoursesPage, TeacherCoursesPage, CourseManagePage, AssignmentManagePage, AssignmentDetailPage } from '../features/courses';
+import { CourseListPage, CourseDetailPage, SuperCoursesPage, TeacherCoursesPage, AssignmentManagePage, AssignmentDetailPage, CourseEditPage } from '../features/courses';
 import { SuperUsersPage } from '../features/users';
 import { SuperSystemPage } from '../features/system';
 import { ProfilePage } from '../features/profile';
@@ -381,7 +381,9 @@ function renderPage(route: string, user: User, toast: (type: Toast['type'], mess
   if (path.startsWith('/submissions')) return <SubmissionsPage user={user} />;
   if (path.startsWith('/profile')) return <ProfilePage user={user} />;
   if (path.startsWith('/teacher/courses/') && path.includes('/assignments/')) return <AssignmentManagePage user={user} toast={toast} assignmentId={path.split('/')[5] ?? ''} />;
-  if (path.startsWith('/teacher/courses/') && path.split('/').length > 3) return <CourseManagePage user={user} toast={toast} courseId={path.split('/')[3] ?? ''} />;
+  if (path === '/teacher/courses/new') return <CourseEditPage user={user} courseId="new" toast={toast} />;
+  if (path.startsWith('/teacher/courses/') && path.endsWith('/edit')) return <CourseEditPage user={user} courseId={path.split('/')[3] ?? ''} toast={toast} />;
+  if (path.startsWith('/teacher/courses/') && path.split('/').length > 3) return <CourseEditPage user={user} courseId={path.split('/')[3] ?? ''} toast={toast} />;
   if (path.startsWith('/teacher/courses')) return <TeacherCoursesPage user={user} toast={toast} />;
   if (path.startsWith('/teacher/problems')) return <TeacherProblemsPage user={user} toast={toast} />;
   if (path.startsWith('/teacher/homework')) return <TeacherHomeworkPage user={user} toast={toast} />;
@@ -393,7 +395,8 @@ function renderPage(route: string, user: User, toast: (type: Toast['type'], mess
   if (path.startsWith('/super/problems')) return <SuperProblemsPage user={user} toast={toast} />;
   if (path.startsWith('/super/contests/') && path.endsWith('/edit')) return <ContestEditPage user={user} contestId={path.split('/')[3] ?? ''} toast={toast} superMode />;
   if (path.startsWith('/super/contests')) return <AdminContestsPage user={user} toast={toast} superMode />;
-  if (path.startsWith('/super/courses/') && path.split('/').length > 3) return <CourseManagePage user={user} toast={toast} courseId={path.split('/')[3] ?? ''} />;
+  if (path.startsWith('/super/courses/') && path.endsWith('/edit')) return <CourseEditPage user={user} courseId={path.split('/')[3] ?? ''} toast={toast} superMode />;
+  if (path.startsWith('/super/courses/') && path.split('/').length > 3) return <CourseEditPage user={user} courseId={path.split('/')[3] ?? ''} toast={toast} superMode />;
   if (path.startsWith('/super/courses')) return <SuperCoursesPage user={user} toast={toast} />;
   if (path.startsWith('/super/system')) return <SuperSystemPage user={user} toast={toast} />;
   if (!isKnownRoute(route)) return <NotFoundPage />;
