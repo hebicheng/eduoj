@@ -11,13 +11,12 @@ import { session } from '../shared/auth';
 import { AppShell, Button, EmptyState, Toasts } from '../shared/ui';
 import {
   StudentDashboard,
-  AdminDashboard,
 } from '../features/dashboard';
 import { ProblemsPage, ProblemSolvePage, TeacherProblemsPage, AdminProblemsPage, SuperProblemsPage, ProblemEditPage } from '../features/problems';
 import { ContestsPage, ContestDetailPage, AdminContestsPage, ContestEditPage } from '../features/contests';
 import { HomeworkPage, TeacherHomeworkPage } from '../features/homework';
 import { CourseListPage, CourseDetailPage, SuperCoursesPage } from '../features/courses';
-import { TeacherDashboard, SuperAnalyticsPage } from '../features/analytics';
+import { TeacherDashboard } from '../features/analytics';
 import { SuperUsersPage } from '../features/users';
 import { SuperSystemPage } from '../features/system';
 import { ProfilePage } from '../features/profile';
@@ -344,14 +343,12 @@ function pageMeta(route: string): PageMeta {
   if (path === '/admin/problems/new') return { title: '新建题目', crumb: '出题管理', capability: 'problem.create.own' };
   if (path.startsWith('/admin/problems')) return { title: '我的题目', crumb: '出题管理', capability: 'problem.create.own' };
   if (path.startsWith('/admin/contests')) return { title: '我的比赛', crumb: '出题管理', capability: 'contest.create.own' };
-  if (path.startsWith('/admin')) return { title: '出题工作台', crumb: '出题管理', capability: 'problem.create.own' };
   if (path.startsWith('/super/users')) return { title: '用户管理', crumb: '超级管理员', capability: 'user.list.all' };
   if (path.startsWith('/super/contests/') && path.includes('/problems/')) return { title: '编辑比赛题', crumb: '超级管理员', capability: 'contest.manage.all' };
   if (path.startsWith('/super/problems/') && path.endsWith('/edit')) return { title: '编辑题目', crumb: '超级管理员', capability: 'problem.manage.all' };
   if (path.startsWith('/super/problems')) return { title: '全站题目', crumb: '超级管理员', capability: 'problem.manage.all' };
   if (path.startsWith('/super/contests')) return { title: '全站比赛', crumb: '超级管理员', capability: 'contest.manage.all' };
   if (path.startsWith('/super/courses')) return { title: '全站课程', crumb: '超级管理员', capability: 'course.manage.all' };
-  if (path.startsWith('/super/analytics')) return { title: '教学监督', crumb: '超级管理员', capability: 'course.manage.all' };
   if (path.startsWith('/super/system')) return { title: '系统设置', crumb: '超级管理员', capability: 'system.config.manage' };
   return { title: '工作台', crumb: '学习' };
 }
@@ -388,13 +385,11 @@ function renderPage(route: string, user: User, toast: (type: Toast['type'], mess
   if (path === '/admin/contests/new') return <ContestEditPage user={user} contestId="new" toast={toast} />;
   if (path.startsWith('/admin/contests/') && path.endsWith('/edit')) return <ContestEditPage user={user} contestId={path.split('/')[3] ?? ''} toast={toast} />;
   if (path.startsWith('/admin/contests')) return <AdminContestsPage user={user} toast={toast} />;
-  if (path.startsWith('/admin')) return <AdminDashboard user={user} toast={toast} />;
   if (path.startsWith('/super/users')) return <SuperUsersPage user={user} toast={toast} />;
   if (path.startsWith('/super/problems')) return <SuperProblemsPage user={user} toast={toast} />;
   if (path.startsWith('/super/contests/') && path.endsWith('/edit')) return <ContestEditPage user={user} contestId={path.split('/')[3] ?? ''} toast={toast} superMode />;
   if (path.startsWith('/super/contests')) return <AdminContestsPage user={user} toast={toast} superMode />;
   if (path.startsWith('/super/courses')) return <SuperCoursesPage user={user} toast={toast} />;
-  if (path.startsWith('/super/analytics')) return <SuperAnalyticsPage toast={toast} />;
   if (path.startsWith('/super/system')) return <SuperSystemPage user={user} toast={toast} />;
   if (!isKnownRoute(route)) return <NotFoundPage />;
   return <StudentDashboard user={user} toast={toast} />;

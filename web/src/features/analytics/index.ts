@@ -1,1 +1,1 @@
-export { SuperAnalyticsPage, TeacherDashboard } from './pages';
+export { TeacherDashboard } from './pages';

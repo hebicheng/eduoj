@@ -232,7 +232,6 @@ const teacherNav: NavItem[] = [
 ];
 
 const adminNav: NavItem[] = [
-  { label: '出题工作台', path: '/admin', icon: LayoutDashboard, capability: 'problem.create.own' },
   { label: '我的题目', path: '/admin/problems', icon: FileText, capability: 'problem.create.own' },
   { label: '我的比赛', path: '/admin/contests', icon: Trophy, capability: 'contest.create.own' },
 ];
@@ -242,7 +241,6 @@ const superNav: NavItem[] = [
   { label: '全站题目', path: '/super/problems', icon: FileText, capability: 'problem.manage.all' },
   { label: '全站比赛', path: '/super/contests', icon: Trophy, capability: 'contest.manage.all' },
   { label: '全站课程', path: '/super/courses', icon: Building2, capability: 'course.manage.all' },
-  { label: '教学监督', path: '/super/analytics', icon: Gauge, capability: 'course.manage.all' },
   { label: '系统设置', path: '/super/system', icon: Settings, capability: 'system.config.manage' },
 ];
 

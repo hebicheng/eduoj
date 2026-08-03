@@ -110,14 +110,3 @@ export function TeacherDashboard({ user, toast }: { user: User; toast: ToastFn }
     </div>
   );
 }
-
-export function SuperAnalyticsPage({ toast }: { toast: ToastFn }) {
-  return (
-    <div className="grid">
-      <div className="page-head"><div className="copy"><h2>教学监督</h2><p>全校教学完成率、知识点掌握和异常班级跟踪。</p></div><Button className="btn-ghost btn-sm" icon={<Download />} onClick={() => toast('success', '学情报告已导出')}>导出学情报告</Button><Button className="btn-primary btn-sm" icon={<FilePlus2 />} onClick={() => toast('success', '督导任务已创建')}>新建督导任务</Button></div>
-      <div className="toolbar"><div className="segmented"><button className="active">全校</button><button>学院</button><button>课程</button><button>班级</button></div><select className="select" style={{ maxWidth: 170 }}><option>2026 春</option></select><div className="segmented"><button>本周</button><button className="active">本月</button><button>本学期</button><button>自定义</button></div></div>
-      <div className="metric-grid"><Metric icon={<Users />} label="活跃学生" value={8240} /><Metric icon={<BookOpen />} label="活跃课程" value={64} /><Metric icon={<ClipboardCheck />} label="作业完成率" value={82} suffix="%" /><Metric icon={<TriangleAlert />} label="风险班级" value={6} /></div>
-      <div className="split"><Card><CardHeader title="学院知识点热力图" icon={<Gauge style={{ color: 'var(--brand)' }} />} /><div className="card-bd"><div className="heat-grid">{Array.from({ length: 80 }).map((_, i) => <span key={i} className={`heat-cell lv${(i % 4) + 1}`} />)}</div></div></Card><Card><CardHeader title="教师工作量概览" action={<button className="filter-pill">查看全部教师</button>} /><div className="card-bd grid">{['王建国', '李教务', '赵海'].map((name, i) => <div className="work-item" key={name}><div><b>{name}</b><p className="muted">课程 {2 + i} 门 · 作业 {8 + i * 2} 次</p></div><Button className="btn-sm btn-ghost" icon={<Eye />}>查看详情</Button></div>)}</div></Card></div>
-    </div>
-  );
-}
