@@ -135,9 +135,15 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
     }
   };
 
-  useEffect(() => { load(1, roleTab, statusFilter, keyword); }, [roleTab, statusFilter, keyword, page, user.id]);
+  useEffect(() => { load(page, roleTab, statusFilter, keyword); }, [roleTab, statusFilter, keyword, page, user.id]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  // 增删改后刷新：回到第 1 页并重新加载
+  const refreshAfterMutation = () => {
+    if (page === 1) load(1, roleTab, statusFilter, keyword);
+    else setPage(1);
+  };
 
   const createOne = async (values: { realName: string; studentNo?: string; email?: string; role: Role; className?: string; password?: string }) => {
     try {
@@ -152,7 +158,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
       });
       toast('success', '账号已创建');
       setAddOpen(false);
-      load(1, roleTab, statusFilter, keyword);
+      refreshAfterMutation();
     } catch {
       toast('error', '创建失败，用户名可能已存在');
     }
@@ -181,7 +187,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
     try {
       const res = await api.importUsers({ users: importItems });
       setImportResult(res);
-      load(1, roleTab, statusFilter, keyword);
+      refreshAfterMutation();
       if (res.failures.length === 0) {
         toast('success', `成功导入 ${res.success.length} 名用户`);
       } else {
@@ -324,7 +330,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
       <Modal title="编辑用户" open={!!editing} onClose={() => setEditing(null)}>
         {editing ? (
           <EditForm key={editing.id} target={editing} currentUserId={user.id} toast={toast}
-            onChanged={(updated) => { setEditing(updated); load(page, roleTab, statusFilter, keyword); }}
+            onChanged={(updated) => { setEditing(updated); refreshAfterMutation(); }}
             onResetPassword={async () => {
               const res = await api.resetUserPassword(editing.id);
               setResetResult({ username: res.username, password: res.password });
@@ -378,6 +384,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
             </Button>
           </div>
         ) : (
+        <>
         <div className="import-zone" onClick={() => fileRef.current?.click()}>
           <Upload />
           <b>点击选择 CSV 文件</b>
@@ -404,7 +411,8 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
               <Button className="btn-primary btn-sm" icon={<Upload />} onClick={doImport}>导入 {importItems.length} 人</Button>
             </div>
           </>
-        )}
+        ) : null}
+        </>
         )}
       </Modal>
     </div>
