@@ -88,7 +88,8 @@ public class AssignmentService {
                 a.getType(), a.getTitle(), a.getDescription(), a.getStatus(),
                 a.getStartsAt() == null ? null : a.getStartsAt().toString(),
                 a.getEndsAt() == null ? null : a.getEndsAt().toString(),
-                a.getActivityId(), (int) problemCount);
+                a.getActivityId(), (int) problemCount,
+                a.getAllowLate() == null ? Boolean.TRUE : a.getAllowLate(), a.getMaxSubmissions());
     }
 
     // ── 查询 ──
@@ -139,6 +140,9 @@ public class AssignmentService {
         a.setStartsAt(parseTime(payload.get("startsAt")));
         a.setEndsAt(payload.get("endAt") == null ? null : parseTime(payload.get("endAt")));
         a.setActivityId(activityId);
+        a.setAllowLate(payload.get("allowLate") == null ? Boolean.TRUE : Boolean.parseBoolean(String.valueOf(payload.get("allowLate"))));
+        Object maxSub = payload.get("maxSubmissions");
+        a.setMaxSubmissions(maxSub == null || String.valueOf(maxSub).isBlank() ? null : Integer.parseInt(String.valueOf(maxSub)));
         a.setCreatedBy(me.userId());
         a.setCreatedAt(OffsetDateTime.now());
         assignmentMapper.insert(a);
@@ -159,6 +163,11 @@ public class AssignmentService {
         }
         if (payload.containsKey("startsAt")) a.setStartsAt(parseTime(payload.get("startsAt")));
         if (payload.containsKey("endAt")) a.setEndsAt(parseTime(payload.get("endAt")));
+        if (payload.containsKey("allowLate")) a.setAllowLate(Boolean.parseBoolean(String.valueOf(payload.get("allowLate"))));
+        if (payload.containsKey("maxSubmissions")) {
+            Object maxSub = payload.get("maxSubmissions");
+            a.setMaxSubmissions(maxSub == null || String.valueOf(maxSub).isBlank() ? null : Integer.parseInt(String.valueOf(maxSub)));
+        }
         assignmentMapper.updateById(a);
         return toView(a);
     }

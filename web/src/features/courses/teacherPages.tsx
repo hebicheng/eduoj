@@ -160,7 +160,7 @@ export function CourseManagePage({ user, toast, courseId }: { user: User; toast:
             <tbody>
               {(tab === 'homework' ? homeworkList : examList).map((a) => (
                 <tr key={a.id}>
-                  <td className="title">{a.title}</td>
+                  <td><a className="title" href={`/teacher/courses/${courseId}/assignments/${a.id}`}>{a.title}</a></td>
                   <td className="muted t-sm">{a.startsAt ? a.startsAt.slice(0, 16).replace('T', ' ') : '-'} ~ {a.endsAt ? a.endsAt.slice(0, 16).replace('T', ' ') : '-'}</td>
                   <td className="num">{a.problemCount}</td>
                   <td><Badge tone={STATUS_TONE[a.status] ?? 'gray'}>{a.status}</Badge></td>

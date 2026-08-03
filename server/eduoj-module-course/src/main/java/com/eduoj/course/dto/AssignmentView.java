@@ -13,5 +13,7 @@ public record AssignmentView(
         String startsAt,
         String endsAt,
         String activityId,
-        int problemCount) {
+        int problemCount,
+        Boolean allowLate,
+        Integer maxSubmissions) {
 }

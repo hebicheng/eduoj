@@ -26,6 +26,10 @@ public class AssignmentEntity {
     private OffsetDateTime endsAt;
     /** 引用比赛引擎活动 id（字符串，如 ct-xxx；阶段2 ActivityEngineFacade 打通后使用） */
     private String activityId;
+    /** 截止后是否允许提交（逾期标记） */
+    private Boolean allowLate;
+    /** 提交次数上限（null 不限） */
+    private Integer maxSubmissions;
     private Long createdBy;
     private OffsetDateTime createdAt;
 }
