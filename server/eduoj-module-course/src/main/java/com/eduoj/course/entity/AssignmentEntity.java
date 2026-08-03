@@ -24,8 +24,8 @@ public class AssignmentEntity {
     private String status;
     private OffsetDateTime startsAt;
     private OffsetDateTime endsAt;
-    /** 引用比赛引擎活动配置（阶段2 ActivityEngineFacade 打通后使用） */
-    private Long activityId;
+    /** 引用比赛引擎活动 id（字符串，如 ct-xxx；阶段2 ActivityEngineFacade 打通后使用） */
+    private String activityId;
     private Long createdBy;
     private OffsetDateTime createdAt;
 }
