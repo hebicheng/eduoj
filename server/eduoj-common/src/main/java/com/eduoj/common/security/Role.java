@@ -23,7 +23,7 @@ public enum Role {
                 Capability.CONTEST_ENTER, Capability.CONTEST_SUBMIT,
                 Capability.CONTEST_STANDING_READ, Capability.CONTEST_VIRTUAL_JOIN,
                 Capability.COURSE_READ_JOINED, Capability.HOMEWORK_READ_JOINED,
-                Capability.HOMEWORK_SUBMIT);
+                Capability.HOMEWORK_SUBMIT, Capability.EXAM_TAKE_JOINED);
         return switch (role) {
             case USER -> common;
             case TEACHER -> union(common, Set.of(
@@ -36,7 +36,7 @@ public enum Role {
                     Capability.COURSE_STUDENT_REMOVE_OWN, Capability.COURSE_ANALYTICS_READ_OWN,
                     Capability.HOMEWORK_CREATE_OWN, Capability.HOMEWORK_UPDATE_OWN,
                     Capability.HOMEWORK_PUBLISH_OWN, Capability.HOMEWORK_GRADE_OWN,
-                    Capability.HOMEWORK_EXPORT_OWN,
+                    Capability.HOMEWORK_EXPORT_OWN, Capability.EXAM_MANAGE_OWN,
                     Capability.PLAGIARISM_RUN_OWN, Capability.PLAGIARISM_RESOLVE_OWN,
                     Capability.USER_LIST_COURSE, Capability.USER_CREATE_COURSE,
                     Capability.USER_RESET_COURSE));
@@ -49,12 +49,12 @@ public enum Role {
                     Capability.CONTEST_CREATE_OWN, Capability.CONTEST_UPDATE_OWN,
                     Capability.CONTEST_DELETE_OWN, Capability.CONTEST_FREEZE_OWN,
                     Capability.CONTEST_EXPORT_OWN,
-                    Capability.COURSE_MANAGE_ALL,
                     Capability.USER_LIST_ALL, Capability.USER_CREATE_ALL,
                     Capability.USER_UPDATE_ALL, Capability.USER_DISABLE_ALL));
             case SUPER -> union(defaultCapabilities(ADMIN), Set.of(
                     Capability.PROBLEM_REVIEW_PUBLIC, Capability.PROBLEM_MANAGE_ALL,
-                    Capability.CONTEST_MANAGE_ALL,
+                    Capability.CONTEST_MANAGE_ALL, Capability.COURSE_MANAGE_ALL,
+                    Capability.EXAM_MANAGE_ALL,
                     Capability.ROLE_ASSIGN,
                     Capability.SYSTEM_CONFIG_MANAGE, Capability.JUDGE_NODE_MANAGE,
                     Capability.AUDIT_READ_ALL, Capability.BACKUP_MANAGE));

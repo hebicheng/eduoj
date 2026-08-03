@@ -63,6 +63,9 @@ public final class Capability {
     public static final String HOMEWORK_EXPORT_OWN = "homework.export.own";
     public static final String PLAGIARISM_RUN_OWN = "plagiarism.run.own";
     public static final String PLAGIARISM_RESOLVE_OWN = "plagiarism.resolve.own";
+    public static final String EXAM_MANAGE_OWN = "exam.manage.own";
+    public static final String EXAM_TAKE_JOINED = "exam.take.joined";
+    public static final String EXAM_MANAGE_ALL = "exam.manage.all";
 
     // user / role(05)
     public static final String USER_LIST_COURSE = "user.list.course";

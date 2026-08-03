@@ -1,0 +1,15 @@
+package com.eduoj.course.mapper;
+
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.eduoj.course.entity.CourseEntity;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+
+@Mapper
+public interface CourseMapper extends BaseMapper<CourseEntity> {
+
+    /** 跨模块只读取 users 表姓名（课程 owner 展示用，避免依赖 module-user） */
+    @Select("SELECT real_name FROM users WHERE id = #{id}")
+    String findUserName(@Param("id") Long id);
+}
