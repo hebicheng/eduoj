@@ -762,6 +762,7 @@ export interface AssignmentProblem {
   label: string;
   problemId: string;
   title?: string;
+  score?: number | null;
 }
 
 export interface Homework {

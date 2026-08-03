@@ -66,6 +66,6 @@ public interface ActivityEngineFacade {
     }
 
     /** 活动题单条目 */
-    record ActivityProblemView(String label, String problemId, String title) {
+    record ActivityProblemView(String label, String problemId, String title, Integer score) {
     }
 }

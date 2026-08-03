@@ -68,7 +68,7 @@ public class ActivityEngineFacadeImpl implements ActivityEngineFacade {
     @Override
     public List<ActivityProblemView> listProblems(String activityId) {
         return contestService.listProblems(0L, true, activityId).stream()
-                .map(p -> new ActivityProblemView(p.getLabel(), p.getProblemId(), p.getAliasTitle()))
+                .map(p -> new ActivityProblemView(p.getLabel(), p.getProblemId(), p.getAliasTitle(), p.getScore()))
                 .toList();
     }
 

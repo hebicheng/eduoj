@@ -1,7 +1,7 @@
-import { ArrowLeft, Check, ClipboardCheck, FileDown, Gauge, KeyRound, ListChecks, Plus, Save, Search, Send, Settings, Trash2 } from 'lucide-react';
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, ClipboardCheck, FileDown, FilePlus2, Gauge, KeyRound, ListChecks, Plus, Save, Search, Send, Settings, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
-import { Badge, Button, Card, EmptyState, Modal } from '../../shared/ui';
+import { Badge, Button, Card, Drawer, EmptyState, Modal } from '../../shared/ui';
 import type { Assignment, AssignmentProblem, Course, Problem, User } from '../../shared/types';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
@@ -13,7 +13,7 @@ const STATUS_META: Record<string, { label: string; tone: string }> = {
   graded: { label: '已发布成绩', tone: 'ac' },
 };
 
-/** 作业/考试管理页：题目 / 配置 / 成绩 / 监考（状态驱动交互） */
+/** 作业/考试管理页：题目 / 配置 / 成绩 / 监考（对齐比赛编辑页模式） */
 export function AssignmentManagePage({ user, toast, assignmentId }: { user: User; toast: ToastFn; assignmentId: string }) {
   const [assignment, setAssignment] = useState<Assignment | null>(null);
   const [course, setCourse] = useState<Course | null>(null);
@@ -58,7 +58,8 @@ export function AssignmentManagePage({ user, toast, assignmentId }: { user: User
           <Button className="btn-primary btn-sm" icon={<Send />}
             disabled={problems.length === 0}
             onClick={() => setConfirm({
-              title: `发布${label}`, detail: problems.length === 0 ? '请先添加题目再发布。' : `发布后学生即可看到并参与（当前 ${problems.length} 题）。`,
+              title: `发布${label}`,
+              detail: problems.length === 0 ? '请先添加题目再发布。' : `发布后学生即可看到并参与（当前 ${problems.length} 题，按题目自带测试样例计分）。`,
               action: async () => { await api.publishAssignment(assignmentId); toast('success', `${label}已发布`); load(); },
             })}>
             {problems.length === 0 ? '请先添加题目' : `发布${label}`}
@@ -76,13 +77,13 @@ export function AssignmentManagePage({ user, toast, assignmentId }: { user: User
         <div className="empty-state" style={{ marginBottom: 14 }}>
           <Settings />
           <b>先给{label}配置题目</b>
-          <span>从题库选择题目（可多选）或新建题目，配置完成后即可发布。</span>
+          <span>从公共题库或私有题库导入题目（分值随题目测试样例自动同步），配置完成后即可发布。</span>
         </div>
       ) : null}
 
       <div className="toolbar">
         <div className="tabs">
-          <button className={tab === 'problems' ? 'active' : ''} onClick={() => setTab('problems')}>题目 <span className="tag-num">{problems.length}</span></button>
+          <button className={tab === 'problems' ? 'active' : ''} onClick={() => setTab('problems')}>题目 <span className="cnt">{problems.length}</span></button>
           <button className={tab === 'config' ? 'active' : ''} onClick={() => setTab('config')}>配置</button>
           <button className={tab === 'scores' ? 'active' : ''} onClick={() => setTab('scores')}>成绩</button>
           {isExam ? <button className={tab === 'proctor' ? 'active' : ''} onClick={() => setTab('proctor')}>监考</button> : null}
@@ -116,97 +117,165 @@ function ConfirmModal({ open, title, detail, onCancel, onConfirm }: {
   );
 }
 
-/* ── 题目管理 ── */
+/* ── 题目管理（对齐比赛赛题配置：题库导入 Drawer + 满分只读） ── */
+
+const PAGE_SIZE = 10;
+function nextLabel(index: number) {
+  return String.fromCharCode(65 + (index % 26)); // A, B, C...
+}
+function totalPagesOf(total: number) {
+  return Math.max(1, Math.ceil(total / PAGE_SIZE));
+}
+function paginationItems(page: number, totalPages: number): Array<number | 'ellipsis'> {
+  if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+  return [1, 2, 3, 'ellipsis', totalPages].filter((v, i, arr) => arr.indexOf(v) === i);
+}
 
 function ProblemsTab({ assignmentId, problems, canManage, toast, reload }: {
   assignmentId: string; problems: AssignmentProblem[]; canManage: boolean; toast: ToastFn; reload: () => void;
 }) {
-  const [pickOpen, setPickOpen] = useState(false);
-  const [keyword, setKeyword] = useState('');
-  const [pool, setPool] = useState<Problem[]>([]);
-  const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [picking, setPicking] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryTab, setLibraryTab] = useState<'public' | 'private'>('public');
+  const [page, setPage] = useState(1);
+  const [items, setItems] = useState<Problem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [workingId, setWorkingId] = useState<string | null>(null);
 
-  const searchPool = async () => {
-    setPicking(true);
+  const existingIds = new Set(problems.map((p) => Number(p.problemId.replace(/\D/g, '')) || 0));
+
+  useEffect(() => {
+    if (!libraryOpen) return;
+    setLoading(true);
+    const query = libraryTab === 'public'
+      ? { pageNo: page, pageSize: PAGE_SIZE, assetScope: 'public' as const }
+      : { pageNo: page, pageSize: PAGE_SIZE, owner: 'mine' as const, manageScope: 'admin' as const, assetScope: 'personal' as const };
+    api.listProblemsPage(query)
+      .then((res) => { setItems(res.data ?? []); setTotal(res.page?.total ?? res.data.length); })
+      .catch(() => { toast('error', '题库加载失败'); setItems([]); setTotal(0); })
+      .finally(() => setLoading(false));
+  }, [libraryOpen, libraryTab, page]);
+
+  const importAsset = async (problem: Problem) => {
+    const idInt = problem.idInt ?? (Number(problem.id.replace(/\D/g, '')) || 0);
+    if (!idInt || existingIds.has(idInt) || workingId) return;
+    setWorkingId(problem.id);
     try {
-      const res = await api.listProblems({ keyword: keyword.trim() || undefined, pageSize: 50 });
-      setPool(Array.isArray(res) ? res : (res as { items?: Problem[] }).items ?? []);
-    } catch { toast('error', '题库加载失败'); } finally { setPicking(false); }
+      await api.addAssignmentProblem(assignmentId, idInt, nextLabel(problems.length));
+      toast('success', `已复制 ${problem.title} 到${libraryTab === 'exam' ? '考试' : '作业'}`);
+      reload();
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : String(e));
+    } finally { setWorkingId(null); }
   };
-  useEffect(() => { if (pickOpen) searchPool(); }, [pickOpen]);
 
-  const addSelected = async () => {
-    if (!selected.size) return toast('info', '请先勾选题目');
-    let ok = 0;
-    for (const idInt of Array.from(selected)) {
-      try { await api.addAssignmentProblem(assignmentId, idInt); ok++; } catch { /* 单题失败跳过 */ }
-    }
-    toast('success', `已添加 ${ok} 题`);
-    setPickOpen(false); setSelected(new Set());
-    reload();
-  };
+  const totalPages = totalPagesOf(total);
 
   return (
-    <Card>
-      <div className="flex justify-between" style={{ alignItems: 'center', marginBottom: 10 }}>
-        <span className="muted t-sm">共 {problems.length} 题</span>
-        {canManage ? <Button className="btn-sm btn-ghost" icon={<Plus />} onClick={() => setPickOpen(true)}>从题库选题</Button> : null}
-      </div>
-      <table className="table">
-        <thead><tr><th style={{ width: 60 }}>题号</th><th>标题</th><th></th></tr></thead>
-        <tbody>
-          {problems.map((p, i) => (
-            <tr key={i}>
-              <td className="num muted">{p.label}</td>
-              <td>{p.title || '-'}</td>
-              <td>
-                {canManage ? (
-                  <div className="row-actions">
-                    <Button className="btn-icon btn-sm btn-ghost" icon={<Trash2 />} title="移除"
-                      onClick={async () => { await api.removeAssignmentProblem(assignmentId, p.problemId); toast('success', '已移除'); reload(); }} />
-                  </div>
-                ) : null}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {!problems.length ? <EmptyState title="还没有题目" detail="点击「从题库选题」添加题目，之后即可发布。" /> : null}
-
-      <Modal title="从题库选题" open={pickOpen} onClose={() => setPickOpen(false)}>
-        <div className="flex gap-6" style={{ marginBottom: 10 }}>
-          <div className="search" style={{ flex: 1 }}>
-            <Search />
-            <input className="input" placeholder="搜索题号或标题" value={keyword} onChange={(e) => setKeyword(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') searchPool(); }} />
-          </div>
-          <Button className="btn-sm btn-ghost" icon={<Search />} onClick={searchPool}>搜索</Button>
+    <div className="flex col gap-16">
+      <Card>
+        <div className="flex justify-between" style={{ alignItems: 'center', marginBottom: 10 }}>
+          <span className="muted t-sm">共 {problems.length} 题（分值随题目测试样例自动同步）</span>
+          {canManage ? (
+            <Button className="btn-sm btn-ghost" icon={<FilePlus2 />} onClick={() => { setLibraryOpen(true); setPage(1); }}>题库导入</Button>
+          ) : null}
         </div>
-        {picking ? <div className="muted t-sm" style={{ padding: 16 }}>加载题库…</div> : (
-          <div className="import-preview" style={{ maxHeight: 320, overflow: 'auto' }}>
-            <table><thead><tr><th style={{ width: 40 }}></th><th>题号</th><th>标题</th></tr></thead>
-              <tbody>
-                {pool.map((p) => {
-                  const idInt = (p as { idInt?: number }).idInt ?? (Number(p.id.replace(/\D/g, '')) || 0);
-                  return (
-                    <tr key={p.id} onClick={() => {
-                      setSelected((prev) => { const next = new Set(prev); if (next.has(idInt)) next.delete(idInt); else next.add(idInt); return next; });
-                    }} style={{ cursor: 'pointer' }}>
-                      <td><input type="checkbox" checked={selected.has(idInt)} onChange={() => {}} onClick={(e) => e.stopPropagation()} /></td>
-                      <td className="num muted">{p.id}</td>
-                      <td>{p.title}</td>
-                    </tr>
-                  );
-                })}
-              </tbody></table>
-          </div>
+        {problems.length ? (
+          <table className="table">
+            <thead><tr><th style={{ width: 56 }}>题号</th><th>题目</th><th style={{ width: 90 }}>满分</th><th style={{ width: 64 }} /></tr></thead>
+            <tbody>
+              {problems.map((p, i) => (
+                <tr key={i}>
+                  <td className="num muted">{p.label}</td>
+                  <td>{p.title || '—'}</td>
+                  <td>
+                    {typeof p.score === 'number' ? (
+                      <span className="badge ghost">{p.score} 分</span>
+                    ) : <span className="muted t-sm">—</span>}
+                  </td>
+                  <td>
+                    {canManage ? (
+                      <div className="row-actions">
+                        <Button className="btn-icon btn-sm btn-ghost" icon={<Trash2 />} title="移除"
+                          onClick={async () => { await api.removeAssignmentProblem(assignmentId, p.problemId); toast('success', '已移除'); reload(); }} />
+                      </div>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <EmptyState title="还没有题目" detail="点击「题库导入」从公共题库或私有题库添加题目，之后即可发布。" />
         )}
-        <div className="flex justify-between mt-12" style={{ alignItems: 'center' }}>
-          <span className="muted t-sm">{selected.size ? `已选 ${selected.size} 题` : '勾选题目后添加'}</span>
-          <Button className="btn-primary btn-sm" icon={<Plus />} onClick={addSelected} disabled={!selected.size}>添加所选</Button>
+      </Card>
+
+      <Drawer open={libraryOpen} onClose={() => setLibraryOpen(false)} title="题库导入" half>
+        <div className="flex col gap-16 contest-import-drawer">
+          <div className="contest-library-head">
+            <div className="segmented">
+              <button className={libraryTab === 'public' ? 'active' : ''} onClick={() => { setLibraryTab('public'); setPage(1); }}>公共题库</button>
+              <button className={libraryTab === 'private' ? 'active' : ''} onClick={() => { setLibraryTab('private'); setPage(1); }}>私有题库</button>
+            </div>
+            <span className="muted t-sm">导入后生成独立题目，分值随测试样例自动同步。</span>
+          </div>
+          <Card>
+            <div className="card-hd">
+              <FilePlus2 />
+              <h3>{libraryTab === 'public' ? '公共题库' : '私有题库'}</h3>
+              <div className="sp" />
+              <span className="muted t-sm">共 {total} 道题</span>
+            </div>
+            {loading ? (
+              <div className="sub-drawer-loading">
+                <div className="skel-block skel-hd" />
+                <div className="skel-row"><div className="skel-block skel-kpi" /><div className="skel-block skel-kpi" /></div>
+                <div className="skel-block skel-io" /><div className="skel-block skel-io" /><div className="skel-block skel-io" />
+              </div>
+            ) : items.length > 0 ? (
+              <>
+                <div className="contest-bank-list contest-library-list mt-16">
+                  {items.map((problem) => {
+                    const idInt = problem.idInt ?? (Number(problem.id.replace(/\D/g, '')) || 0);
+                    const imported = Boolean(idInt && existingIds.has(idInt));
+                    const busy = workingId === problem.id;
+                    return (
+                      <button key={problem.id} className="contest-bank-item contest-library-item"
+                        onClick={() => importAsset(problem)} disabled={busy || imported}>
+                        <span>
+                          <b>{problem.title}</b>
+                          <small className="mono">{problem.id} · {problem.difficulty}</small>
+                        </span>
+                        <div className="problem-pill-row">
+                          <Badge tone={imported ? 'ac' : 'gray'}>{imported ? '已导入' : busy ? '导入中' : '导入'}</Badge>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="contest-library-pagination">
+                  <span className="muted t-sm">第 {total ? ((page - 1) * PAGE_SIZE + 1) : 0}–{Math.min(page * PAGE_SIZE, total)} 条，共 {total} 条</span>
+                  <div className="row-actions">
+                    <Button className="btn-sm btn-ghost btn-icon" icon={<ChevronLeft />} disabled={page <= 1} onClick={() => setPage((v) => Math.max(1, v - 1))} />
+                    {paginationItems(page, totalPages).map((item, index) => item === 'ellipsis' ? (
+                      <span key={`e-${index}`} className="muted t-sm">...</span>
+                    ) : (
+                      <Button key={item} className={page === item ? 'btn-sm btn-primary' : 'btn-sm btn-ghost'} onClick={() => setPage(item)}>{item}</Button>
+                    ))}
+                    <Button className="btn-sm btn-ghost btn-icon" icon={<ChevronRight />} disabled={page >= totalPages} onClick={() => setPage((v) => Math.min(totalPages, v + 1))} />
+                  </div>
+                </div>
+              </>
+            ) : (
+              <EmptyState
+                title={libraryTab === 'public' ? '公共题库暂无可导入题目' : '私有题库暂无可导入题目'}
+                detail={libraryTab === 'public' ? '公开审核通过并发布的题目会出现在这里。' : '先在我的题目中准备题目，再导入到作业/考试。'}
+              />
+            )}
+          </Card>
         </div>
-      </Modal>
-    </Card>
+      </Drawer>
+    </div>
   );
 }
 
@@ -269,7 +338,7 @@ function ConfigTab({ assignment, canManage, toast, reload }: {
   );
 }
 
-/* ── 成绩 ── */
+/* ── 成绩（复用比赛榜单 standing 数据） ── */
 
 function ScoresTab({ assignmentId, isExam }: { assignmentId: string; isExam: boolean }) {
   const [data, setData] = useState<{ rows?: unknown[]; problemStats?: unknown[] } | null>(null);
