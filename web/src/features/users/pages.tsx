@@ -314,14 +314,19 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
         </table>
       </Card>
 
-      {/* ── 分页 ── */}
+      {/* ── 分页（对齐题库页分页样式） ── */}
       <div className="flex items-center justify-between mt-16">
         <span className="muted t-sm">第 {total === 0 ? 0 : (page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)} 条，共 {total.toLocaleString()} 条</span>
         <div className="flex gap-6">
-          <Button className="btn btn-sm btn-ghost btn-icon" icon={<ChevronLeft />} disabled={page <= 1}
+          <Button className="btn-sm btn-ghost btn-icon" icon={<ChevronLeft />} disabled={page <= 1}
             onClick={() => setPage((p) => Math.max(1, p - 1))} />
-          <span className="btn btn-sm btn-primary">{page}</span>
-          <Button className="btn btn-sm btn-ghost btn-icon" icon={<ChevronRight />} disabled={page >= totalPages}
+          {paginationItems(page, totalPages).map((item) => item === 'ellipsis' ? (
+            <Button key={`${item}-${page}`} className="btn-sm btn-ghost" disabled>...</Button>
+          ) : (
+            <Button key={item} className={`btn-sm ${page === item ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={() => setPage(item)}>{item}</Button>
+          ))}
+          <Button className="btn-sm btn-ghost btn-icon" icon={<ChevronRight />} disabled={page >= totalPages}
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))} />
         </div>
       </div>
@@ -421,6 +426,12 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
 
 function Metric({ icon, label, value }: { icon: React.ReactNode; label: string; value: number }) {
   return <div className="metric"><div className="label">{icon}{label}</div><div className="value">{value.toLocaleString()}</div></div>;
+}
+
+/** 分页页码序列（对齐题库页）：≤5 页全部显示，>5 页显示 1,2,3,…,N */
+function paginationItems(page: number, totalPages: number) {
+  if (totalPages <= 5) return Array.from({ length: totalPages }, (_, index) => index + 1);
+  return [1, 2, 3, 'ellipsis', totalPages].filter((item, index, list) => list.indexOf(item) === index) as Array<number | 'ellipsis'>;
 }
 
 /** 快速添加表单（添加用户 Modal 内，项目 form-field 风格） */
