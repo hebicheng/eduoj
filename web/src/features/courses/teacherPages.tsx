@@ -32,6 +32,91 @@ function ConfirmModal({ open, title, detail, confirmLabel = '确认', onCancel, 
   );
 }
 
+/** 教师：我的课程（列表 + 创建[名称/描述/公开或加课码] + 发布/归档） */
+export function TeacherCoursesPage({ user, toast }: { user: User; toast: ToastFn }) {
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [visibility, setVisibility] = useState<'public' | 'private'>('private');
+  const [confirm, setConfirm] = useState<{ title: string; detail: string; action: () => void } | null>(null);
+
+  const load = () => {
+    api.listCourses().then(setCourses).catch(() => toast('error', '课程加载失败'));
+  };
+  useEffect(() => { load(); }, [user]);
+
+  const create = async () => {
+    if (!name.trim()) return toast('error', '课程名称不能为空');
+    try {
+      await api.createCourse({ name: name.trim(), description: description.trim() || undefined, visibility });
+      toast('success', '课程已创建，快去配置作业吧');
+      setCreateOpen(false); setName(''); setDescription('');
+      load();
+    } catch { toast('error', '创建失败'); }
+  };
+
+  return (
+    <div>
+      <div className="page-head">
+        <div className="copy"><h2>我的课程</h2><p>创建与维护课程，布置作业与考试。</p></div>
+        <Button className="btn-primary btn-sm" icon={<Plus />} onClick={() => setCreateOpen(true)}>创建课程</Button>
+      </div>
+      <Card>
+        {courses.length ? (
+          <table className="table">
+            <thead><tr><th>课程</th><th>加课码</th><th>成员</th><th>状态</th><th>可见性</th><th></th></tr></thead>
+            <tbody>
+              {courses.map((course) => (
+                <tr key={course.id}>
+                  <td><a className="title" href={`/teacher/courses/${course.id}`}>{course.name}</a>
+                    <div className="muted t-xs">{course.description || '暂无描述'}</div></td>
+                  <td className="mono muted">{course.joinCode}</td>
+                  <td className="num">{course.memberCount}</td>
+                  <td><Badge tone={STATUS_TONE[course.status] ?? 'gray'}>{STATUS_TONE[course.status] ?? course.status}</Badge></td>
+                  <td><Badge tone={course.visibility === 'public' ? 'ac' : 'gray'}>{course.visibility === 'public' ? '公开加入' : '加课码'}</Badge></td>
+                  <td>
+                    <div className="row-actions">
+                      <a className="btn btn-sm btn-ghost" href={`/teacher/courses/${course.id}`}>管理</a>
+                      {course.status === 'draft' ? (
+                        <Button className="btn-sm btn-ghost" icon={<Send />}
+                          onClick={() => setConfirm({ title: '发布课程', detail: '发布后学生即可通过加课码/公开加入进入课程。', action: async () => { await api.publishCourse(course.id); toast('success', '课程已发布'); load(); } })}>发布</Button>
+                      ) : null}
+                      {course.status === 'published' ? (
+                        <Button className="btn-icon btn-sm btn-ghost" icon={<Archive />} title="归档"
+                          onClick={() => setConfirm({ title: '归档课程', detail: '归档后课程进入只读状态。', action: async () => { await api.archiveCourse(course.id); toast('success', '课程已归档'); load(); } })} />
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <EmptyState title="还没有课程" detail="点击右上角「创建课程」开始授课。" />
+        )}
+      </Card>
+
+      <Modal title="创建课程" open={createOpen} onClose={() => setCreateOpen(false)}>
+        <div className="edit-form">
+          <div className="form-field"><label>课程名称</label><input className="input" placeholder="如：数据结构与算法" value={name} onChange={(e) => setName(e.target.value)} autoFocus /></div>
+          <div className="form-field"><label>课程描述</label><textarea className="input" rows={3} placeholder="课程简介（可选）" value={description} onChange={(e) => setDescription(e.target.value)} /></div>
+          <div className="form-field"><label>加入方式</label>
+            <div className="segmented">
+              <button className={visibility === 'private' ? 'active' : ''} onClick={() => setVisibility('private')}>加课码加入</button>
+              <button className={visibility === 'public' ? 'active' : ''} onClick={() => setVisibility('public')}>公开加入</button>
+            </div>
+          </div>
+          <Button className="btn-primary btn-block" icon={<GraduationCap />} onClick={create}>创建课程</Button>
+        </div>
+      </Modal>
+
+      {confirm ? <ConfirmModal open title={confirm.title} detail={confirm.detail}
+        onCancel={() => setConfirm(null)} onConfirm={async () => { try { await confirm.action(); } finally { setConfirm(null); } }} /> : null}
+    </div>
+  );
+}
+
 /** 教师/超管：课程管理页（状态驱动交互 + 确认 + 引导空态） */
 export function CourseManagePage({ user, toast, courseId }: { user: User; toast: ToastFn; courseId: string }) {
   const [course, setCourse] = useState<Course | null>(null);
