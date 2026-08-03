@@ -45,7 +45,8 @@ public class CourseController {
                                           @RequestBody Map<String, Object> payload) {
         return ApiResponse.ok(courseService.create(me,
                 payload.get("name") == null ? null : String.valueOf(payload.get("name")),
-                payload.get("description") == null ? null : String.valueOf(payload.get("description"))));
+                payload.get("description") == null ? null : String.valueOf(payload.get("description")),
+                payload.get("visibility") == null ? null : String.valueOf(payload.get("visibility"))));
     }
 
     @PatchMapping("/api/courses/{id}")
@@ -65,6 +66,15 @@ public class CourseController {
     public ApiResponse<CourseView> archive(@AuthenticationPrincipal AuthPrincipal me,
                                            @PathVariable("id") Long id) {
         return ApiResponse.ok(courseService.archive(me, id));
+    }
+
+    /** 按课程加入：public 直加（body 可空），private 需带加课码 */
+    @PostMapping("/api/courses/{id}/join")
+    public ApiResponse<CourseView> joinById(@AuthenticationPrincipal AuthPrincipal me,
+                                            @PathVariable("id") Long id,
+                                            @RequestBody(required = false) Map<String, Object> payload) {
+        String code = payload == null ? null : (payload.get("code") == null ? null : String.valueOf(payload.get("code")));
+        return ApiResponse.ok(courseService.joinById(me, id, code));
     }
 
     @PostMapping("/api/courses/join")

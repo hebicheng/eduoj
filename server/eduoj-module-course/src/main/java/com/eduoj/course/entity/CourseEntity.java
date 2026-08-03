@@ -17,8 +17,10 @@ public class CourseEntity {
 
     private String name;
     private String description;
-    /** 加课码（学生凭码加入） */
+    /** 加课码（private 课程凭码加入，等价比赛口令） */
     private String joinCode;
+    /** public 直接加入 | private 凭加课码加入（对齐比赛两档） */
+    private String visibility;
     /** draft | published | archived */
     private String status;
     private Long ownerId;

@@ -110,14 +110,15 @@ public class CourseService {
                 .eq(CourseMemberEntity::getCourseId, c.getId())));
         String ownerName = c.getOwnerId() == null ? null : courseMapper.findUserName(c.getOwnerId());
         return new CourseView(String.valueOf(c.getId()), c.getName(), c.getDescription(),
-                c.getJoinCode(), c.getStatus(), String.valueOf(c.getOwnerId()), ownerName,
+                c.getJoinCode(), c.getVisibility() == null ? "private" : c.getVisibility(),
+                c.getStatus(), String.valueOf(c.getOwnerId()), ownerName,
                 myRole, memberCount, c.getCreatedAt());
     }
 
     // ── 写操作 ──
 
     @Transactional
-    public CourseView create(AuthPrincipal me, String name, String description) {
+    public CourseView create(AuthPrincipal me, String name, String description, String visibility) {
         requireCanOrAll(me, Capability.COURSE_CREATE_OWN);
         if (name == null || name.isBlank()) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "课程名称不能为空");
@@ -126,6 +127,7 @@ public class CourseService {
         c.setName(name.trim());
         c.setDescription(description);
         c.setJoinCode(genJoinCode());
+        c.setVisibility("public".equals(visibility) ? "public" : "private");
         c.setStatus("draft");
         c.setOwnerId(me.userId());
         c.setCreatedAt(OffsetDateTime.now());
@@ -179,7 +181,7 @@ public class CourseService {
         return toView(me, c);
     }
 
-    /** 加课码加入（学生） */
+    /** 凭加课码加入（private 课程；对齐比赛口令语义） */
     @Transactional
     public CourseView join(AuthPrincipal me, String code) {
         requireCan(me, Capability.COURSE_READ_JOINED);
@@ -189,6 +191,24 @@ public class CourseService {
         CourseEntity c = courseMapper.selectOne(new LambdaQueryWrapper<CourseEntity>()
                 .eq(CourseEntity::getJoinCode, code.trim().toUpperCase()));
         if (c == null) throw new ApiException(ErrorCode.NOT_FOUND, "加课码无效");
+        return doJoin(me, c);
+    }
+
+    /** 按课程加入：public 直接加入（等价比赛公开），private 需凭加课码 */
+    @Transactional
+    public CourseView joinById(AuthPrincipal me, Long id, String code) {
+        requireCan(me, Capability.COURSE_READ_JOINED);
+        CourseEntity c = requireCourse(id);
+        boolean isPublic = "public".equals(c.getVisibility() == null ? "private" : c.getVisibility());
+        if (!isPublic) {
+            if (code == null || code.isBlank() || !code.trim().toUpperCase().equals(c.getJoinCode())) {
+                throw new ApiException(ErrorCode.FORBIDDEN, "加课码不正确");
+            }
+        }
+        return doJoin(me, c);
+    }
+
+    private CourseView doJoin(AuthPrincipal me, CourseEntity c) {
         if (!"published".equals(c.getStatus())) {
             throw new ApiException(ErrorCode.FORBIDDEN, "课程未开放加入");
         }

@@ -8,6 +8,7 @@ public record CourseView(
         String name,
         String description,
         String joinCode,
+        String visibility,
         String status,
         String ownerId,
         String ownerName,
