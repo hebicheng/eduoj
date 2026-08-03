@@ -41,8 +41,8 @@ public class ContestProblemSolveContextHandler implements ProblemSolveContextHan
 
     @Override
     public boolean supports(String contextType) {
-        // exam 作为比赛考试模式别名：课程路径 /courses/:cid/exam/:eid 仍复用竞赛引擎
-        return "contest".equalsIgnoreCase(contextType) || "exam".equalsIgnoreCase(contextType);
+        // 仅承接 contest 上下文；课程考试(exam)由 course 模块 CourseProblemSolveContextHandler 承接
+        return "contest".equalsIgnoreCase(contextType);
     }
 
     @Override

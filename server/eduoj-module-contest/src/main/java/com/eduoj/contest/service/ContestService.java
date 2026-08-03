@@ -64,6 +64,7 @@ public class ContestService {
     public List<ContestView> list(Long userId, boolean canManageAll, String owner, String scope) {
         boolean includeHiddenProblems = (scope != null && "manage".equalsIgnoreCase(scope.trim())) || "mine".equals(owner);
         LambdaQueryWrapper<ContestEntity> query = Wrappers.lambdaQuery(ContestEntity.class)
+                .isNull(ContestEntity::getOrigin) // 课程作业/考试活动不出现在比赛列表
                 .orderByDesc(ContestEntity::getStartAt)
                 .orderByDesc(ContestEntity::getCreatedAt);
         boolean manageScope = scope != null && "manage".equalsIgnoreCase(scope.trim());
@@ -104,6 +105,7 @@ public class ContestService {
         OffsetDateTime from = ym.atDay(1).atStartOfDay().atOffset(java.time.ZoneOffset.UTC);
         OffsetDateTime to = ym.plusMonths(1).atDay(1).atStartOfDay().atOffset(java.time.ZoneOffset.UTC);
         LambdaQueryWrapper<ContestEntity> query = Wrappers.lambdaQuery(ContestEntity.class)
+                .isNull(ContestEntity::getOrigin) // 课程活动不出现在比赛日历
                 .ge(ContestEntity::getStartAt, from)
                 .lt(ContestEntity::getStartAt, to)
                 .orderByAsc(ContestEntity::getStartAt);
@@ -1407,6 +1409,10 @@ public class ContestService {
         }
         contest.setFormat(requestedFormat);
         contest.setVisibility(normalizeVisibility(str(payload, "visibility", creating ? "private" : contest.getVisibility())));
+        if (creating && payload.containsKey("origin")) {
+            String origin = str(payload, "origin", null);
+            contest.setOrigin(origin == null || origin.isBlank() ? null : origin.trim());
+        }
         if (payload.containsKey("password")) {
             String rawPassword = str(payload, "password", "");
             if ("password".equals(contest.getVisibility())) {
@@ -1589,6 +1595,7 @@ public class ContestService {
 
     private void ensurePracticeModeMatchesContest(ContestEntity contest, ProblemEntity problem) {
         if (problem == null) return;
+        if ("course".equals(contest.getOrigin())) return; // 课程作业/考试允许导入任意赛制题目（docs/16）
         String expected = contestPracticeMode(contest);
         String actual = problem.getPracticeMode() == null ? "acm" : problem.getPracticeMode().trim().toLowerCase(Locale.ROOT);
         if ("ioi".equals(actual)) actual = "oi";

@@ -34,6 +34,8 @@ public class ContestEntity {
     private Boolean rated;
     @TableField("exam_mode")
     private Boolean examMode;
+    /** 来源标记：'course' = 课程作业/考试创建的私有活动（列表/日历过滤，不出现在比赛列表）；普通比赛为 null */
+    private String origin;
     private Integer participants;
     private Boolean frozen;
 

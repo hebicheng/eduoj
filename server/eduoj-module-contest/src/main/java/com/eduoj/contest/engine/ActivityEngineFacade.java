@@ -22,25 +22,25 @@ public interface ActivityEngineFacade {
     String createActivity(long creatorId, ActivitySpec spec);
 
     /** 发布活动（waiting → running 进入可做窗口） */
-    void publish(String activityId);
+    void publish(long operatorId, String activityId);
 
     /** 归档活动 */
-    void archive(String activityId);
+    void archive(long operatorId, String activityId);
 
     /** 活动题单 */
     List<ActivityProblemView> listProblems(String activityId);
 
     /** 从题库资产复制题目到活动 */
-    void addProblemFromAsset(String activityId, int assetProblemId, String label);
+    void addProblemFromAsset(long operatorId, String activityId, int assetProblemId, String label);
 
     /** 活动内出题，返回新题 id（字符串题号） */
-    String createContextProblem(String activityId, Map<String, Object> payload);
+    String createContextProblem(long operatorId, String activityId, Map<String, Object> payload);
 
     /** 更新活动内题目 */
-    void updateProblem(String activityId, String problemId, Map<String, Object> patch);
+    void updateProblem(long operatorId, String activityId, String problemId, Map<String, Object> patch);
 
     /** 从活动移除题目 */
-    void removeProblem(String activityId, String problemId);
+    void removeProblem(long operatorId, String activityId, String problemId);
 
     /** 活动成绩/榜单（含每用户完成度） */
     StandingView statistics(String activityId);
