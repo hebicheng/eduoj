@@ -15,7 +15,7 @@ import {
 import { ProblemsPage, ProblemSolvePage, TeacherProblemsPage, AdminProblemsPage, SuperProblemsPage, ProblemEditPage } from '../features/problems';
 import { ContestsPage, ContestDetailPage, AdminContestsPage, ContestEditPage } from '../features/contests';
 import { HomeworkPage, TeacherHomeworkPage } from '../features/homework';
-import { CourseListPage, CourseDetailPage, SuperCoursesPage, TeacherCoursesPage, AssignmentManagePage, AssignmentDetailPage, CourseEditPage } from '../features/courses';
+import { CourseListPage, CourseDetailPage, SuperCoursesPage, TeacherCoursesPage, AssignmentManagePage, AssignmentDetailPage, CourseEditPage, AssignmentEditPage } from '../features/courses';
 import { SuperUsersPage } from '../features/users';
 import { SuperSystemPage } from '../features/system';
 import { ProfilePage } from '../features/profile';
@@ -334,7 +334,7 @@ function pageMeta(route: string): PageMeta {
   if (path.startsWith('/profile')) return { title: '个人主页', crumb: '学习', capability: 'profile.read.own' };
   if (path.startsWith('/teacher/problems/') && path.endsWith('/edit')) return { title: '编辑题目', crumb: '教师', capability: 'problem.course.create' };
   if (path === '/teacher/problems/new') return { title: '新建题目', crumb: '教师', capability: 'problem.course.create' };
-  if (path.startsWith('/teacher/courses/') && path.includes('/assignments/')) return { title: '作业管理', crumb: '教师', capability: 'homework.update.own' };
+  if (path.startsWith('/teacher/courses/') && path.includes('/assignments/')) return { title: '编辑作业', crumb: '教师', capability: 'homework.update.own' };
   if (path.startsWith('/teacher/courses/') && path.split('/').length > 3) return { title: '课程管理', crumb: '教师', capability: 'course.update.own' };
   if (path.startsWith('/teacher/courses')) return { title: '我的课程', crumb: '教师', capability: 'course.create.own' };
   if (path.startsWith('/teacher/problems')) return { title: '我的题目', crumb: '教师', capability: 'problem.course.create' };
@@ -349,6 +349,7 @@ function pageMeta(route: string): PageMeta {
   if (path.startsWith('/super/problems/') && path.endsWith('/edit')) return { title: '编辑题目', crumb: '超级管理员', capability: 'problem.manage.all' };
   if (path.startsWith('/super/problems')) return { title: '全站题目', crumb: '超级管理员', capability: 'problem.manage.all' };
   if (path.startsWith('/super/contests')) return { title: '全站比赛', crumb: '超级管理员', capability: 'contest.manage.all' };
+  if (path.startsWith('/super/courses/') && path.includes('/assignments/')) return { title: '编辑作业', crumb: '超级管理员', capability: 'course.manage.all' };
   if (path.startsWith('/super/courses/') && path.split('/').length > 3) return { title: '课程管理', crumb: '超级管理员', capability: 'course.manage.all' };
   if (path.startsWith('/super/courses')) return { title: '全站课程', crumb: '超级管理员', capability: 'course.manage.all' };
   if (path.startsWith('/super/system')) return { title: '系统设置', crumb: '超级管理员', capability: 'system.config.manage' };
@@ -380,7 +381,10 @@ function renderPage(route: string, user: User, toast: (type: Toast['type'], mess
   if (path.startsWith('/ranking')) return <RankingPage user={user} />;
   if (path.startsWith('/submissions')) return <SubmissionsPage user={user} />;
   if (path.startsWith('/profile')) return <ProfilePage user={user} />;
-  if (path.startsWith('/teacher/courses/') && path.includes('/assignments/')) return <AssignmentManagePage user={user} toast={toast} assignmentId={path.split('/')[5] ?? ''} />;
+  if (path.startsWith('/teacher/courses/') && path.includes('/assignments/')) {
+    const parts = path.split('/');
+    return <AssignmentEditPage user={user} toast={toast} courseId={parts[3] ?? ''} assignmentId={parts[5] ?? ''} />;
+  }
   if (path === '/teacher/courses/new') return <CourseEditPage user={user} courseId="new" toast={toast} />;
   if (path.startsWith('/teacher/courses/') && path.endsWith('/edit')) return <CourseEditPage user={user} courseId={path.split('/')[3] ?? ''} toast={toast} />;
   if (path.startsWith('/teacher/courses/') && path.split('/').length > 3) return <CourseEditPage user={user} courseId={path.split('/')[3] ?? ''} toast={toast} />;
@@ -395,6 +399,10 @@ function renderPage(route: string, user: User, toast: (type: Toast['type'], mess
   if (path.startsWith('/super/problems')) return <SuperProblemsPage user={user} toast={toast} />;
   if (path.startsWith('/super/contests/') && path.endsWith('/edit')) return <ContestEditPage user={user} contestId={path.split('/')[3] ?? ''} toast={toast} superMode />;
   if (path.startsWith('/super/contests')) return <AdminContestsPage user={user} toast={toast} superMode />;
+  if (path.startsWith('/super/courses/') && path.includes('/assignments/')) {
+    const parts = path.split('/');
+    return <AssignmentEditPage user={user} toast={toast} courseId={parts[3] ?? ''} assignmentId={parts[5] ?? ''} superMode />;
+  }
   if (path.startsWith('/super/courses/') && path.endsWith('/edit')) return <CourseEditPage user={user} courseId={path.split('/')[3] ?? ''} toast={toast} superMode />;
   if (path.startsWith('/super/courses/') && path.split('/').length > 3) return <CourseEditPage user={user} courseId={path.split('/')[3] ?? ''} toast={toast} superMode />;
   if (path.startsWith('/super/courses')) return <SuperCoursesPage user={user} toast={toast} />;
