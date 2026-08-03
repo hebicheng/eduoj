@@ -73,7 +73,7 @@ export function TeacherCoursesPage({ user, toast }: { user: User; toast: ToastFn
                     <div className="muted t-xs">{course.description || '暂无描述'}</div></td>
                   <td className="mono muted">{course.joinCode}</td>
                   <td className="num">{course.memberCount}</td>
-                  <td><Badge tone={STATUS_TONE[course.status] ?? 'gray'}>{STATUS_TONE[course.status] ?? course.status}</Badge></td>
+                  <td><Badge tone={STATUS_META[course.status]?.tone ?? 'gray'}>{STATUS_META[course.status]?.label ?? course.status}</Badge></td>
                   <td><Badge tone={course.visibility === 'public' ? 'ac' : 'gray'}>{course.visibility === 'public' ? '公开加入' : '加课码'}</Badge></td>
                   <td>
                     <div className="row-actions">
