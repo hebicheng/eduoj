@@ -10,25 +10,30 @@ import java.util.Map;
  * 活动引擎门面：把比赛引擎的通用活动能力（生命周期/题单/统计/考试会话）
  * 以中立接口暴露给课程模块（作业/考试复用），比赛自身代码零改动。
  *
- * <p>实现为系统级委托（内部一律 canManageAll=true）：调用方（course 模块）
- * 必须先完成自己的权限/成员校验，Facade 不再重复判权。</p>
+ * <p>实现为系统级委托（内部以系统委托位调用比赛引擎）：调用方（course 模块）
+ * 必须先完成自己的权限/成员校验（requireCourseManage/requireMember），Facade 不重复判权；
+ * 但操作者身份（operatorId）必须为真实用户，Facade 落库/审计不再匿名。</p>
  *
- * <p>课程作业/考试对应的比赛记录均创建为 visibility=private（对外不可见），
- * 可见性/提交资格由 course 模块按课程成员判定（见 docs/16）。</p>
+ * <p>课程作业/考试对应的比赛记录创建为 visibility=public + origin='course'：
+ * visibility 字段对课程活动无安全语义（课程门禁 = course_members 成员关系，见 docs/16）；
+ * 访问控制由比赛 HTTP 端点按 origin 分流到课程侧判定（见 docs/18 T15）。</p>
  */
 public interface ActivityEngineFacade {
 
-    /** 创建私有活动（作业/考试），返回活动 id（比赛字符串 id） */
+    /** 创建课程活动（作业/考试），返回活动 id（比赛字符串 id） */
     String createActivity(long creatorId, ActivitySpec spec);
 
     /** 发布活动（waiting → running 进入可做窗口） */
     void publish(long operatorId, String activityId);
 
+    /** 更新活动时间窗（作业/考试时间调整后同步，保证列表与详情状态一致） */
+    void updateActivityWindow(long operatorId, String activityId, OffsetDateTime startAt, OffsetDateTime endAt);
+
     /** 归档活动 */
     void archive(long operatorId, String activityId);
 
-    /** 活动题单 */
-    List<ActivityProblemView> listProblems(String activityId);
+    /** 活动题单（operatorId 为调用者真实用户，只读方法也透传，日志/审计不匿名） */
+    List<ActivityProblemView> listProblems(long operatorId, String activityId);
 
     /** 从题库资产复制题目到活动 */
     void addProblemFromAsset(long operatorId, String activityId, int assetProblemId, String label);
@@ -43,10 +48,16 @@ public interface ActivityEngineFacade {
     void removeProblem(long operatorId, String activityId, String problemId);
 
     /** 活动成绩/榜单（含每用户完成度） */
-    StandingView statistics(String activityId);
+    StandingView statistics(long operatorId, String activityId);
+
+    /**
+     * 作业/考试提交判完后的单用户榜单重算（course 模块事件监听调用）。
+     * assignmentId 为提交的 contextId（submissions 落库为 homework/exam + assignmentId）。
+     */
+    void recomputeUserStanding(long operatorId, String activityId, String assignmentId, long userId);
 
     /** 导出成绩 CSV */
-    String exportCsv(String activityId);
+    String exportCsv(long operatorId, String activityId);
 
     // ── 考试会话（作业类型勿调用；body 不含 clientInstanceId，不依赖 Servlet 环境） ──
 
@@ -66,6 +77,6 @@ public interface ActivityEngineFacade {
     }
 
     /** 活动题单条目 */
-    record ActivityProblemView(String label, String problemId, String title, Integer score) {
+    record ActivityProblemView(String label, String problemId, String title, Integer score, String practiceMode) {
     }
 }
