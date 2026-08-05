@@ -156,7 +156,7 @@ public class ContestStandingService {
                 .updatedAt(meta == null || meta.getUpdatedAt() == null ? OffsetDateTime.now().toString() : meta.getUpdatedAt().toString())
                 .format(contest.getFormat())
                 .rows(views)
-                .problemStats(buildProblemStats(problems, rows, null, false, contest.getStartAt()))
+                .problemStats(buildProblemStats(problems, rows, contest.getStartAt()))
                 .me(null)
                 .build();
     }
@@ -211,7 +211,7 @@ public class ContestStandingService {
                 .updatedAt(OffsetDateTime.now().toString())
                 .format(contest.getFormat())
                 .rows(views)
-                .problemStats(buildProblemStats(listProblems(contest.getId()), rows, null, false, contest.getStartAt()))
+                .problemStats(buildProblemStats(listProblems(contest.getId()), rows, contest.getStartAt()))
                 .me(null)
                 .build();
     }
@@ -248,7 +248,9 @@ public class ContestStandingService {
                     contextId, userId, submissionId, ex.getMessage(), ex);
             throw ex;
         }
-        // 缓存失效移出 DB 事务：缓存失败不影响 DB 提交(缓存滞后由下次失效/兜底自愈)
+        // T13: 缓存失效移出 DB 事务：缓存失败不影响 DB 提交(缓存滞后由下次失效/兜底自愈)。
+        // 已封榜时只失效 manager 视图(管理员看实时新榜)；冻结快照(frozen key)保持封榜瞬间
+        // 状态不变——该提交必然属于封榜期(附 B.1 pend 语义)，快照无需更新，用户冻结视图不动。
         try {
             contestStandingCache.evictForSubmission(contextId);
         } catch (Exception ex) {
@@ -423,9 +425,9 @@ public class ContestStandingService {
         List<ContextProblemEntity> problems = listProblems(contestId);
         List<SubmissionEntity> allSubs = listUserContestSubmissions(contestId, userId);
         List<SubmissionEntity> subs = filterSubsForStanding(allSubs, virtual, virtualReg, contest);
-        if (cutoff != null) {
-            subs = subs.stream().filter(row -> row.getSubmittedAt() != null && row.getSubmittedAt().isBefore(cutoff)).toList();
-        }
+        // T10: 不再按 cutoff 丢弃封榜期提交。改为附 B.1 状态机：
+        //   存在封榜期提交(submittedAt >= freezeAt) → 整格 pend + hiddenCount(无论封榜前状态，掩盖"封榜后是否提交")；
+        //   否则公开格基于封榜前提交计算(AC/score/WA/empty)。
         Map<String, Object> competitive = contest.getCompetitiveConfig() == null ? Map.of() : contest.getCompetitiveConfig();
         int penaltyMinutes = intOr(competitive.get("penaltyMinutes"), 20);
         boolean ceCountsPenalty = bool(competitive.get("ceCountsPenalty"));
@@ -443,9 +445,26 @@ public class ContestStandingService {
                     .filter(submission -> Objects.equals(submission.getProblemId(), ref.getProblemId()))
                     .sorted(Comparator.comparing(SubmissionEntity::getSubmittedAt, Comparator.nullsLast(Comparator.naturalOrder())))
                     .toList();
+            // 封榜期提交（含 submittedAt 为 null 的判定：null 视为封榜前，避免误判 pend）
+            List<SubmissionEntity> frozenSubs = cutoff == null ? List.of()
+                    : problemSubs.stream()
+                            .filter(s -> s.getSubmittedAt() != null && !s.getSubmittedAt().isBefore(cutoff))
+                            .toList();
+            if (!frozenSubs.isEmpty()) {
+                // 存在封榜期提交 → 整格 pend（附 B.1 第二条，优先级高于公开封榜前结果）
+                Map<String, Object> pend = new LinkedHashMap<>();
+                pend.put("state", "pend");
+                pend.put("hiddenCount", frozenSubs.size());
+                cells.put(ref.getLabel(), pend);
+                continue; // pend 格不计入 solved/totalScore（观众看不到该题结果）
+            }
+            List<SubmissionEntity> beforeSubs = cutoff == null ? problemSubs
+                    : problemSubs.stream()
+                            .filter(s -> s.getSubmittedAt() == null || s.getSubmittedAt().isBefore(cutoff))
+                            .toList();
             Map<String, Object> cell;
             if (acm) {
-                cell = computeAcmCell(problemSubs, startAt, penaltyMinutes, ceCountsPenalty);
+                cell = computeAcmCell(beforeSubs, startAt, penaltyMinutes, ceCountsPenalty);
                 if ("ac".equals(cell.get("state"))) {
                     solved += 1;
                     penalty += ((Number) cell.getOrDefault("time", 0)).intValue()
@@ -453,7 +472,7 @@ public class ContestStandingService {
                     scoreTimeMs = laterTime(scoreTimeMs, (Number) cell.get("acTimeMs"));
                 }
             } else {
-                cell = computeOiCell(problemSubs, startAt, oiScoring, ref.getWeight());
+                cell = computeOiCell(beforeSubs, startAt, oiScoring, ref.getWeight());
                 totalScore += ((Number) cell.getOrDefault("score", 0)).intValue();
                 if (cell.get("scoreTimeMs") instanceof Number value) {
                     long time = value.longValue();
@@ -682,8 +701,6 @@ public class ContestStandingService {
 
     private List<StandingView.ProblemStatView> buildProblemStats(List<ContextProblemEntity> problems,
                                                                  List<ContestStandingRowEntity> rows,
-                                                                 OffsetDateTime freezeAt,
-                                                                 boolean frozenView,
                                                                  OffsetDateTime startAt) {
         List<StandingView.ProblemStatView> stats = new ArrayList<>();
         for (ContextProblemEntity ref : problems) {
@@ -699,9 +716,6 @@ public class ContestStandingService {
                 Map<String, Object> cells = row.getCellsJson();
                 if (cells == null || !(cells.get(label) instanceof Map<?, ?> raw)) continue;
                 Map<String, Object> cell = castMap(raw);
-                if (frozenView) {
-                    cell = applyFreezeMaskCell(cell, freezeAt, startAt);
-                }
                 String state = String.valueOf(cell.get("state"));
                 if ("empty".equals(state)) continue;
                 attemptCount += 1;
@@ -732,41 +746,6 @@ public class ContestStandingService {
                     .build());
         }
         return stats;
-    }
-
-    private Map<String, Object> applyFreezeMask(Map<String, Object> cells, OffsetDateTime freezeAt, OffsetDateTime startAt) {
-        if (freezeAt == null || cells == null) return cells;
-        Map<String, Object> out = new LinkedHashMap<>();
-        for (Map.Entry<String, Object> e : cells.entrySet()) {
-            if (e.getValue() instanceof Map<?, ?> raw) {
-                out.put(e.getKey(), applyFreezeMaskCell(castMap(raw), freezeAt, startAt));
-            } else {
-                out.put(e.getKey(), e.getValue());
-            }
-        }
-        return out;
-    }
-
-    private Map<String, Object> applyFreezeMaskCell(Map<String, Object> cell, OffsetDateTime freezeAt, OffsetDateTime startAt) {
-        if (freezeAt == null || cell == null) return cell;
-        // 若 AC/得分时刻在封榜后，则对学生隐藏为 pend
-        Object timeObj = cell.get("time");
-        if (timeObj instanceof Number n && startAt != null) {
-            OffsetDateTime eventAt = startAt.plusMinutes(n.longValue());
-            if (!eventAt.isBefore(freezeAt)) {
-                Map<String, Object> pend = new LinkedHashMap<>();
-                pend.put("state", "pend");
-                pend.put("hiddenCount", cell.getOrDefault("pendingCount", 1));
-                return pend;
-            }
-        }
-        if (cell.get("pendingCount") instanceof Number p && p.intValue() > 0 && !"ac".equals(String.valueOf(cell.get("state")))) {
-            Map<String, Object> pend = new LinkedHashMap<>(cell);
-            pend.put("state", "pend");
-            pend.put("hiddenCount", p.intValue());
-            return pend;
-        }
-        return cell;
     }
 
     private OffsetDateTime requirePersistedFreezeAt(ContestStandingMetaEntity meta) {
@@ -823,12 +802,31 @@ public class ContestStandingService {
             standingMetaMapper.insert(meta);
         } else {
             meta.setFrozen(frozen);
-            if (frozen && newlyFrozen) meta.setFreezeAt(requestedFreezeAt);
+            if (frozen && newlyFrozen) {
+                meta.setFreezeAt(requestedFreezeAt);
+            }
             if (!frozen) {
                 meta.setFreezeAt(null);
             }
             meta.setUpdatedAt(OffsetDateTime.now());
             standingMetaMapper.updateById(meta);
+        }
+        // T12: 封榜瞬间主动预热冻结快照（一次构建写入 Redis，30 天 TTL），
+        // 消除首访 N+1 构建与并发击穿（P1-8）；快照 = 物化表逐格应用 B.1 pend 转换。
+        // 预热失败不阻塞封榜：首访走缓存 miss 路径按需重建。
+        if (frozen && newlyFrozen && meta.getFreezeAt() != null) {
+            try {
+                ContestEntity contest = contestMapper.selectById(contestId);
+                if (contest != null) {
+                    StandingView board = buildFrozenBoard(contest, false, meta.getFreezeAt());
+                    contestStandingCache.putFrozen(contestId, false, meta.getFreezeAt(), board);
+                    log.info("frozen board pre-warmed contestId={} freezeAt={} rows={}",
+                            contestId, meta.getFreezeAt(),
+                            board.getRows() == null ? 0 : board.getRows().size());
+                }
+            } catch (Exception ex) {
+                log.warn("frozen board pre-warm failed contestId={}: {}", contestId, ex.getMessage());
+            }
         }
         if (!frozen) {
             contestStandingCache.evictFrozen(contestId, previousFreezeAt);

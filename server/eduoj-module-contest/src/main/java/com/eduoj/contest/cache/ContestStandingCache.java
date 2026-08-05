@@ -19,8 +19,8 @@ import java.util.List;
  * <ul>
  *   <li>key = {@code standings:{contestId}:manager:{incV|noV}} (live,供超管/管理员))
  *   <li>key = {@code standings:{contestId}:user:{incV|noV}}   (普通用户 live 视图)</li>
- *   <li>key = {@code standings:{contestId}:frozen:{version}:{incV|noV}} (封榜公开快照,无 TTL)</li>
- *   <li>live TTL = 30s + 主动失效；冻结快照仅在解封时显式删除</li>
+ *   <li>key = {@code standings:{contestId}:frozen:{version}:{incV|noV}} (封榜公开快照,TTL 30 天)</li>
+ *   <li>live TTL = 30s + 主动失效；冻结快照封榜瞬间预热写入(30 天 TTL)，解封时显式删除，可重建</li>
  * </ul>
  *
  * <p>失效规则:
