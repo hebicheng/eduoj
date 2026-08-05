@@ -79,6 +79,8 @@ export { MarkdownToolbarEditor } from './MarkdownToolbarEditor';
 export { CodeEditor } from './CodeEditor';
 export { Tag, TagLabel } from './Tag';
 export { ErrorBoundary } from './ErrorBoundary';
+export { Pagination } from './Pagination';
+export { SearchBox, type SearchOption } from './SearchBox';
 
 export function Modal({
   title,
