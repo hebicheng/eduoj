@@ -2,8 +2,6 @@ import {
   BarChart3,
   BookmarkPlus,
   Calendar,
-  ChevronLeft,
-  ChevronRight,
   Clock,
   Flag,
   History,
@@ -21,7 +19,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
 import type { Contest, User } from '../../shared/types';
-import { Button, Modal } from '../../shared/ui';
+import { Button, Modal, Pagination, SearchBox } from '../../shared/ui';
 import { contestDuration, formatContestPeriod, formatCountdown } from './utils/contest';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
@@ -44,30 +42,36 @@ function statusBadge(status: Contest['status']) {
 const FMT_LABEL: Record<string, string> = { ACM: 'ACM', OI: 'OI' };
 
 export function ContestsPage({ user, toast }: { user: User | null; toast: ToastFn }) {
+  // 服务端分页 + 状态/我的筛选 + 搜索（docs/19）：items/total
   const [contests, setContests] = useState<Contest[]>([]);
+  const [total, setTotal] = useState(0);
   const [filter, setFilter] = useState('all');
+  const [keyword, setKeyword] = useState('');
   const [page, setPage] = useState(1);
+  const [pageSize] = useState(6);
 
-  useEffect(() => { api.listContests().then(setContests); }, [user?.id]);
-  useEffect(() => { setPage(1); }, [filter]);
+  useEffect(() => {
+    const status = filter === 'mine' || filter === 'all' ? ('all' as const) : (filter as 'running' | 'waiting' | 'ended');
+    api.listContests({
+      status,
+      participated: filter === 'mine' ? true : undefined,
+      keyword: keyword || undefined,
+      pageNo: page,
+      pageSize,
+    }).then((result) => {
+      setContests(result.items);
+      setTotal(result.total);
+    }).catch(() => toast('error', '比赛加载失败'));
+  }, [user?.id, filter, keyword, page]);
+
+  useEffect(() => { setPage(1); }, [filter, keyword]);
 
   const running = contests.filter((c) => c.status === 'running');
-  // P1-1（docs/19）："我的" = 服务端返回的 access.hasEntered（已进入/已参赛），不再用空 Set
-  const myContestIds = new Set(contests.filter((c) => c.access?.hasEntered).map((c) => c.id));
-  const filtered = filter === 'all'
-    ? contests
-    : filter === 'mine'
-      ? contests.filter((c) => myContestIds.has(c.id))
-      : contests.filter((c) => c.status === filter);
-
-  const pageSize = 6;
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const pageItems = filtered.slice((page - 1) * pageSize, page * pageSize);
-
-  const total = contests.length;
+  const pageItems = contests;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const myCount = contests.filter((c) => c.access?.hasEntered).length;
   const runningCount = contests.filter((c) => c.status === 'running').length;
   const waitingCount = contests.filter((c) => c.status === 'waiting').length;
-  const myCount = myContestIds.size;
 
   return (
     <div>
@@ -76,6 +80,12 @@ export function ContestsPage({ user, toast }: { user: User | null; toast: ToastF
           <h2>比赛</h2>
           <p>共 {total} 场比赛 · 进行中 {runningCount} · 未开始 {waitingCount} · 已参赛 {myCount} 场</p>
         </div>
+        <SearchBox
+          value={keyword}
+          onChange={setKeyword}
+          onSearch={(kw) => { setKeyword(kw); setPage(1); }}
+          placeholder="搜索比赛…"
+        />
         <div className="sp" />
         <div className="segmented">
           {(['all', 'running', 'waiting', 'ended', 'mine'] as const).map((key) => {
@@ -101,24 +111,8 @@ export function ContestsPage({ user, toast }: { user: User | null; toast: ToastF
         ))}
       </div>
 
-      <div className="flex items-center justify-between mt-24">
-        <span className="muted t-sm">第 {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, filtered.length)} 场，共 {filtered.length} 场</span>
-        <div className="flex gap-6">
-          <button className="btn btn-sm btn-ghost btn-icon" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
-            <ChevronLeft />
-          </button>
-          {Array.from({ length: totalPages }, (_, i) => i + 1).map((num) => {
-            if (num === 1 || num === totalPages || Math.abs(num - page) <= 1) {
-              return <button key={num} className={`btn btn-sm ${num === page ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setPage(num)}>{num}</button>;
-            }
-            if (Math.abs(num - page) === 2) return <button key={num} className="btn btn-sm btn-ghost" disabled>…</button>;
-            return null;
-          })}
-          <button className="btn btn-sm btn-ghost btn-icon" disabled={page >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>
-            <ChevronRight />
-          </button>
-        </div>
-      </div>
+      {/* 服务端分页（docs/19）：total 来自后端 */}
+      <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onChange={setPage} className="mt-24" />
     </div>
   );
 }

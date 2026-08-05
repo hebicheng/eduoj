@@ -263,6 +263,8 @@ export interface ProblemSolveEnvelope {
 export interface ProblemSolveContext {
   contextType: 'public' | 'course' | 'homework' | 'contest' | 'exam';
   contextId: string;
+  /** 活动 id（作业/考试 = 比赛引擎活动 id，题目列表/统计按活动查询用） */
+  activityId?: string;
   contextTitle?: string;  // 比赛/作业标题
   examMode?: boolean;
   virtual?: boolean;      // 虚拟参赛上下文
@@ -497,6 +499,8 @@ export interface Contest {
   endAt: string;
   // v2 移除: requireRegistration / registrationOpenAt / allowLateJoin / registeredUserIds
   participants: number;                  // 派生:有提交的独立用户数
+  /** 题目总数（题单引用数；未开始/无查看权限时也返回，仅数量不泄露内容） */
+  problemCount?: number;
   problems: ContextProblemRef[];
   allowVirtual: boolean;
   rated?: boolean;                       // 是否计入 Rating 结算,默认 false
@@ -664,6 +668,10 @@ export interface TestcaseResult {
   outputPreview?: string;
   expectedPreview?: string;
   message?: string;
+  /** 兼容旧字段（控制台按实际/期望/错误输出消费） */
+  actualOutput?: string;
+  expectedOutput?: string;
+  stderr?: string;
 }
 
 export interface Submission {
@@ -695,6 +703,8 @@ export interface Submission {
   compileOutput?: string;
   testcaseResults?: TestcaseResult[];
   shared?: boolean | string;
+  /** 作业逾期提交标记（截止后提交=true） */
+  late?: boolean;
 }
 
 export interface SubmissionSummary {
@@ -719,11 +729,18 @@ export interface RunResult {
   testcaseResults?: TestcaseResult[];
   message?: string;
   shared?: boolean | string;
+  /** 兼容旧字段（控制台按 language/error/runId 消费） */
+  language?: string;
+  error?: string;
+  runId?: string;
 }
 
 export interface Course {
   id: string;
   name: string;
+  /** 课程简介（简短，卡片/侧边信息展示） */
+  brief?: string;
+  /** 课程详情（完整介绍，详情弹窗查看） */
   description?: string;
   joinCode: string;
   visibility: 'public' | 'private' | string;
@@ -741,6 +758,37 @@ export interface CourseMember {
   role: 'owner' | 'teacher' | 'student' | string;
   realName?: string;
   joinedAt?: string;
+}
+
+/** 课程统计（GET /api/courses/{id}/stats：作业考试计数 + 榜单得分聚合） */
+export interface CourseStats {
+  homeworkCount: number;
+  examCount: number;
+  pendingCount: number;
+  closedCount: number;
+  gradedCount: number;
+  problemCount: number;
+  myScore: number;
+  mySolved: number;
+  classAvgScore: number | null;
+  memberCount: number;
+  /** 逐作业/考试得分明细（学生端列表展示） */
+  assignmentScores: Array<{ assignmentId: string; score: number; solved: number }>;
+}
+
+/** 课程公告 */
+export interface CourseAnnouncement {
+  id: string;
+  courseId: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar: string;
+  title: string;
+  contentMd: string;
+  pinned: boolean;
+  hidden: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 /** 作业/考试活动 */
@@ -769,6 +817,8 @@ export interface AssignmentProblem {
   problemId: string;
   title?: string;
   score?: number | null;
+  /** 计分模式：acm（全对满分/否则0）| oi（按测试点部分分） */
+  practiceMode?: 'acm' | 'oi';
 }
 
 export interface Homework {
@@ -852,13 +902,20 @@ export interface UserRecommendedProblem {
   tags?: string[];
   reason?: string;
   acceptance?: number;
+  /** 兼容旧字段（部分页面按 id/tag 消费） */
+  id?: string;
+  tag?: string;
 }
 
 export interface UserSubmissionActivity {
   date?: string;
   day?: string;
+  /** 兼容旧字段（部分页面按 dayLabel 消费） */
+  dayLabel?: string;
   count: number;
   accepted?: number;
+  /** 兼容旧字段（柱状图高度占比） */
+  percent?: number;
 }
 
 
@@ -887,6 +944,14 @@ export interface FinalEvent {
   timeMs?: number;
   memoryKb?: number;
   message?: string;
+  /** 判题终态扩展字段（SSE final 事件，docs/19 类型补齐） */
+  totalTimeMs?: number;
+  maxMemoryKb?: number;
+  compileOutput?: string;
+  judgeNodeId?: string;
+  finishedAt?: string;
+  judgeStatus?: string;
+  testcases?: TestcaseResult[];
   [key: string]: unknown;
 }
 

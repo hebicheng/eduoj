@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { api } from '../../shared/api';
 import { getToken } from '../../shared/auth/token';
 import { navigate } from '../../shared/lib/router';
-import { Badge, Button, Card, ConfirmDialog, Modal } from '../../shared/ui';
+import { Badge, Button, Card, ConfirmDialog, Modal, Pagination, SearchBox } from '../../shared/ui';
 import type { Contest, ContestAuditLog, User } from '../../shared/types';
 import { ContestIdentityCell, ContestStatusCell } from './components/contestManageCells';
 import type { ContestManageConfig } from './manageContestsConfig';
@@ -13,29 +13,27 @@ type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
 type ContestTab = 'all' | 'running' | 'waiting' | 'ended' | 'archived';
 
 export function ManageContests({ config, user, toast }: { config: ContestManageConfig; user: User; toast: ToastFn }) {
+  // 服务端分页 + 状态 tab + 搜索（docs/19）
   const [contests, setContests] = useState<Contest[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize] = useState(20);
+  const [counts, setCounts] = useState<Record<string, number>>({ all: 0, running: 0, waiting: 0, ended: 0, archived: 0 });
   const [tab, setTab] = useState<ContestTab>('all');
-  const refresh = () => api.listContests({ scope: 'manage' }).then(setContests).catch((e) => toast('error', `加载失败：${e instanceof Error ? e.message : String(e)}`));
-  useEffect(() => { refresh(); }, [user.id, config.routeOwner]);
-
-  const filtered = useMemo(() => {
-    switch (tab) {
-      case 'all': return contests;
-      case 'running': return contests.filter((contest) => contest.status === 'running');
-      case 'waiting': return contests.filter((contest) => contest.status === 'waiting');
-      case 'ended': return contests.filter((contest) => contest.status === 'ended');
-      case 'archived': return contests.filter((contest) => contest.status === 'archived');
-      default: return contests;
-    }
-  }, [contests, tab]);
-
-  const counts = {
-    all: contests.length,
-    running: contests.filter((contest) => contest.status === 'running').length,
-    waiting: contests.filter((contest) => contest.status === 'waiting').length,
-    ended: contests.filter((contest) => contest.status === 'ended').length,
-    archived: contests.filter((contest) => contest.status === 'archived').length,
+  const [keyword, setKeyword] = useState('');
+  const refresh = () => {
+    api.listContests({ scope: 'manage', status: tab === 'all' ? 'all' : tab, keyword: keyword || undefined, pageNo: page, pageSize })
+      .then((result) => {
+        setContests(result.items);
+        setTotal(result.total);
+        const c = result.counts ?? {};
+        setCounts({ all: result.total, running: c.running ?? 0, waiting: c.waiting ?? 0, ended: c.ended ?? 0, archived: c.archived ?? 0 });
+      })
+      .catch((e) => toast('error', `加载失败：${e instanceof Error ? e.message : String(e)}`));
   };
+  useEffect(() => { refresh(); }, [user.id, config.routeOwner, tab, keyword, page]);
+
+  const filtered = contests;
 
   return (
     <div>
@@ -63,12 +61,19 @@ export function ManageContests({ config, user, toast }: { config: ContestManageC
 
       <div className="toolbar contest-manage-toolbar">
         <div className="tabs contest-manage-tabs">
-          <button className={tab === 'all' ? 'active' : ''} onClick={() => setTab('all')}>All<span className="cnt">{counts.all}</span></button>
-          <button className={tab === 'running' ? 'active' : ''} onClick={() => setTab('running')}>进行中<span className="cnt">{counts.running}</span></button>
-          <button className={tab === 'waiting' ? 'active' : ''} onClick={() => setTab('waiting')}>未开始<span className="cnt">{counts.waiting}</span></button>
-          <button className={tab === 'ended' ? 'active' : ''} onClick={() => setTab('ended')}>已结束<span className="cnt">{counts.ended}</span></button>
-          <button className={tab === 'archived' ? 'active' : ''} onClick={() => setTab('archived')}>已归档<span className="cnt">{counts.archived}</span></button>
+          <button className={tab === 'all' ? 'active' : ''} onClick={() => { setTab('all'); setPage(1); }}>All<span className="cnt">{counts.all}</span></button>
+          <button className={tab === 'running' ? 'active' : ''} onClick={() => { setTab('running'); setPage(1); }}>进行中<span className="cnt">{counts.running}</span></button>
+          <button className={tab === 'waiting' ? 'active' : ''} onClick={() => { setTab('waiting'); setPage(1); }}>未开始<span className="cnt">{counts.waiting}</span></button>
+          <button className={tab === 'ended' ? 'active' : ''} onClick={() => { setTab('ended'); setPage(1); }}>已结束<span className="cnt">{counts.ended}</span></button>
+          <button className={tab === 'archived' ? 'active' : ''} onClick={() => { setTab('archived'); setPage(1); }}>已归档<span className="cnt">{counts.archived}</span></button>
         </div>
+        <SearchBox
+          value={keyword}
+          onChange={setKeyword}
+          onSearch={(kw) => { setKeyword(kw); setPage(1); }}
+          placeholder="搜索比赛…"
+          className="sb-wide"
+        />
       </div>
 
       <Card>
@@ -114,6 +119,7 @@ export function ManageContests({ config, user, toast }: { config: ContestManageC
             </div>
           )}
         </div>
+        <Pagination page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} total={total} pageSize={pageSize} onChange={setPage} />
       </Card>
     </div>
   );

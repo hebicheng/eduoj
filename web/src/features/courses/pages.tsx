@@ -1,73 +1,247 @@
-import { GraduationCap, KeyRound, Plus, Users } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { api } from '../../shared/api';
-import { Badge, Button, Card, EmptyState, Modal } from '../../shared/ui';
-import type { Course, User } from '../../shared/types';
+import { ArrowLeft, Award, BarChart3, BookOpen, CheckCircle2, Clock, GraduationCap, KeyRound, NotebookPen, Plus, Search } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { api, type CourseSuggestion } from '../../shared/api';
+import { navigate } from '../../shared/lib/router';
+import { Badge, Button, Card, CardHeader, EmptyState, Modal, Pagination, SearchBox } from '../../shared/ui';
+import { courseStatusMeta, courseVisibilityMeta } from './components/courseManageCells';
+import type { Course, CourseStats, User } from '../../shared/types';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
 
-const STATUS_TONE: Record<string, string> = { draft: 'gray', published: 'ac', archived: 'muted' };
+function Greeting({ user, courseCount, pendingTotal }: { user: User; courseCount: number; pendingTotal: number }) {
+  const hour = new Date().getHours();
+  const greet = hour < 6 ? '夜深了' : hour < 12 ? '早上好' : hour < 18 ? '下午好' : '晚上好';
+  return (
+    <div className="hero-panel">
+      <div className="copy">
+        <Badge tone="info"><GraduationCap />本学期</Badge>
+        <h2>{greet}，{user.realName}</h2>
+        <p>你已加入 {courseCount} 门课程{pendingTotal > 0 ? `，还有 ${pendingTotal} 项作业/考试待完成` : ''}，保持节奏，把每天的小进步积累成能力。</p>
+        <div className="hero-actions">
+          <Button className="btn-primary" icon={<BookOpen />} onClick={() => { const el = document.getElementById('my-courses'); el?.scrollIntoView({ behavior: 'smooth' }); }}>查看课程</Button>
+        </div>
+      </div>
+      <div className="metric" style={{ minWidth: 160 }}>
+        <div className="label"><Award />待完成</div>
+        <div className="value">{pendingTotal}</div>
+        <p className="muted t-sm mt-8">项作业/考试</p>
+      </div>
+    </div>
+  );
+}
 
-/** 学生端：我的课程（加入课程入口） */
+function CourseCard({ course, stats, onClick }: { course: Course; stats?: CourseStats; onClick: () => void }) {
+  const status = courseStatusMeta(course.status);
+  return (
+    <button className="course-card" onClick={onClick} style={{ textAlign: 'left', cursor: 'pointer' }}>
+      <div className="body">
+        <div className="title-row"><h3>{course.name}</h3></div>
+        <div className="meta-row">{course.ownerName || '教师'} · {course.memberCount} 人</div>
+        <p className="desc">{course.brief || course.description || '暂无简介'}</p>
+        <div className="foot-row">
+          <div className="top-row">
+            <Badge tone={course.visibility === 'public' ? 'ac' : 'gray'}>{course.visibility === 'public' ? '公开加入' : '加课码'}</Badge>
+            <Badge tone={status.tone}>{status.label}</Badge>
+          </div>
+          <div className="sp" />
+          <div className="score"><BarChart3 />{stats ? `得分 ${stats.myScore}` : '暂无成绩'}</div>
+          {(stats?.pendingCount ?? 0) > 0 ? <Badge tone="info"><Clock />{stats!.pendingCount} 待完成</Badge> : <Badge tone="info"><CheckCircle2 />暂无待办</Badge>}
+        </div>
+      </div>
+    </button>
+  );
+}
+
+/** 学生端：我的课程（加入课程入口 + 课程统计） */
 export function CourseListPage({ user, toast }: { user: User; toast: ToastFn }) {
+  // 服务端分页 + 搜索（docs/19）：items/total
   const [courses, setCourses] = useState<Course[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize] = useState(12);
+  const [keyword, setKeyword] = useState('');
+  const [statsMap, setStatsMap] = useState<Record<string, CourseStats>>({});
   const [joinOpen, setJoinOpen] = useState(false);
   const [code, setCode] = useState('');
 
   const load = () => {
-    api.listCourses().then(setCourses).catch(() => toast('error', '课程加载失败'));
+    api.listCourses({ keyword: keyword || undefined, pageNo: page, pageSize }).then((result) => {
+      setCourses(result.items);
+      setTotal(result.total);
+      setStatsMap({}); // 分页/搜索变化后重置，仅聚合当前页
+      result.items.forEach((course) => {
+        api.getCourseStats(course.id).then((stats) => {
+          setStatsMap((prev) => ({ ...prev, [course.id]: stats }));
+        }).catch(() => {});
+      });
+    }).catch(() => toast('error', '课程加载失败'));
   };
-  useEffect(() => { load(); }, [user]);
+  useEffect(() => { load(); }, [user, keyword, page]);
 
-  const join = async () => {
+  const [previewed, setPreviewed] = useState<Course | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const [joining, setJoining] = useState(false);
+
+  /** 第一步：校验加课码并预览课程（只读，不加入） */
+  const preview = async () => {
     if (!code.trim()) return toast('error', '请输入加课码');
+    setPreviewing(true);
+    try {
+      setPreviewed(await api.previewCourseJoin(code.trim().toUpperCase()));
+    } catch (e) {
+      setPreviewed(null);
+      toast('error', e instanceof Error && e.message ? e.message : '加课码无效');
+    } finally {
+      setPreviewing(false);
+    }
+  };
+
+  /** 第二步：确认加入 */
+  const join = async () => {
+    if (!code.trim() || joining) return;
+    setJoining(true);
     try {
       const course = await api.joinCourseByCode(code.trim().toUpperCase());
       toast('success', `已加入「${course.name}」`);
-      setJoinOpen(false); setCode('');
+      setJoinOpen(false); setCode(''); setPreviewed(null);
       load();
     } catch (e) {
       toast('error', e instanceof Error && e.message ? e.message : '加课码无效');
+    } finally {
+      setJoining(false);
     }
   };
+
+  const closeJoin = () => { setJoinOpen(false); setCode(''); setPreviewed(null); };
+
+  const stats = useMemo(() => {
+    const sum = (key: keyof CourseStats) => Object.values(statsMap).reduce((acc, s) => acc + (s[key] as number), 0);
+    return {
+      count: total,
+      pending: sum('pendingCount'),
+      examCount: sum('examCount'),
+      problemCount: sum('problemCount'),
+    };
+  }, [total, statsMap]);
+
+  // 搜索候选（我的课程 scope，实时下拉）
+  const suggestCourses = (kw: string) => api.suggestCourses(undefined, kw)
+    .then((list) => list.map((s: CourseSuggestion) => ({ id: s.id, title: s.name, subtitle: s.brief ?? undefined })));
 
   return (
     <div>
       <div className="page-head">
-        <div className="copy"><h2>我的课程</h2><p>加入课程后即可参与作业与考试。</p></div>
+        <div className="copy"><h2>我的课程</h2><p>已加入 {stats.count} 门课程 · 待完成 {stats.pending} 项 · 共 {stats.problemCount} 道题目</p></div>
+        <SearchBox
+          value={keyword}
+          onChange={setKeyword}
+          onSearch={(kw) => { setKeyword(kw); setPage(1); }}
+          onSelectOption={(option) => navigate(`/course/${option.id}`)}
+          suggest={suggestCourses}
+          placeholder="搜索我的课程…"
+        />
+        <Button className="btn-ghost btn-sm" icon={<BookOpen />} onClick={() => navigate('/courses/browse')}>浏览课程</Button>
         <Button className="btn-primary btn-sm" icon={<KeyRound />} onClick={() => setJoinOpen(true)}>加入课程</Button>
       </div>
-      <div className="grid">
-        {courses.map((course) => (
-          <a key={course.id} className="card course-card" href={`/course/${course.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
-            <Card>
-              <div className="flex items-center gap-10" style={{ marginBottom: 10 }}>
-                <span className="avatar sm" style={{ background: 'var(--brand-soft)' }}>
-                  <GraduationCap size={16} />
-                </span>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <b>{course.name}</b>
-                  <div className="muted t-xs">{course.ownerName || '教师'}</div>
-                </div>
-                <Badge tone={STATUS_TONE[course.status] ?? 'gray'}>{course.status === 'published' ? '进行中' : course.status}</Badge>
-              </div>
-              <div className="muted t-sm" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Users size={14} /> {course.memberCount} 人
-              </div>
-            </Card>
-          </a>
-        ))}
-      </div>
-      {!courses.length ? (
-        <EmptyState title="还没有加入课程" detail="点击右上角「加入课程」，输入老师提供的加课码。" />
+
+      {courses.length ? (
+        <>
+          <Greeting user={user} courseCount={stats.count} pendingTotal={stats.pending} />
+
+          <div className="metric-grid mt-16">
+            <div className="metric">
+              <div className="label"><BookOpen />已加入</div>
+              <div className="value">{stats.count}</div>
+              <p className="muted t-sm mt-8">门课程</p>
+            </div>
+            <div className="metric">
+              <div className="label"><NotebookPen />待完成</div>
+              <div className="value">{stats.pending}</div>
+              <p className="muted t-sm mt-8">项作业/考试</p>
+            </div>
+            <div className="metric">
+              <div className="label"><BarChart3 />考试</div>
+              <div className="value">{stats.examCount}</div>
+              <p className="muted t-sm mt-8">门考试</p>
+            </div>
+            <div className="metric">
+              <div className="label"><Award />题目</div>
+              <div className="value">{stats.problemCount}</div>
+              <p className="muted t-sm mt-8">道课程题目</p>
+            </div>
+          </div>
+        </>
       ) : null}
 
-      <Modal title="加入课程" open={joinOpen} onClose={() => setJoinOpen(false)}>
-        <div className="edit-form">
-          <p className="t-sm muted">输入老师提供的加课码即可加入课程（公开课程也可在详情页直接加入）。</p>
-          <div className="form-field"><label>加课码</label><input className="input mono" placeholder="如 AB12CD" value={code} onChange={(e) => setCode(e.target.value)} /></div>
-          <Button className="btn-primary btn-block" icon={<Plus />} onClick={join}>加入课程</Button>
-        </div>
+      <div className="mt-16" id="my-courses">
+        <Card>
+          <CardHeader title="我的课程" icon={<GraduationCap style={{ color: 'var(--brand)' }} />} action={<span className="muted t-sm">{total} 门</span>} />
+          <div className="card-bd">
+            {courses.length ? (
+              <div className="course-grid">
+                {courses.map((course) => (
+                  <CourseCard
+                    key={course.id}
+                    course={course}
+                    stats={statsMap[course.id]}
+                    onClick={() => { navigate(`/course/${course.id}`); }}
+                  />
+                ))}
+              </div>
+            ) : (
+              <EmptyState title={keyword ? '没有匹配的课程' : '还没有加入课程'} detail={keyword ? '换个关键词试试。' : '点击右上角「加入课程」，输入老师提供的加课码。'} />
+            )}
+          </div>
+          <Pagination page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} total={total} pageSize={pageSize} onChange={setPage} />
+        </Card>
+      </div>
+
+      <Modal title="加入课程" open={joinOpen} onClose={closeJoin}>
+        {previewed ? (
+          <div className="flex col gap-16">
+            <p className="t-sm muted">确认加入以下课程：</p>
+            <div className="card card-pad" style={{ display: 'grid', gap: 12 }}>
+              <div className="flex items-center gap-12">
+                <span className="avatar av g3">{previewed.ownerName ? previewed.ownerName.charAt(0) : '课'}</span>
+                <div style={{ minWidth: 0 }}>
+                  <b style={{ fontSize: 15.5, display: 'block' }}>{previewed.name}</b>
+                  <span className="muted t-sm">{previewed.ownerName || '教师'} · {previewed.memberCount} 人</span>
+                </div>
+                <div className="sp" />
+                <Badge tone={courseVisibilityMeta(previewed.visibility).tone}>{courseVisibilityMeta(previewed.visibility).label}</Badge>
+                <Badge tone={courseStatusMeta(previewed.status).tone}>{courseStatusMeta(previewed.status).label}</Badge>
+                {previewed.myRole ? <Badge tone="ac">已在该课程</Badge> : null}
+              </div>
+              {previewed.brief || previewed.description ? (
+                <p className="muted t-sm" style={{ borderTop: '1px solid var(--line)', paddingTop: 12, margin: 0 }}>{previewed.brief || previewed.description}</p>
+              ) : null}
+            </div>
+            <div className="flex items-center gap-10">
+              <Button className="btn-ghost btn-sm" icon={<ArrowLeft size={14} />} onClick={() => setPreviewed(null)}>重新输入加课码</Button>
+              <div className="sp" />
+              {previewed.myRole ? (
+                <Button className="btn-primary" icon={<GraduationCap />} onClick={() => { setJoinOpen(false); setCode(''); setPreviewed(null); navigate(`/course/${previewed.id}`); }}>进入课程</Button>
+              ) : (
+                <Button className="btn-primary" icon={<Plus />} disabled={joining} onClick={join}>
+                  {joining ? '加入中…' : '确认加入'}
+                </Button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="edit-form">
+            <p className="t-sm muted">输入老师提供的加课码，先预览课程信息再确认加入。</p>
+            <div className="form-field">
+              <label>加课码</label>
+              <input className="input mono" placeholder="如 AB12CD" value={code} autoFocus
+                onChange={(e) => setCode(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') void preview(); }} />
+            </div>
+            <Button className="btn-primary btn-block" icon={<Search />} disabled={!code.trim() || previewing} onClick={preview}>
+              {previewing ? '查询中…' : '查询课程'}
+            </Button>
+          </div>
+        )}
       </Modal>
     </div>
   );

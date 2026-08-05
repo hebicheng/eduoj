@@ -202,6 +202,7 @@ cd eduoj-app && mvn spring-boot:run -Dspring-boot.run.jvmArguments="-Dserver.por
 - 2026-08-05 **18 号修复计划批次 1-6 完成 + 审查复核（19 号）**：P0-1（课程榜单更新回归，T16 引入）P0-2（匿名端点漏门禁）P1-1（管理端点 origin 隔离）P1-2（solve 提交门控）P1-3（一血落库）已修复；批次 7 前端、批次 8 文档清理待做
 - 2026-08-02 **1-D 完成**：UserController 6 接口（列表/创建/更新/禁用/批量导入/角色），9 项验证通过；前端 SuperUsersPage 切流真实后端；全量 install 固化
 - 2026-08-02 阶段 0 完成 + 1-A 完成：git 单仓库重建、SmokeTest 基座（顺带修复 AmqpConfig 注入歧义）、dev-env.sh、随机一题 unsolved 增强
+- 2026-08-05 **比赛/课程全列表分页+搜索统一完成**：课程 4 页（我的/浏览/教师/超管）+ 比赛用户端/管理端 + 题目管理端；后端服务端分页（items/total/counts）+ 课程搜索候选接口（/api/courses/suggest 实时下拉）；前端公共 SearchBox（实时候选）+ Pagination 组件。**已知遗留**：`npm run build` 的 `tsc -b` 严格模式暴露判题流 hooks（useRunConsole/useSubmissionStreaming）与 listPage 的既有类型债（RunResult/Submission/FinalEvent 部分字段已补），建议独立排期清理
 - 2026-07-19 课程模块需求 v2.0 定稿（教学容器 + 作业/考试复用活动引擎方案）
 - 2026-07-13 竞赛滚榜 reveal + 私有赛收敛；比赛考试模式联调
 - 2026-07-11 文档 13/14/15 定稿（提交中心/题目标识/统计设计）

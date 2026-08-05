@@ -36,6 +36,10 @@ export function ManageProblems({ config, user, toast }: Props) {
   const { capabilities, metrics } = config;
   const [superTab, setSuperTab] = useState<'all' | 'public' | 'teacher' | 'admin' | 'review'>('all');
   const [portfolioTab, setPortfolioTab] = useState<'all' | 'personal' | 'public' | 'review'>('all');
+  // docs/19：本地搜索 + 本地分页（tab 过滤结果内，数据量中等）
+  const [searchKeyword, setSearchKeyword] = useState('');
+  const [page, setPage] = useState(1);
+  const pageSize = 20;
   const displayProblems = useMemo(() => {
     if (config.scope === 'super') {
       switch (superTab) {
@@ -64,6 +68,17 @@ export function ManageProblems({ config, user, toast }: Props) {
         return logic.problems;
     }
   }, [config.scope, logic.problems, portfolioTab, superTab]);
+  // 本地搜索（标题/题号）→ 本地分页
+  const searched = useMemo(() => {
+    const kw = searchKeyword.trim().toLowerCase();
+    if (!kw) return displayProblems;
+    return displayProblems.filter((p) => {
+      const title = `${p.title ?? ''} ${p.problemId ?? ''} ${p.aliasTitle ?? ''}`.toLowerCase();
+      return title.includes(kw);
+    });
+  }, [displayProblems, searchKeyword]);
+  const pageItems = searched.slice((page - 1) * pageSize, page * pageSize);
+  useEffect(() => { setPage(1); }, [superTab, portfolioTab, searchKeyword]);
   const superPublicCount = logic.problems.filter((problem) => problem.kind === 'asset' && problem.assetScope === 'public').length;
   const superTeacherCount = logic.problems.filter((problem) => problem.ownerType === 'teacher').length;
   const superAdminCount = logic.problems.filter((problem) => problem.ownerType === 'admin').length;
@@ -181,9 +196,19 @@ export function ManageProblems({ config, user, toast }: Props) {
 
       {/* ── Split / Table ── */}
       <div>
+        <div className="toolbar contest-manage-toolbar">
+          <SearchBox
+            value={searchKeyword}
+            onChange={setSearchKeyword}
+            onSearch={setSearchKeyword}
+            placeholder="搜索题目 / 题号…"
+            className="sb-wide"
+          />
+          <span className="muted t-sm">{searched.length} 道</span>
+        </div>
         <Card>
           <div className="problem-manage-table-wrap">
-            {displayProblems.length > 0 ? (
+            {pageItems.length > 0 ? (
               <table className="table problem-manage-table">
                 <colgroup>
                   <col className="col-problem" />
@@ -206,7 +231,7 @@ export function ManageProblems({ config, user, toast }: Props) {
                   </tr>
                 </thead>
                 <tbody>
-                  {displayProblems.map((problem) => (
+                  {pageItems.map((problem) => (
                     <tr key={problem.id}>
                       <td><ProblemIdentityCell problem={problem} /></td>
                       <td><ProblemOwnerCell problem={problem} /></td>
@@ -225,6 +250,7 @@ export function ManageProblems({ config, user, toast }: Props) {
               <EmptyState title={emptyStateTitle} detail={emptyStateDetail} />
             )}
           </div>
+          <Pagination page={page} totalPages={Math.max(1, Math.ceil(searched.length / pageSize))} total={searched.length} pageSize={pageSize} onChange={setPage} />
         </Card>
       </div>
 

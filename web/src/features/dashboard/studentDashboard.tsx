@@ -225,13 +225,16 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
             <CardHeader title="提交活动" icon={<BarChart3 style={{ color: 'var(--brand)' }} />} action={<span className="muted t-xs">近 7 天</span>} />
             <div className="card-bd">
               <div className="bars">
-                {activity.map((item) => (
-                  <button key={item.date} className={`col ${activityDay === item.dayLabel ? 'today' : ''}`} onClick={() => { setActivityDay(item.dayLabel); toast('info', `${item.dayLabel} 提交 ${item.count} 次`); }}>
+                {activity.map((item) => {
+                  const label = item.dayLabel ?? item.day ?? item.date ?? '今天';
+                  return (
+                  <button key={item.date ?? label} className={`col ${activityDay === label ? 'today' : ''}`} onClick={() => { setActivityDay(label); toast('info', `${label} 提交 ${item.count} 次`); }}>
                     <b>{item.count}</b>
-                    <span className="bar" style={{ height: `${item.percent}%` }} />
-                    <small>{item.dayLabel}</small>
+                    <span className="bar" style={{ height: `${item.percent ?? 0}%` }} />
+                    <small>{label}</small>
                   </button>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </Card>
@@ -264,19 +267,22 @@ function StatTile({ icon, label, value, delta, neutral = false }: { icon: React.
   );
 }
 
-function RecommendedProblem({ problem }: { problem: { id: string; title: string; difficulty: string; tag: string; acceptance: number } }) {
+function RecommendedProblem({ problem }: { problem: UserRecommendedProblem }) {
+  const problemId = problem.id ?? problem.problemId;
+  const tag = problem.tag ?? problem.tags?.[0] ?? '未分类';
+  const difficulty = problem.difficulty ?? 'mid';
   return (
     <div className="rec-row">
-      <span className={`ddot ${problem.difficulty}`} />
+      <span className={`ddot ${difficulty}`} />
       <div className="t">
-        <a href={`/problems/${problem.id}`}>{problem.title}</a>
+        <a href={`/problems/${problemId}`}>{problem.title}</a>
         <div className="m">
-          <span className={`diff ${problem.difficulty}`}>{diffName(problem.difficulty)}</span>
-          <span className="tag kp">{problem.tag}</span>
-          <span className="muted t-xs tabnum">正确率 {problem.acceptance}%</span>
+          <span className={`diff ${difficulty}`}>{diffName(difficulty)}</span>
+          <span className="tag kp">{tag}</span>
+          <span className="muted t-xs tabnum">正确率 {problem.acceptance ?? 0}%</span>
         </div>
       </div>
-      <a href={`/problems/${problem.id}`} className="btn btn-sm btn-ghost btn-icon"><ChevronRight /></a>
+      <a href={`/problems/${problemId}`} className="btn btn-sm btn-ghost btn-icon"><ChevronRight /></a>
     </div>
   );
 }

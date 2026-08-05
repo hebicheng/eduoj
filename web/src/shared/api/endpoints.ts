@@ -1,5 +1,5 @@
 import { http } from './http';
-import type { AckView, AuditLog, Comment, Contest, ContestPersistPayload, Course, Discussion, Homework, Problem, ProblemBankProgress, ProblemListMeta, ProblemSolveEnvelope, Role, RunResult, Solution, Submission, SubmissionSummary, Testcase, TestcaseEntry, User, UserActivityPoint, ImportResult, UserImportItem, UserListResult, UserRecentProblem, UserRecommendedProblem, UserStats, UserSubmissionActivity, UserTopicMastery, Assignment, AssignmentProblem, CourseMember } from '../types';
+import type { AckView, AuditLog, Comment, Contest, ContestPersistPayload, Course, CourseAnnouncement, CourseStats, Discussion, Homework, Problem, ProblemBankProgress, ProblemListMeta, ProblemSolveEnvelope, Role, RunResult, Solution, Submission, SubmissionSummary, Testcase, TestcaseEntry, User, UserActivityPoint, ImportResult, UserImportItem, UserListResult, UserRecentProblem, UserRecommendedProblem, UserStats, UserSubmissionActivity, UserTopicMastery, Assignment, AssignmentProblem, CourseMember } from '../types';
 import { normalizeProblemIdLike } from '../lib/problemIdentity';
 
 /** 用户管理列表查询参数 */
@@ -25,6 +25,45 @@ type ProblemQuery = { owner?: 'mine' | 'all'; manageScope?: 'teacher' | 'admin';
 type ProblemPageQuery = ProblemQuery & { pageNo?: number; pageSize?: number };
 type ProblemCreatePayload = Partial<Problem> & { manageScope?: 'teacher' | 'admin' };
 type SubmissionFilter = { contextType?: Submission['contextType']; contextId?: string; problemId?: string; verdict?: string; userId?: string; pageNo?: number; pageSize?: number };
+
+/** 统一分页结果（docs/19：比赛/课程列表服务端分页，业界标准 items+total；
+ *  counts/memberTotal 为课程/比赛列表附加的管理端统计字段） */
+export interface PageResult<T> {
+  items: T[];
+  total: number;
+  pageNo: number;
+  pageSize: number;
+  counts?: Record<string, number>;
+  memberTotal?: number;
+}
+
+/** 课程列表查询（docs/19：分页 + 搜索 + 状态过滤） */
+export interface CourseListQuery {
+  manageScope?: string;
+  status?: string;
+  keyword?: string;
+  pageNo?: number;
+  pageSize?: number;
+}
+
+/** 课程搜索候选（实时下拉） */
+export interface CourseSuggestion {
+  id: string;
+  name: string;
+  brief?: string | null;
+  status: string;
+}
+
+/** 比赛列表查询（docs/19：服务端分页 + status/participated 过滤 + 搜索） */
+export interface ContestListQuery {
+  owner?: 'mine';
+  scope?: 'manage';
+  status?: 'all' | 'running' | 'waiting' | 'ended' | 'archived';
+  participated?: boolean;
+  keyword?: string;
+  pageNo?: number;
+  pageSize?: number;
+}
 type DashboardData = { myCourses: Course[]; myHomeworks: Homework[]; mySubmissions: Submission[]; recommended: Problem[]; activeContest?: Contest };
 type SystemData = { config: SystemConfig; auditLogs: AuditLog[]; judgeNodes: Array<{ id: string; name: string; status: string; load: number }>; backups: Array<{ id: string; name: string; createdAt: string; mode: string; size: string; status: string }> };
 type SystemConfig = { siteName: string; subtitle: string; maintenance: boolean; openRegister: boolean; ssoEnabled: boolean; force2fa: boolean; submitLimitPerMinute: number; maxSessions: number };
@@ -129,7 +168,7 @@ export const api = {
   issueSubmissionStreamToken: (id: string) => http.post<string>(`/api/submissions/${id}/stream-token`),
   issueRunStreamToken: (runId: string) => http.post<string>(`/api/run/${runId}/stream-token`),
 
-  listContests: (query: { owner?: 'mine'; scope?: 'manage' } = {}) => http.get<Contest[]>('/api/contests', query),
+  listContests: (query: ContestListQuery = {}) => http.get<PageResult<Contest>>('/api/contests', query),
   getContest: (id: string) => http.get<Contest>(`/api/contests/${id}`),
   createContest: (payload: ContestPersistPayload) => http.post<Contest>('/api/contests', payload),
   updateContest: (id: string, payload: ContestPersistPayload) => http.patch<Contest>(`/api/contests/${id}`, payload),
@@ -183,8 +222,13 @@ export const api = {
   promoteContestClarification: (id: string, clarificationId: string) => http.post<import('../types').ContestClarification>(`/api/contests/${id}/clarifications/${clarificationId}/promote`),
 
   // ── 课程域（后端已实现，docs/16） ──
-  listCourses: () => http.get<Course[]>('/api/courses'),
-  listAllCourses: () => http.get<Course[]>('/api/courses', { manageScope: 'super' }),
+  listCourses: (query: CourseListQuery = {}) => http.get<PageResult<Course>>('/api/courses', query),
+  /** 学生浏览目录：所有已发布课程（公开课一键加入，加课码课需输入加课码） */
+  listBrowseCourses: (query: CourseListQuery = {}) => http.get<PageResult<Course>>('/api/courses', { ...query, manageScope: 'browse' }),
+  listAllCourses: (query: CourseListQuery = {}) => http.get<PageResult<Course>>('/api/courses', { ...query, manageScope: 'super' }),
+  /** 课程搜索候选（docs/19：实时下拉建议，Top 8） */
+  suggestCourses: (manageScope: string | undefined, keyword: string) =>
+    http.get<CourseSuggestion[]>('/api/courses/suggest', { manageScope, keyword }),
   getCourse: (id: string) => http.get<Course>(`/api/courses/${id}`),
   createCourse: (payload: Partial<Course>) => http.post<Course>('/api/courses', payload),
   updateCourse: (id: string, patch: Partial<Course>) => http.patch<Course>(`/api/courses/${id}`, patch),
@@ -192,8 +236,16 @@ export const api = {
   archiveCourse: (id: string) => http.post<Course>(`/api/courses/${id}/archive`),
   joinCourse: (id: string, code?: string) => http.post<Course>(`/api/courses/${id}/join`, code ? { code } : {}),
   joinCourseByCode: (code: string) => http.post<Course>('/api/courses/join', { code }),
+  /** 校验加课码并预览课程（只读，不加入），供确认加入前展示课程信息 */
+  previewCourseJoin: (code: string) => http.post<Course>('/api/courses/join/preview', { code }),
   listCourseMembers: (courseId: string) => http.get<CourseMember[]>(`/api/courses/${courseId}/members`),
   removeCourseMember: (courseId: string, userId: string) => http.delete<boolean>(`/api/courses/${courseId}/members/${userId}`),
+  getCourseStats: (id: string) => http.get<CourseStats>(`/api/courses/${id}/stats`),
+  // 课程公告
+  listCourseAnnouncements: (courseId: string) => http.get<CourseAnnouncement[]>(`/api/courses/${courseId}/announcements`),
+  createCourseAnnouncement: (courseId: string, payload: Partial<CourseAnnouncement>) => http.post<CourseAnnouncement>(`/api/courses/${courseId}/announcements`, payload),
+  updateCourseAnnouncement: (courseId: string, announcementId: string, patch: Partial<CourseAnnouncement>) => http.patch<CourseAnnouncement>(`/api/courses/${courseId}/announcements/${announcementId}`, patch),
+  deleteCourseAnnouncement: (courseId: string, announcementId: string) => http.delete<boolean>(`/api/courses/${courseId}/announcements/${announcementId}`),
   // 作业/考试
   listAssignments: (courseId: string) => http.get<Assignment[]>(`/api/courses/${courseId}/assignments`),
   getAssignment: (id: string) => http.get<Assignment>(`/api/assignments/${id}`),
@@ -202,20 +254,22 @@ export const api = {
   publishAssignment: (id: string) => http.post<Assignment>(`/api/assignments/${id}/publish`),
   closeAssignment: (id: string) => http.post<Assignment>(`/api/assignments/${id}/close`),
   archiveAssignment: (id: string) => http.post<Assignment>(`/api/assignments/${id}/archive`),
+  gradeAssignment: (id: string) => http.post<Assignment>(`/api/assignments/${id}/grade`),
   listAssignmentProblems: (id: string) => http.get<AssignmentProblem[]>(`/api/assignments/${id}/problems`),
   addAssignmentProblem: (id: string, assetProblemId: number, label?: string) => http.post<Assignment>(`/api/assignments/${id}/problems/asset`, { assetProblemId, label }),
+  /** 作业/考试内新建题目（对齐比赛 createContestProblem，返回新题 id） */
+  createAssignmentProblem: (id: string, payload: Record<string, unknown>) => http.post<string>(`/api/assignments/${id}/problems`, payload),
   removeAssignmentProblem: (id: string, problemId: string) => http.delete<Assignment>(`/api/assignments/${id}/problems/${problemId}`),
   getAssignmentStatistics: (id: string) => http.get<unknown>(`/api/assignments/${id}/statistics`),
+  getAssignmentStandings: (id: string) => http.get<import('../types').ContestStandingBoard>(`/api/assignments/${id}/standings`),
+  exportAssignmentCsv: (id: string) => http.get<string>(`/api/assignments/${id}/export`),
   examEnter: (id: string) => http.post<unknown>(`/api/assignments/${id}/exam/enter`),
   examHeartbeat: (id: string, body: Record<string, unknown>) => http.post<unknown>(`/api/assignments/${id}/exam/heartbeat`, body),
   examHandIn: (id: string) => http.post<unknown>(`/api/assignments/${id}/exam/hand-in`),
   examProctor: (id: string) => http.get<unknown>(`/api/assignments/${id}/exam/proctor`),
   // ── 旧 mock 接口（遗留，待页面迁移后清理） ──
   listCoursesMock: (scope: 'my' | 'all' = 'my') => (scope === 'my' ? http.get<Course[]>('/api/courses/my') : http.get<Course[]>('/api/courses', { scope })),
-  getCourse: (id: string) => http.get<Course>(`/api/courses/${id}`),
   listAnnouncements: (courseId?: string) => http.get<Array<{ id: string; courseId: string; title: string; detail?: string; authorName: string; authorAvatar: string; kind: string; createdAt: string; pinned?: boolean }>>('/api/announcements', courseId ? { courseId } : undefined),
-  createCourse: (payload: Partial<Course>) => http.post<Course>('/api/courses', payload),
-  updateCourse: (id: string, patch: Partial<Course>) => http.patch<Course>(`/api/courses/${id}`, patch),
   removeCourseStudent: (courseId: string, studentId: string) => http.delete<Course>(`/api/courses/${courseId}/students/${studentId}`),
   importStudents: (courseId: string, names: string[]) => http.post<User[]>(`/api/courses/${courseId}/students/import`, { names }),
   resetStudentPassword: (courseId: string, studentId: string) => http.post<{ tempPassword: string }>(`/api/courses/${courseId}/students/${studentId}/reset-password`),
