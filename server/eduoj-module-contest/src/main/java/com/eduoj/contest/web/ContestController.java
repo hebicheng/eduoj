@@ -53,11 +53,17 @@ public class ContestController {
     @GetMapping
     public ApiResponse<List<ContestView>> list(@AuthenticationPrincipal AuthPrincipal me,
                                                @RequestParam(name = "owner", required = false) String owner,
-                                               @RequestParam(name = "scope", required = false) String scope) {
+                                               @RequestParam(name = "scope", required = false) String scope,
+                                               @RequestParam(name = "keyword", required = false) String keyword,
+                                               @RequestParam(name = "pageNo", required = false) Integer pageNo,
+                                               @RequestParam(name = "pageSize", required = false) Integer pageSize) {
         return ApiResponse.ok(contestService.list(me == null ? null : me.userId(),
                 me != null && me.can(Capability.CONTEST_MANAGE_ALL),
                 owner,
-                scope));
+                scope,
+                keyword,
+                pageNo,
+                pageSize));
     }
 
     @GetMapping("/{id}")
@@ -403,6 +409,7 @@ public class ContestController {
     public ApiResponse<ContestView> importFromAsset(@AuthenticationPrincipal AuthPrincipal me,
                                                     @PathVariable("id") String id,
                                                     @RequestBody Map<String, Object> body) {
+        requireCapability(me, Capability.CONTEST_UPDATE_OWN); // P1-6 纵深防御
         return ApiResponse.ok(contestService.importFromAsset(me.userId(),
                 me.can(Capability.CONTEST_MANAGE_ALL),
                 id,
@@ -413,6 +420,7 @@ public class ContestController {
     public ApiResponse<ContestView> createContestProblem(@AuthenticationPrincipal AuthPrincipal me,
                                                          @PathVariable("id") String id,
                                                          @RequestBody Map<String, Object> body) {
+        requireCapability(me, Capability.CONTEST_UPDATE_OWN); // P1-6 纵深防御
         return ApiResponse.ok(contestService.createContestProblem(me.userId(),
                 me.can(Capability.CONTEST_MANAGE_ALL),
                 id,
@@ -424,6 +432,7 @@ public class ContestController {
                                                          @PathVariable("id") String id,
                                                          @PathVariable("problemId") String problemIdRaw,
                                                          @RequestBody Map<String, Object> patch) {
+        requireCapability(me, Capability.CONTEST_UPDATE_OWN); // P1-6 纵深防御
         int problemId = ProblemIds.require(problemIdRaw);
         return ApiResponse.ok(contestService.updateContestProblem(me.userId(),
                 me.can(Capability.CONTEST_MANAGE_ALL),
@@ -493,6 +502,7 @@ public class ContestController {
     public ApiResponse<ContestView> extend(@AuthenticationPrincipal AuthPrincipal me,
                                            @PathVariable("id") String id,
                                            @RequestBody(required = false) Map<String, Object> body) {
+        requireCapability(me, Capability.CONTEST_UPDATE_OWN); // P1-6 纵深防御
         return ApiResponse.ok(contestService.extend(me.userId(),
                 me.can(Capability.CONTEST_MANAGE_ALL),
                 id,
@@ -502,6 +512,7 @@ public class ContestController {
     @PostMapping("/{id}/finalize")
     public ApiResponse<ContestView> finalizeContest(@AuthenticationPrincipal AuthPrincipal me,
                                                     @PathVariable("id") String id) {
+        requireCapability(me, Capability.CONTEST_UPDATE_OWN); // P1-6 纵深防御
         return ApiResponse.ok(contestService.finalizeContest(me.userId(),
                 me.can(Capability.CONTEST_MANAGE_ALL),
                 id));
@@ -510,6 +521,7 @@ public class ContestController {
     @PostMapping("/{id}/copy")
     public ApiResponse<ContestView> copy(@AuthenticationPrincipal AuthPrincipal me,
                                          @PathVariable("id") String id) {
+        requireCapability(me, Capability.CONTEST_CREATE_OWN); // P1-6 纵深防御
         return ApiResponse.ok(contestService.copyContest(me.userId(),
                 me.can(Capability.CONTEST_MANAGE_ALL),
                 id));
@@ -518,6 +530,7 @@ public class ContestController {
     @PostMapping("/{id}/standings/recompute")
     public ApiResponse<StandingView> recomputeStandings(@AuthenticationPrincipal AuthPrincipal me,
                                                         @PathVariable("id") String id) {
+        requireCapability(me, Capability.CONTEST_UPDATE_OWN); // P1-6 纵深防御
         return ApiResponse.ok(contestStandingService.recomputeAll(
                 me.userId(),
                 me.can(Capability.CONTEST_MANAGE_ALL),
@@ -528,6 +541,7 @@ public class ContestController {
     public ApiResponse<ContestView> removeContestProblem(@AuthenticationPrincipal AuthPrincipal me,
                                                          @PathVariable("id") String id,
                                                          @PathVariable("problemId") String problemIdRaw) {
+        requireCapability(me, Capability.CONTEST_UPDATE_OWN); // P1-6 纵深防御
         int problemId = ProblemIds.require(problemIdRaw);
         return ApiResponse.ok(contestService.removeContestProblem(me.userId(),
                 me.can(Capability.CONTEST_MANAGE_ALL),

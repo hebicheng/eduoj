@@ -114,14 +114,27 @@ public class ContestStandingService {
 
     private StandingView buildLiveBoard(ContestEntity contest, boolean includeVirtual) {
         String contestId = contest.getId();
-        LambdaQueryWrapper<ContestStandingRowEntity> rowQuery = Wrappers.lambdaQuery(ContestStandingRowEntity.class)
+        // P1-3: includeVirtual=true 时正式/虚拟独立分区——正式行在前（rank 1..N），
+        // 虚拟行拼接在后（rank 偏移 N + 本地排名），虚拟选手不干扰正式排名展示。
+        LambdaQueryWrapper<ContestStandingRowEntity> baseQuery = Wrappers.lambdaQuery(ContestStandingRowEntity.class)
                 .eq(ContestStandingRowEntity::getContestId, contestId)
-                .eq(!includeVirtual, ContestStandingRowEntity::getVirtual, false)
                 .orderByAsc(ContestStandingRowEntity::getRankNo)
                 .orderByDesc(ContestStandingRowEntity::getSolved)
                 .orderByAsc(ContestStandingRowEntity::getPenalty)
                 .orderByDesc(ContestStandingRowEntity::getTotalScore);
-        List<ContestStandingRowEntity> rows = standingRowMapper.selectList(rowQuery);
+        List<ContestStandingRowEntity> rows = standingRowMapper.selectList(
+                baseQuery.clone().eq(ContestStandingRowEntity::getVirtual, false));
+        int officialCount = rows.size();
+        if (includeVirtual) {
+            List<ContestStandingRowEntity> virtualRows = standingRowMapper.selectList(
+                    baseQuery.clone().eq(ContestStandingRowEntity::getVirtual, true));
+            for (ContestStandingRowEntity v : virtualRows) {
+                if (v.getRankNo() != null) {
+                    v.setRankNo(v.getRankNo() + officialCount);
+                }
+            }
+            rows.addAll(virtualRows);
+        }
         Map<Long, UserEntity> users = loadUsers(rows.stream().map(ContestStandingRowEntity::getUserId).toList());
         List<ContextProblemEntity> problems = listProblems(contestId);
 

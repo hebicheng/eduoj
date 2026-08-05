@@ -25,11 +25,22 @@ public class ContestScheduleJob {
     private final ContestMapper contestMapper;
     private final ContestStandingService contestStandingService;
     private final ContestStandingCache contestStandingCache;
+    private final ContestExamService contestExamService;
 
     @Scheduled(fixedDelayString = "${eduoj.contest.schedule-ms:15000}")
     public void tick() {
         autoFreeze();
         sweepDirty();
+        closeEndedExams();
+    }
+
+    /** P1-4: 考试定时自动交卷（整场无人访问也会收卷） */
+    private void closeEndedExams() {
+        try {
+            contestExamService.closeEndedExamSessions();
+        } catch (Exception ex) {
+            log.warn("exam auto-close sweep failed: {}", ex.getMessage());
+        }
     }
 
     private void autoFreeze() {

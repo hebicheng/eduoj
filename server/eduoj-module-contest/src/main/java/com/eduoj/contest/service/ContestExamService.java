@@ -3,6 +3,7 @@ package com.eduoj.contest.service;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.eduoj.common.error.ApiException;
 import com.eduoj.common.error.ErrorCode;
+import org.springframework.dao.DuplicateKeyException;
 import com.eduoj.contest.entity.ContestEntity;
 import com.eduoj.contest.entity.ContestExamClientEntity;
 import com.eduoj.contest.entity.ContestExamEventEntity;
@@ -17,6 +18,7 @@ import com.eduoj.user.entity.UserEntity;
 import com.eduoj.user.mapper.UserMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,6 +43,7 @@ import java.util.stream.Collectors;
  * {@code contest_exam_sessions → contest_exam_clients → contest_exam_events}。
  * 会话行只做窄字段更新，且同一请求内最多更新一次。
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ContestExamService {
@@ -80,6 +83,8 @@ public class ContestExamService {
         ContestExamSessionEntity session = findSessionForUpdate(contestId, userId);
         boolean reentered = session != null;
         if (session == null) {
+            // P1-5: 首进并发——两个事务都查不到会话（FOR UPDATE 无行不锁），双 insert 会撞
+            // uk_contest_exam_sessions_contest_user 唯一约束；捕获 DuplicateKeyException 幂等返回
             session = new ContestExamSessionEntity();
             session.setId(id("es"));
             session.setContestId(contestId);
@@ -87,7 +92,13 @@ public class ContestExamService {
             session.setStatus("active");
             session.setEnteredAt(now);
             session.setLastSeenAt(now);
-            sessionMapper.insert(session);
+            try {
+                sessionMapper.insert(session);
+            } catch (DuplicateKeyException ex) {
+                session = findSessionForUpdate(contestId, userId);
+                if (session == null) throw ex;
+                reentered = true;
+            }
             record(session, "entered", null, null, Map.of());
         } else {
             if ("ended".equals(session.getStatus())) {
@@ -105,6 +116,7 @@ public class ContestExamService {
                                          Map<String, Object> body, HttpServletRequest request) {
         ContestEntity contest = requireExamContest(contestId);
         ContestExamSessionEntity session = requireActiveSession(userId, canManageAll, contest);
+        if (session == null) throw new ApiException(ErrorCode.EXAM_SESSION_REQUIRED, "请先确认进入考试");
         OffsetDateTime now = OffsetDateTime.now();
         Integer currentProblemId = intValue(body == null ? null : body.get("currentProblemId"));
         // 固定顺序：先 session，再 client
@@ -132,6 +144,7 @@ public class ContestExamService {
                                             Map<String, Object> body, HttpServletRequest request) {
         ContestEntity contest = requireExamContest(contestId);
         ContestExamSessionEntity session = requireActiveSession(userId, canManageAll, contest);
+        if (session == null) throw new ApiException(ErrorCode.EXAM_SESSION_REQUIRED, "请先确认进入考试");
         OffsetDateTime now = OffsetDateTime.now();
 
         Object rawEvents = body == null ? null : body.get("events");
@@ -363,6 +376,28 @@ public class ContestExamService {
                 .set(ContestExamSessionEntity::getUpdatedAt, now));
     }
 
+    /**
+     * P1-4: 定时自动收卷——扫描仍有 active 会话且已过期的考试，bulk 结束会话。
+     * 挂 ContestScheduleJob 15s 周期（整场无人访问也会自动交卷，不依赖心跳触发）。
+     */
+    public void closeEndedExamSessions() {
+        List<Object> contestIds = sessionMapper.selectObjs(Wrappers.lambdaQuery(ContestExamSessionEntity.class)
+                .select(ContestExamSessionEntity::getContestId)
+                .eq(ContestExamSessionEntity::getStatus, "active")
+                .groupBy(ContestExamSessionEntity::getContestId));
+        for (Object raw : contestIds) {
+            if (raw == null) continue;
+            String contestId = String.valueOf(raw);
+            try {
+                ContestEntity contest = contestMapper.selectById(contestId);
+                if (contest == null || !Boolean.TRUE.equals(contest.getExamMode())) continue;
+                closeAllIfContestEnded(contest);
+            } catch (Exception ex) {
+                log.warn("exam auto-close failed contestId={}: {}", contestId, ex.getMessage());
+            }
+        }
+    }
+
     private void finalizeSession(ContestExamSessionEntity session, String reason, Map<String, Object> body) {
         if (session == null || "ended".equals(session.getStatus())) return;
         OffsetDateTime now = OffsetDateTime.now();
@@ -443,7 +478,13 @@ public class ContestExamService {
         client.setUpdatedAt(now);
         if (newClient) {
             client.setCreatedAt(now);
-            clientMapper.insert(client);
+            try {
+                clientMapper.insert(client);
+            } catch (DuplicateKeyException ex) {
+                // P1-5: 并发首插撞 uk_contest_exam_clients_session_instance 唯一约束——
+                // 客户端行已由并发请求创建，本次心跳直接跳过（下次心跳走 update 分支）
+                log.debug("exam client concurrent insert skipped sessionId={}", session.getId());
+            }
         } else {
             // 窄更新，减少锁冲突面
             clientMapper.update(null, Wrappers.lambdaUpdate(ContestExamClientEntity.class)
@@ -513,7 +554,13 @@ public class ContestExamService {
         event.setProblemId(problemId);
         event.setReceivedAt(OffsetDateTime.now());
         event.setDetailJson(detail == null ? Map.of() : detail);
-        eventMapper.insert(event);
+        try {
+            eventMapper.insert(event);
+        } catch (DuplicateKeyException ex) {
+            // P1-5: 并发同 clientEventId 双 insert 撞 uk_contest_exam_events_client_event——
+            // 事件已存在（recordEvents 的 selectCount 是 check-then-act），幂等跳过
+            log.debug("exam event concurrent insert skipped sessionId={} eventId={}", session.getId(), clientEventId);
+        }
     }
 
     private Map<String, Object> sessionView(ContestExamSessionEntity session, boolean reentered, ContestEntity contest) {
