@@ -38,6 +38,7 @@ public class ContestProblemSolveContextHandler implements ProblemSolveContextHan
     private final ContestStandingMetaMapper standingMetaMapper;
     private final ContestPermissionService contestPermissionService;
     private final ContestExamService contestExamService;
+    private final CourseActivityGuard courseActivityGuard;
 
     @Override
     public boolean supports(String contextType) {
@@ -52,6 +53,9 @@ public class ContestProblemSolveContextHandler implements ProblemSolveContextHan
         }
         ContestEntity contest = contestMapper.selectById(contextId);
         if (contest == null) throw ApiException.notFound("比赛不存在");
+        // T15: 课程活动(origin=course)必须走课程成员校验——防外部用户以 contextType=contest
+        // 绕门禁做题并计入作业榜单（非成员 404；成员做题不要求成绩发布）
+        courseActivityGuard.guardCourseRead(userId, currentCanManageAll(userId), contextId, false);
 
         ContestAccessDecision decision = contestPermissionService.decide(userId, currentCanManageAll(userId), contest);
         boolean isManager = decision.manager();

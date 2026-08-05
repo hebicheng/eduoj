@@ -19,6 +19,7 @@ import com.eduoj.contest.service.ContestStandingService;
 import com.eduoj.contest.service.ContestSubmissionService;
 import com.eduoj.contest.service.ContestProblemListService;
 import com.eduoj.contest.service.ContestExamService;
+import com.eduoj.contest.service.CourseActivityGuard;
 import com.eduoj.submission.dto.SubmissionView;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
@@ -47,6 +48,7 @@ public class ContestController {
     private final ContestSubmissionService contestSubmissionService;
     private final ContestProblemListService contestProblemListService;
     private final ContestExamService contestExamService;
+    private final CourseActivityGuard courseActivityGuard;
 
     @GetMapping
     public ApiResponse<List<ContestView>> list(@AuthenticationPrincipal AuthPrincipal me,
@@ -61,6 +63,8 @@ public class ContestController {
     @GetMapping("/{id}")
     public ApiResponse<ContestView> get(@AuthenticationPrincipal AuthPrincipal me,
                                         @PathVariable("id") String id) {
+        // T15: 课程活动(origin=course)非成员 404（题单对成员可见，不要求成绩发布）
+        courseActivityGuard.guardCourseRead(me, id, false);
         return ApiResponse.ok(contestService.get(me == null ? null : me.userId(),
                 me != null && me.can(Capability.CONTEST_MANAGE_ALL),
                 id));
@@ -164,6 +168,8 @@ public class ContestController {
                                           @PathVariable("id") String id,
                                           @RequestBody(required = false) Map<String, Object> body) {
         requireCapability(me, Capability.CONTEST_ENTER);
+        // T15: 课程活动非成员禁止进入（成员即授权，无需 registration）
+        courseActivityGuard.guardCourseRead(me, id, false);
         String password = body == null || body.get("password") == null ? null : String.valueOf(body.get("password"));
         return ApiResponse.ok(contestService.enter(me.userId(), me.can(Capability.CONTEST_MANAGE_ALL), id, password));
     }
@@ -380,6 +386,8 @@ public class ContestController {
     @GetMapping("/{id}/problems")
     public ApiResponse<List<ContestProblemListItemView>> listProblems(@AuthenticationPrincipal AuthPrincipal me,
                                                                             @PathVariable("id") String id) {
+        // T15: 课程活动非成员 404（题单对成员可见，不要求成绩发布）
+        courseActivityGuard.guardCourseRead(me, id, false);
         return ApiResponse.ok(contestProblemListService.list(
                 me == null ? null : me.userId(),
                 me != null && me.can(Capability.CONTEST_MANAGE_ALL),
@@ -428,6 +436,9 @@ public class ContestController {
     public ApiResponse<StandingView> standings(@AuthenticationPrincipal AuthPrincipal me,
                                                @PathVariable("id") String id,
                                                @RequestParam(name = "includeVirtual", defaultValue = "false") boolean includeVirtual) {
+        // T15: 课程活动成绩单——非成员 404；学生需课程成绩发布（graded）后才可见；
+        // 课程活动不参与比赛封榜语义（修正 L），可见性完全由课程壳层控制
+        courseActivityGuard.guardCourseRead(me, id, true);
         return ApiResponse.ok(contestStandingService.getStandings(
                 me == null ? null : me.userId(),
                 me != null && me.can(Capability.CONTEST_MANAGE_ALL),
