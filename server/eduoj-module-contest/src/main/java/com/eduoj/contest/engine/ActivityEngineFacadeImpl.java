@@ -145,7 +145,8 @@ public class ActivityEngineFacadeImpl implements ActivityEngineFacade {
 
     @Override
     public void recomputeUserStanding(long operatorId, String activityId, String assignmentId, long userId) {
-        requireOperator(operatorId);
+        // 事件驱动路径（CourseSubmissionStandingListener 判题回调）无 HTTP 操作者：operatorId 恒为 0，
+        // 不做 requireOperator 断言（P0-1 回归修复，docs/19）。operatorId 仅为接口占位，此处不使用。
         standingService.recomputeUserForCourseActivity(activityId, assignmentId, userId);
     }
 
