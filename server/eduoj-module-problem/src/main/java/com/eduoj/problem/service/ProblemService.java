@@ -77,7 +77,9 @@ public class ProblemService {
         this.contestProblemScoreSyncService = contestProblemScoreSyncService;
     }
 
-    /** 题库列表。query 参数对齐前端 ProblemQuery:owner/status/type/difficulty/tag/source/search/assetScope/pageNo/pageSize。 */
+    /** 题库列表。query 参数对齐前端 ProblemQuery:owner/status/type/difficulty/tag/source/search/assetScope/ownerType/reviewStatus/pageNo/pageSize。
+     *  管理端路径（无 solved/tried/todo 内存状态过滤）走 DB 层分页（业界最佳：LIMIT/OFFSET + total），
+     *  学生端 solved 类状态过滤保持内存路径（依赖 solved 状态，数据量中等）。 */
     public ProblemListResult list(Long userId, boolean canManageAll, java.util.Map<String, String> query) {
         LambdaQueryWrapper<ProblemEntity> w = new LambdaQueryWrapper<>();
         String owner = query.get("owner");
@@ -101,23 +103,113 @@ public class ProblemService {
             applyPublicAssetClause(w);
         }
         applyFilters(w, query);
+        // 管理端 tab 维度（docs/19 服务端化）：ownerType=teacher/admin、reviewStatus=pending 等
+        String ownerType = query.get("ownerType");
+        if (has(ownerType) && !"all".equals(ownerType)) {
+            w.eq(ProblemEntity::getOwnerType, ownerType);
+        }
+        String reviewStatus = query.get("reviewStatus");
+        if (has(reviewStatus) && !"all".equals(reviewStatus)) {
+            w.eq(ProblemEntity::getReviewStatus, reviewStatus);
+        }
         // display_index: 公共题库="" 按 id;比赛/作业有题号按题号(字母序 A/B/C)
-        w.orderByAsc(ProblemEntity::getDisplayIndex);
-        w.orderByAsc(ProblemEntity::getId);
-        List<ProblemEntity> problems = problemMapper.selectList(w);
+        // 排序在 count 之后追加（PG 的 COUNT 不允许带 ORDER BY）
+        boolean memoryStatusFilter = isMemoryStatusFilter(query.get("status"), userId != null);
+        long pageNo = parsePositive(query.get("pageNo"), 1);
+        long pageSize = has(query.get("pageNo")) || has(query.get("pageSize")) ? parsePositive(query.get("pageSize"), 12) : 0;
+        List<ProblemEntity> problems;
+        long total;
+        if (!memoryStatusFilter) {
+            // 管理端/普通查询：DB 层分页（先 count 再 LIMIT/OFFSET）
+            Long count = problemMapper.selectCount(w);
+            total = count == null ? 0L : count;
+            w.orderByAsc(ProblemEntity::getDisplayIndex).orderByAsc(ProblemEntity::getId);
+            if (pageSize > 0) {
+                w.last("LIMIT " + pageSize + " OFFSET " + Math.max(0, (pageNo - 1) * pageSize));
+            }
+            problems = problemMapper.selectList(w);
+        } else {
+            // 学生端 solved/tried/todo：全量取回内存过滤（依赖 solved 状态，无法 SQL 表达）
+            w.orderByAsc(ProblemEntity::getDisplayIndex).orderByAsc(ProblemEntity::getId);
+            problems = problemMapper.selectList(w);
+            total = 0L; // 内存路径在过滤后重算
+        }
         Map<Integer, Boolean> solvedMap = userId == null ? Collections.emptyMap() : batchSolveStatus(userId, problems);
         List<ProblemView> views = problems.stream()
                 .map(p -> userId == null ? ProblemView.from(p) : ProblemView.from(p, solvedMap.get(p.getId()), solvedMap.containsKey(p.getId())))
                 .toList();
-        List<ProblemView> filtered = applyStatusFilter(views, query.get("status"), userId != null);
+        List<ProblemView> filtered;
+        if (memoryStatusFilter) {
+            filtered = applyStatusFilter(views, query.get("status"), true);
+            total = filtered.size();
+            if (pageSize > 0) {
+                filtered = pageSlice(filtered, pageNo, pageSize);
+            }
+        } else {
+            filtered = views;
+        }
         enrichOwnerDisplay(filtered);
         Map<String, Object> meta = buildProblemListMeta(filtered);
-        long total = filtered.size();
-        boolean pagingRequested = has(query.get("pageNo")) || has(query.get("pageSize"));
-        long pageNo = parsePositive(query.get("pageNo"), 1);
-        long pageSize = pagingRequested ? parsePositive(query.get("pageSize"), 12) : total;
-        List<ProblemView> items = pagingRequested ? pageSlice(filtered, pageNo, pageSize) : filtered;
-        return new ProblemListResult(items, pageNo, pageSize, total, meta);
+        meta.put("counts", buildProblemTabCounts(userId, canManageAll, owner, manageScope));
+        if (pageSize <= 0) pageSize = Math.max(1, filtered.size());
+        return new ProblemListResult(filtered, pageNo, pageSize, total, meta);
+    }
+
+    /** 是否走内存状态过滤（solved/tried/todo 依赖 solved 状态，无法 SQL 表达） */
+    private boolean isMemoryStatusFilter(String status, boolean loggedIn) {
+        if (!loggedIn) return false;
+        return "solved".equals(status) || "tried".equals(status) || "todo".equals(status);
+    }
+
+    /** 管理端 KPI + tab 计数（owner 条件下一次查询全量统计；列表本身走 DB 分页） */
+    private Map<String, Long> buildProblemTabCounts(Long userId, boolean canManageAll, String owner, String manageScope) {
+        LambdaQueryWrapper<ProblemEntity> w = new LambdaQueryWrapper<>();
+        if ("mine".equals(owner)) {
+            if (userId != null) w.eq(ProblemEntity::getOwnerId, userId);
+            if (manageScope != null) w.eq(ProblemEntity::getOwnerType, manageScope);
+        } else if ("all".equals(owner)) {
+            if (manageScope != null) w.eq(ProblemEntity::getOwnerType, manageScope);
+        } else {
+            return new HashMap<>();
+        }
+        w.eq(ProblemEntity::getKind, "asset");
+        List<ProblemEntity> rows = problemMapper.selectList(w.select(ProblemEntity::getOwnerType,
+                ProblemEntity::getAssetScope, ProblemEntity::getReviewStatus, ProblemEntity::getStatus,
+                ProblemEntity::getVisibility, ProblemEntity::getReferenceCount, ProblemEntity::getCourseId));
+        Map<String, Long> counts = new HashMap<>();
+        for (ProblemEntity row : rows) {
+            String ot = row.getOwnerType() == null ? "teacher" : row.getOwnerType();
+            String scope = row.getAssetScope() == null ? "personal" : row.getAssetScope();
+            String rv = row.getReviewStatus() == null ? "none" : row.getReviewStatus();
+            String st = row.getStatus() == null ? "draft" : row.getStatus();
+            counts.merge("owner." + ot, 1L, Long::sum);
+            counts.merge("scope." + scope, 1L, Long::sum);
+            counts.merge("review." + rv, 1L, Long::sum);
+            counts.merge("status." + st, 1L, Long::sum);
+            if ("course".equals(row.getVisibility()) || row.getCourseId() != null) {
+                counts.merge("visibility.course", 1L, Long::sum);
+            }
+            if ((row.getReferenceCount() != null && row.getReferenceCount() >= 8)) {
+                counts.merge("ref.high", 1L, Long::sum);
+            }
+            if ("published".equals(st) && !"public".equals(scope) && !"pending".equals(rv)) {
+                counts.merge("readyForReview", 1L, Long::sum);
+            }
+        }
+        counts.putIfAbsent("owner.teacher", 0L);
+        counts.putIfAbsent("owner.admin", 0L);
+        counts.putIfAbsent("scope.public", 0L);
+        counts.putIfAbsent("scope.personal", 0L);
+        counts.putIfAbsent("review.pending", 0L);
+        counts.putIfAbsent("review.rejected", 0L);
+        counts.putIfAbsent("status.draft", 0L);
+        counts.putIfAbsent("status.published", 0L);
+        counts.putIfAbsent("status.retired", 0L);
+        counts.putIfAbsent("visibility.course", 0L);
+        counts.putIfAbsent("readyForReview", 0L);
+        counts.putIfAbsent("ref.high", 0L);
+        counts.put("total", (long) rows.size());
+        return counts;
     }
 
     /** 返回 problemId → solved(是否有AC)的映射；出现过的题目即视为 tried */
@@ -885,6 +977,7 @@ public class ProblemService {
         return ProblemSolveEnvelope.ContextProblemView.builder()
                 .contextType(context.getContextType())
                 .contextId(context.getContextId())
+                .activityId(context.getActivityId())
                 .contextTitle(context.getContextTitle())
                 .examMode(context.getExamMode())
                 .virtual(context.getVirtual())

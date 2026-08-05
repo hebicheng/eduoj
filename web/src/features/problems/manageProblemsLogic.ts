@@ -4,57 +4,80 @@ import type { Problem, User } from '../../shared/types';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
 
+/** 题目管理端 tab → 后端过滤参数（docs/19 服务端分页） */
+export interface ProblemManageQuery {
+  tab: string;
+  search: string;
+  pageNo: number;
+  pageSize: number;
+}
+
 /**
- * 题目管理页数据获取 + 指标派生 hook — 三角色共用。
+ * 题目管理页数据获取 + 指标派生 hook — 三角色共用（docs/19 服务端分页）。
  *
- * 数据范围由调用方通过 `owner` 决定（'mine' 自己的 / 'all' 全站），
- * hook 本身不做角色判断，避免把能力混进数据层。
+ * 列表走后端 DB 分页（LIMIT/OFFSET + total），KPI/tab 计数由后端 meta.counts 聚合
+ * （一次查询按 ownerType/assetScope/reviewStatus/status 分组），不再全量拉取前端过滤。
  */
 export function useManageProblems(
   user: User,
   toast: ToastFn,
   owner: 'mine' | 'all',
-  manageScope?: 'teacher' | 'admin',
+  manageScope: 'teacher' | 'admin' | undefined,
+  query: ProblemManageQuery,
 ) {
-  const [problems, setProblems] = useState<Problem[]>([]);
+  const [items, setItems] = useState<Problem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [counts, setCounts] = useState<Record<string, number>>({});
 
-  const refresh = useCallback(() =>
-    api.listProblems({ owner, manageScope }).then((items) => {
-      setProblems(items.filter((item) => item.kind !== 'context'));
+  const refresh = useCallback(() => {
+    const tab = query.tab;
+    const scopeFilter: Record<string, string | undefined> = {};
+    if (tab === 'public') scopeFilter.assetScope = 'public';
+    else if (tab === 'personal') scopeFilter.assetScope = 'personal';
+    else if (tab === 'teacher') scopeFilter.ownerType = 'teacher';
+    else if (tab === 'admin') scopeFilter.ownerType = 'admin';
+    else if (tab === 'review') scopeFilter.reviewStatus = 'pending';
+    api.listProblemsPage({
+      owner,
+      manageScope,
+      ...scopeFilter,
+      search: query.search || undefined,
+      pageNo: query.pageNo,
+      pageSize: query.pageSize,
+    }).then((envelope) => {
+      setItems(envelope.data.filter((item) => item.kind !== 'context'));
+      setTotal(envelope.page?.total ?? envelope.data.length);
+      setCounts((envelope.meta?.counts as Record<string, number> | undefined) ?? {});
     }).catch((e) => {
       toast('error', `加载失败：${e instanceof Error ? e.message : String(e)}`);
-      setProblems([]);
-    }), [owner, manageScope, toast]);
+      setItems([]);
+      setTotal(0);
+    });
+  }, [owner, manageScope, query.tab, query.search, query.pageNo, query.pageSize, toast]);
 
   useEffect(() => { refresh(); }, [refresh, user?.id]);
 
-  const pending = problems.filter((p) => p.reviewStatus === 'pending');
-  const published = problems.filter((p) => p.status === 'published');
-  const rejected = problems.filter((p) => p.reviewStatus === 'rejected');
-  const courseReady = problems.filter((p) => p.visibility === 'course' || p.courseId).length;
-  const readyForReview = problems.filter((p) => p.status === 'published' && p.assetScope !== 'public' && p.reviewStatus !== 'pending');
-  const publicAssets = problems.filter((p) => p.assetScope === 'public').length;
-  const highRefCount = problems.filter((p) => (p.referenceCount ?? 0) >= 8).length;
+  const n = (key: string) => counts[key] ?? 0;
 
   return {
-    problems,
+    items,
     refresh,
-    // 状态计数
-    pending,
-    published,
-    rejected,
-    // KPI 派生
-    pendingCount: pending.length,
-    publishedCount: published.length,
-    rejectedCount: rejected.length,
-    courseReady,
-    readyForReview,
-    readyForReviewCount: readyForReview.length,
-    publicAssets,
-    highRefCount,
-    draftCount: problems.filter((p) => p.status === 'draft').length,
-    retiredCount: problems.filter((p) => p.status === 'retired').length,
-    total: problems.length,
+    total,
+    // tab 计数（后端聚合）
+    totalCount: n('total') || total,
+    pendingCount: n('review.pending'),
+    publishedCount: n('status.published'),
+    rejectedCount: n('review.rejected'),
+    draftCount: n('status.draft'),
+    retiredCount: n('status.retired'),
+    teacherCount: n('owner.teacher'),
+    adminCount: n('owner.admin'),
+    publicCount: n('scope.public'),
+    personalCount: n('scope.personal'),
+    courseReady: n('visibility.course'),
+    readyForReviewCount: n('readyForReview'),
+    publicAssets: n('scope.public'),
+    highRefCount: n('ref.high'),
   };
 }
 

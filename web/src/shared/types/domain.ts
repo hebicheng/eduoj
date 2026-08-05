@@ -224,6 +224,8 @@ export interface ProblemListMeta {
   summary: ProblemListSummary;
   topicTags: ProblemTopicTagStat[];
   topicTagMoreCount: number;
+  /** 管理端 KPI/tab 计数（docs/19 服务端分页：ownerType/assetScope/reviewStatus/status 分组） */
+  counts?: Record<string, number>;
 }
 
 export interface ProblemBankProgress {
