@@ -51,16 +51,21 @@ public class ContestController {
     private final CourseActivityGuard courseActivityGuard;
 
     @GetMapping
-    public ApiResponse<List<ContestView>> list(@AuthenticationPrincipal AuthPrincipal me,
-                                               @RequestParam(name = "owner", required = false) String owner,
-                                               @RequestParam(name = "scope", required = false) String scope,
-                                               @RequestParam(name = "keyword", required = false) String keyword,
-                                               @RequestParam(name = "pageNo", required = false) Integer pageNo,
-                                               @RequestParam(name = "pageSize", required = false) Integer pageSize) {
+    public ApiResponse<ContestService.ContestPageResult> list(@AuthenticationPrincipal AuthPrincipal me,
+                                                              @RequestParam(name = "owner", required = false) String owner,
+                                                              @RequestParam(name = "scope", required = false) String scope,
+                                                              @RequestParam(name = "status", required = false) String status,
+                                                              @RequestParam(name = "participated", required = false) Boolean participated,
+                                                              @RequestParam(name = "keyword", required = false) String keyword,
+                                                              @RequestParam(name = "pageNo", required = false) Integer pageNo,
+                                                              @RequestParam(name = "pageSize", required = false) Integer pageSize) {
+        // 服务端分页返回 items/total（docs/19）：status 过滤 + participated（我参赛的）+ keyword 搜索
         return ApiResponse.ok(contestService.list(me == null ? null : me.userId(),
                 me != null && me.can(Capability.CONTEST_MANAGE_ALL),
                 owner,
                 scope,
+                status,
+                participated,
                 keyword,
                 pageNo,
                 pageSize));

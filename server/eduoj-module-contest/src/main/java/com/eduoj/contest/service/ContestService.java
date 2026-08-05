@@ -62,16 +62,17 @@ public class ContestService {
     private final ContestPermissionService contestPermissionService;
 
     /**
-     * 比赛列表（P1-2：支持 keyword 标题搜索 + pageNo/pageSize 分页）。
-     * 返回 List 保持兼容；分页参数非空时 SQL 层 LIMIT/OFFSET（total 由前端批次 7 分页 UI 配套）。
+     * 比赛列表（分页 + 搜索，业界标准：服务端分页返回 total，docs/19 补全）。
+     * 支持 keyword 标题搜索、status（all/running/waiting/ended）、participated（我参赛的）、
+     * owner/scope（manage/mine 创建者视角）、pageNo/pageSize。
+     * 课程作业/考试活动（origin='course'）一律不出现在比赛列表。
      */
-    public List<ContestView> list(Long userId, boolean canManageAll, String owner, String scope,
-                                  String keyword, Integer pageNo, Integer pageSize) {
+    public ContestPageResult list(Long userId, boolean canManageAll, String owner, String scope,
+                                  String status, Boolean participated, String keyword,
+                                  Integer pageNo, Integer pageSize) {
         boolean includeHiddenProblems = (scope != null && "manage".equalsIgnoreCase(scope.trim())) || "mine".equals(owner);
         LambdaQueryWrapper<ContestEntity> query = Wrappers.lambdaQuery(ContestEntity.class)
-                .isNull(ContestEntity::getOrigin) // 课程作业/考试活动不出现在比赛列表
-                .orderByDesc(ContestEntity::getStartAt)
-                .orderByDesc(ContestEntity::getCreatedAt);
+                .isNull(ContestEntity::getOrigin); // 课程作业/考试活动不出现在比赛列表（排序在 count 后追加）
         boolean manageScope = scope != null && "manage".equalsIgnoreCase(scope.trim());
         boolean mineOwner = "mine".equals(owner);
         if (manageScope) {
@@ -91,16 +92,67 @@ public class ContestService {
                         .eq(ContestEntity::getCreatorId, userId));
             }
         }
+        // participated=true：我参赛/进入过的比赛（official/virtual registration）
+        if (Boolean.TRUE.equals(participated)) {
+            if (userId == null) throw ApiException.unauthorized();
+            List<String> mineIds = contestRegistrationMapper.selectList(Wrappers.lambdaQuery(ContestRegistrationEntity.class)
+                            .eq(ContestRegistrationEntity::getUserId, userId))
+                    .stream().map(ContestRegistrationEntity::getContestId).distinct().toList();
+            if (mineIds.isEmpty()) {
+                return new ContestPageResult(List.of(), 0L, pageNo == null ? 1 : pageNo, pageSize == null ? 20 : pageSize, scopeStatusCounts());
+            }
+            query.in(ContestEntity::getId, mineIds);
+        }
+        // status 按时间窗现算（与 derivePhase 同一口径）；archived 需显式 status=archived 才展示（管理端 tab）
+        OffsetDateTime now = OffsetDateTime.now();
+        String st = status == null ? "all" : status.trim().toLowerCase(Locale.ROOT);
+        if ("archived".equals(st)) {
+            query.eq(ContestEntity::getLifecycleStatus, "archived");
+        } else {
+            if ("running".equals(st)) {
+                query.and(w -> w.le(ContestEntity::getStartAt, now)
+                        .and(x -> x.gt(ContestEntity::getEndAt, now)));
+            } else if ("waiting".equals(st)) {
+                query.gt(ContestEntity::getStartAt, now);
+            } else if ("ended".equals(st)) {
+                query.le(ContestEntity::getEndAt, now);
+            }
+            query.ne(ContestEntity::getLifecycleStatus, "archived");
+        }
         if (keyword != null && !keyword.isBlank()) {
             query.like(ContestEntity::getTitle, keyword.trim());
         }
-        if (pageNo != null && pageNo > 0 && pageSize != null && pageSize > 0) {
-            int offset = Math.max(0, (pageNo - 1) * pageSize);
-            query.last("LIMIT " + Math.min(pageSize, 200) + " OFFSET " + offset);
-        }
+        // total：过滤后总数（不含分页；PG 的 COUNT 不允许带 ORDER BY，排序在 count 之后追加）
+        Long total = contestMapper.selectCount(query);
+        query.orderByDesc(ContestEntity::getStartAt).orderByDesc(ContestEntity::getCreatedAt);
+        int page = pageNo == null || pageNo < 1 ? 1 : pageNo;
+        int size = pageSize == null || pageSize < 1 ? 20 : Math.min(pageSize, 200);
+        query.last("LIMIT " + size + " OFFSET " + Math.max(0, (page - 1) * size));
         List<ContestEntity> entities = contestMapper.selectList(query);
         entities = filterVisibleContests(entities, userId, canManageAll);
-        return toViews(entities, userId, canManageAll, includeHiddenProblems);
+        List<ContestView> views = toViews(entities, userId, canManageAll, includeHiddenProblems);
+        return new ContestPageResult(views, total == null ? 0L : total, page, size, scopeStatusCounts());
+    }
+
+    /** scope 条件下各状态比赛计数（管理端 tab，不含 status/keyword 过滤；含课程活动排除） */
+    private Map<String, Long> scopeStatusCounts() {
+        Map<String, Long> counts = new HashMap<>();
+        List<ContestEntity> rows = contestMapper.selectList(Wrappers.lambdaQuery(ContestEntity.class)
+                .isNull(ContestEntity::getOrigin)
+                .select(ContestEntity::getLifecycleStatus));
+        for (ContestEntity row : rows) {
+            counts.merge(row.getLifecycleStatus() == null ? "waiting" : row.getLifecycleStatus(), 1L, Long::sum);
+        }
+        counts.putIfAbsent("waiting", 0L);
+        counts.putIfAbsent("running", 0L);
+        counts.putIfAbsent("ended", 0L);
+        counts.putIfAbsent("archived", 0L);
+        return counts;
+    }
+
+    /** 比赛分页结果（items/total/pageNo/pageSize，与题目/用户列表接口一致；counts=各状态计数供管理端） */
+    public record ContestPageResult(List<ContestView> items, long total, int pageNo, int pageSize,
+                                    Map<String, Long> counts) {
     }
 
     /**
