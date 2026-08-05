@@ -1300,7 +1300,7 @@ function seedSubmissions() {
         };
         if (v === 'CE') {
           sub.compileOutput = 'main.cpp:5:1: error: expected \';\' before \'}\' token\ncompilation terminated.';
-          sub.compileError = true;
+          sub.compileError = 'compile error'; // docs/19: compileError 类型为 string（错误信息），原布尔赋值编译失败
         }
         db.submissions.push(sub);
         db.submissionCodes[sub.id] = codeSnippets[lang];

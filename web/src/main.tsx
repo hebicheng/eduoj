@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
 import { startMockWorker } from './shared/mocks';
+import { ErrorBoundary } from './shared/ui';
 import './shared/monaco';
 import './styles.css';
 
@@ -24,7 +25,10 @@ void prepareMocks()
   .finally(() => {
     root.render(
       <React.StrictMode>
-        <App />
+        {/* P1-3（docs/19）：全站错误边界，渲染异常降级为错误卡片而非白屏 */}
+        <ErrorBoundary>
+          <App />
+        </ErrorBoundary>
       </React.StrictMode>,
     );
   });

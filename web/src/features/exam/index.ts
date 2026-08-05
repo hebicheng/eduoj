@@ -1,1 +1,0 @@
-export { ExamPage } from './pages';

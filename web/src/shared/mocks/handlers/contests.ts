@@ -59,10 +59,11 @@ export const contestHandlers = [
   http.get('/api/contests/:id/standings', async ({ request, params }) => guarded(async () => {
     // v2: 返回完整 board 结构(不再返回 registeredUserIds)
     const user = userFromOptionalToken(request.headers.get('Authorization'));
-    const contest = rules.listContests(user).find((item) => item.id === params.id);
+    const contestId = String(params.id ?? ''); // docs/19: MSW params 为 string|string[]|undefined，需显式转字符串
+    const contest = rules.listContests(user).find((item) => item.id === contestId);
     if (!contest) return ok({ frozen: false, rows: [] });
     // 从提交记录构建榜单(简化版,后端真实实现会走物化表)
-    const contestSubs = rules.listSubmissions(user, { contextType: 'contest', contextId: params.id });
+    const contestSubs = rules.listSubmissions(user, { contextType: 'contest', contextId: contestId });
     const rows = buildMockStandings(contest, contestSubs);
     return ok({
       frozen: Boolean(contest.frozen),
@@ -165,8 +166,11 @@ function buildMockStandings(contest: any, subs: import('../../types').Submission
     rows.push({ userId, solved, penalty, totalScore, cells, virtual: false });
   }
   rows.sort((a, b) => {
-    if (isAcm) return b.solved - a.solved || a.penalty - b.penalty;
-    return b.totalScore - a.totalScore || a.penalty - b.penalty;
+    // docs/19: mock 字段可能缺失，兜底 0 避免 undefined 运算
+    const as = a.solved ?? 0, bs = b.solved ?? 0, ap = a.penalty ?? 0, bp = b.penalty ?? 0;
+    const ats = a.totalScore ?? 0, bts = b.totalScore ?? 0;
+    if (isAcm) return bs - as || ap - bp;
+    return bts - ats || ap - bp;
   });
   rows.forEach((r, i) => { r.rank = i + 1; });
   return rows;

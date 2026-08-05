@@ -17,11 +17,20 @@ export const users: User[] = [
   { id: 'u-super', username: 'super01', realName: '李系统', avatarText: '李', email: 'ops@campus.edu.cn', department: '网络中心', role: 'super', roles: ['super'], status: 'active', rating: 2000, solved: 0, submissions: 0 },
 ];
 
-export const courses: Course[] = [
-  { id: 'c-ds', name: '数据结构', code: 'CS2024-DS', term: '2026 春', teacherIds: ['u-teacher'], studentIds: ['u-stu', 'u-stu2', 'u-stu3'], status: 'active', progress: 58, score: 86 },
-  { id: 'c-cpp', name: 'C++ 程序设计', code: 'CS2024-CPP', term: '2026 春', teacherIds: ['u-teacher'], studentIds: ['u-stu', 'u-stu2'], status: 'active', progress: 82, score: 91 },
-  { id: 'c-algo', name: '算法设计与分析', code: 'CS2024-ALGO', term: '2026 秋', teacherIds: [], studentIds: [], status: 'draft', progress: 0, score: 0 },
-];
+/**
+ * 课程 mock 数据（docs/19 P1-9）：课程模块已接真实后端（courses.ts MSW handler 已删除），
+ * 此处保留类型扩展的空数组，供 db.ts 遗留 mock 方法编译（studentIds/teacherIds 等为旧 mock 字段）。
+ */
+export type MockCourse = Course & {
+  code?: string;
+  term?: string;
+  teacherIds: string[];
+  studentIds: string[];
+  progress?: number;
+  score?: number;
+};
+
+export const courses: MockCourse[] = [];
 
 /** 课程公告演示数据。Key 为 courseId，"" 表示全局公告。 */
 export const announcements: Array<{

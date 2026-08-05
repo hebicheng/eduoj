@@ -24,7 +24,14 @@ type Query = Record<string, string | number | boolean | undefined>;
 interface RequestOptions {
   query?: Query;
   body?: unknown;
+  /** 超时毫秒数，默认 15s；传 0 表示不超时 */
+  timeoutMs?: number;
+  /** 外部取消信号（页面卸载/切换时中止在途请求，docs/19 P1-4） */
+  signal?: AbortSignal;
 }
+
+/** 默认请求超时（P1-4）：防止后端无响应时请求悬挂 */
+const DEFAULT_TIMEOUT_MS = 15_000;
 
 function buildUrl(path: string, query?: Query): string {
   const url = new URL(BASE_URL + path, window.location.origin);
@@ -41,16 +48,42 @@ async function request<T, M = Record<string, unknown>>(method: string, path: str
   const token = getToken();
   // FormData 走 multipart：交给浏览器自动填 boundary，不要手动写 Content-Type
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
-  const response = await fetch(buildUrl(path, options.query), {
-    method,
-    headers: {
-      ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: options.body === undefined
-      ? undefined
-      : isFormData ? (options.body as FormData) : JSON.stringify(options.body),
-  });
+
+  // P1-4：内部超时 + 外部取消信号合并为一个 AbortController
+  const controller = new AbortController();
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timeoutTimer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  const onOuterAbort = () => controller.abort();
+  if (options.signal) {
+    if (options.signal.aborted) controller.abort();
+    else options.signal.addEventListener('abort', onOuterAbort, { once: true });
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(path, options.query), {
+      method,
+      headers: {
+        ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: options.body === undefined
+        ? undefined
+        : isFormData ? (options.body as FormData) : JSON.stringify(options.body),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (timeoutTimer) clearTimeout(timeoutTimer);
+    options.signal?.removeEventListener('abort', onOuterAbort);
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      // 超时或外部取消：统一为可读错误，不再悬挂
+      throw new ApiError(408, { code: 'TIMEOUT', message: options.signal?.aborted ? '请求已取消' : '请求超时，请稍后重试' });
+    }
+    throw error;
+  }
+
+  if (timeoutTimer) clearTimeout(timeoutTimer);
+  options.signal?.removeEventListener('abort', onOuterAbort);
 
   const payload = await response.json().catch(() => ({}));
 

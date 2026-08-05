@@ -52,8 +52,8 @@ export function ContestsPage({ user, toast }: { user: User | null; toast: ToastF
   useEffect(() => { setPage(1); }, [filter]);
 
   const running = contests.filter((c) => c.status === 'running');
-  // v2: 无 registeredUserIds,"我的" = 有提交的比赛(需后端返回 myParticipation,暂用空)
-  const myContestIds = new Set<string>(); // TODO: 后端返回我参与的比赛 id 列表
+  // P1-1（docs/19）："我的" = 服务端返回的 access.hasEntered（已进入/已参赛），不再用空 Set
+  const myContestIds = new Set(contests.filter((c) => c.access?.hasEntered).map((c) => c.id));
   const filtered = filter === 'all'
     ? contests
     : filter === 'mine'
@@ -124,7 +124,13 @@ export function ContestsPage({ user, toast }: { user: User | null; toast: ToastF
 }
 
 function ContestHero({ contest }: { contest: Contest }) {
-  const remain = Math.max(0, new Date(contest.endAt).getTime() - Date.now());
+  // P1-2（docs/19）：倒计时每秒刷新（原只在 render 时算一次，页面停留会一直显示初始剩余时间）
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const remain = Math.max(0, new Date(contest.endAt).getTime() - now);
   const cd = formatCountdown(remain);
   return (
     <div className="hero mb-24">

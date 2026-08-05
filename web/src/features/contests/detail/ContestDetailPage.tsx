@@ -84,7 +84,18 @@ function contestStatusBadge(status: Contest['status']) {
   }
 }
 
-export function ContestDetailPage({ user, contestId, courseId, toast }: { user: User; contestId: string; courseId?: string; toast: ToastFn }) {
+export function ContestDetailPage({ user, contestId, courseId, toast, courseMode = false, scoresPublished = false, examAssignmentId }: {
+  user: User; contestId: string; courseId?: string; toast: ToastFn;
+  /** 课程语境（作业/考试复用比赛壳）：掩掉赛制/参赛人数/虚拟参赛等比赛化字段 */
+  courseMode?: boolean;
+  /** 成绩已发布（assignment graded）：考试模式下学生也可看排行榜（成绩单） */
+  scoresPublished?: boolean;
+  /** 课程考试模式下的 assignmentId：做题链接须用 assignmentId（course 路由/上下文约定） */
+  examAssignmentId?: string;
+}) {
+  /** 课程考试：链接用 assignmentId；普通比赛：用 contestId */
+  const problemHrefOf = (problemId: string) =>
+    contestProblemHref(courseMode && examAssignmentId ? examAssignmentId : contestId, problemId, courseId);
   const [contest, setContest] = useState<Contest | null>(null);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [submissionQuery, setSubmissionQuery] = useState<SubmissionQuery>({ pageNo: 1, pageSize: 20, scope: 'official' });
@@ -110,6 +121,8 @@ export function ContestDetailPage({ user, contestId, courseId, toast }: { user: 
   const [examEntryProblemId, setExamEntryProblemId] = useState<string | null>(null);
   const [standingBoard, setStandingBoard] = useState<ContestStandingBoard | null>(null);
   const [standingLoading, setStandingLoading] = useState(false);
+  // P1-5（docs/19）：榜单加载失败与"真无榜"区分，避免失败被伪装成"暂无榜单"
+  const [standingError, setStandingError] = useState(false);
   const [includeVirtual, setIncludeVirtual] = useState(false);
   const [proctorRows, setProctorRows] = useState<Array<Record<string, unknown>>>([]);
   const [proctorSummary, setProctorSummary] = useState<Record<string, number>>({});
@@ -159,8 +172,15 @@ export function ContestDetailPage({ user, contestId, courseId, toast }: { user: 
     }
     setStandingLoading(true);
     api.getContestStandings(contestId, { includeVirtual })
-      .then((board) => setStandingBoard(board))
-      .catch(() => setStandingBoard({ frozen: false, rows: [] }))
+      .then((board) => {
+        setStandingBoard(board);
+        setStandingError(false);
+      })
+      .catch(() => {
+        // P1-5：失败≠无榜——保留错误态供 UI 展示重试，不再伪装成空榜
+        setStandingError(true);
+        setStandingBoard(null);
+      })
       .finally(() => setStandingLoading(false));
   }, [contestId, includeVirtual]);
 
@@ -214,10 +234,15 @@ export function ContestDetailPage({ user, contestId, courseId, toast }: { user: 
     }
     refreshAnnouncements();
     refreshClarifications();
-    if (tab === 'problems') refreshContestProblems();
     if (tab === 'standing') loadStandings();
     if (tab === 'submissions') refreshSubmissions();
-  }, [contest?.access?.canViewContent, tab, loadStandings, refreshAnnouncements, refreshClarifications, refreshContestProblems, refreshSubmissions]);
+  }, [contest?.access?.canViewContent, tab, loadStandings, refreshAnnouncements, refreshClarifications, refreshSubmissions]);
+
+  // 题目列表：可看内容即加载（不依赖当前 tab），保证首次进入总览/题目 tab 时题目数不为 0；
+  // 题目 tab 内的定时刷新由下方 20s 轮询负责，切 tab 到题目时 activateTab 也会主动刷新。
+  useEffect(() => {
+    if (contest?.access?.canViewContent) refreshContestProblems();
+  }, [contest?.access?.canViewContent, refreshContestProblems]);
 
   // 倒计时实时更新:每秒 tick 一次触发重渲染
   useEffect(() => {
@@ -295,13 +320,14 @@ export function ContestDetailPage({ user, contestId, courseId, toast }: { user: 
     return { status, effectiveAccess };
   }, [contest, now]);
 
-  // 考试模式：非管理员若从 URL 落到提交/榜单/监考，回落到总览
+  // 考试模式：非管理员若从 URL 落到提交/榜单/监考，回落到总览（成绩发布后榜单即成绩单，允许访问）
   useEffect(() => {
     if (!contest?.examMode || effectiveAccess?.canManage) return;
+    if (scoresPublished && tab === 'standing') return;
     if (tab === 'standing' || tab === 'submissions' || tab === 'proctor') {
       setTab('overview');
     }
-  }, [contest?.examMode, effectiveAccess?.canManage, tab]);
+  }, [contest?.examMode, effectiveAccess?.canManage, scoresPublished, tab]);
 
 
   // 倒计时跨越开始/结束边界时，立即从后端重取权威 access，不能等待下一轮轮询。
@@ -435,11 +461,15 @@ export function ContestDetailPage({ user, contestId, courseId, toast }: { user: 
                 {contestStatusBadge(status)}
               </div>
               <div className="sub">
-                <span className="m"><Trophy />{contest.format} 赛制</span>
-                <span className="dot-sep" />
-                <span className="m"><Users />参赛 <b className="tabnum">{contest.participants}</b> 人</span>
-                <span className="dot-sep" />
-                <span className="m"><ListChecks />{probs.length} 题</span>
+                {!courseMode ? (
+                  <>
+                    <span className="m"><Trophy />{contest.format} 赛制</span>
+                    <span className="dot-sep" />
+                    <span className="m"><Users />参赛 <b className="tabnum">{contest.participants}</b> 人</span>
+                    <span className="dot-sep" />
+                  </>
+                ) : null}
+                <span className="m"><ListChecks />{contest.problemCount ?? probs.length} 题</span>
                 <span className="dot-sep" />
                 <span className="m"><Calendar />{formatContestPeriod(contest.startAt, contest.endAt)}</span>
               </div>
@@ -458,7 +488,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast }: { user: 
             </div>
           </div>
           <div className="flex items-center gap-8 wrap mt-12">
-            {contest.access?.canJoinVirtual ? (
+            {!courseMode && contest.access?.canJoinVirtual ? (
               <Button className="btn-ghost btn-sm" icon={<History />} disabled={busy} onClick={startVirtualAction}>
                 虚拟参赛
               </Button>
@@ -484,7 +514,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast }: { user: 
           <div className="tabs mt-20">
             <button className={tab === 'overview' ? 'active' : ''} onClick={() => activateTab('overview')}><BarChart3 />总览</button>
             <button className={tab === 'problems' ? 'active' : ''} onClick={() => activateTab('problems')}><ListChecks />题目</button>
-            {(!contest.examMode || effectiveAccess?.canManage) ? <button className={tab === 'standing' ? 'active' : ''} onClick={() => activateTab('standing')}><Trophy />排行榜</button> : null}
+            {(!contest.examMode || effectiveAccess?.canManage || scoresPublished) ? <button className={tab === 'standing' ? 'active' : ''} onClick={() => activateTab('standing')}><Trophy />排行榜</button> : null}
             {(!contest.examMode || effectiveAccess?.canManage) ? <button className={tab === 'submissions' ? 'active' : ''} onClick={() => activateTab('submissions')}><History />提交记录</button> : null}
             {!contest.examMode ? <button className={tab === 'announcements' ? 'active' : ''} onClick={() => activateTab('announcements')}>
               <Megaphone />公告{announcements.length ? ` · ${announcements.length}` : ''}
@@ -506,7 +536,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast }: { user: 
           ) : (
             <ProblemsTab contest={contest} problems={contestProblems} myRank={myRank} mySolved={mySolved} myPenalty={myPenalty} user={user} courseId={courseId} toast={toast} onContestChange={setContest} effectiveAccess={effectiveAccess} onOpenProblem={(problemId) => {
               if (contest.examMode && !effectiveAccess?.canManage) setExamEntryProblemId(problemId);
-              else navigate(contestProblemHref(contest.id, problemId, courseId));
+              else navigate(problemHrefOf(problemId));
             }} />
           )
         ) : null}
@@ -575,6 +605,8 @@ export function ContestDetailPage({ user, contestId, courseId, toast }: { user: 
         {!contentLocked && tab === 'standing' && (!contest.examMode || effectiveAccess?.canManage) ? (
           status === 'waiting' && !effectiveAccess?.canManage ? (
             <EmptyState title="比赛尚未开始" detail="排行榜将在比赛开始后开放。" />
+          ) : standingError ? (
+            <EmptyState title="排行榜加载失败" detail="请检查网络后重试。" />
           ) : (
             <StandingTab
               contest={contest}
@@ -668,7 +700,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast }: { user: 
           localStorage.setItem(`contest-exam-client:${contest.id}`, clientInstanceId);
           setBusy(true);
           api.enterContestExam(contest.id, { clientInstanceId, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, language: navigator.language, screen: { width: window.screen.width, height: window.screen.height } })
-            .then(() => navigate(contestProblemHref(contest.id, problemId, courseId)))
+            .then(() => navigate(problemHrefOf(problemId)))
             .catch((error) => toast('error', error instanceof Error ? error.message : '无法进入考试'))
             .finally(() => { setBusy(false); setExamEntryProblemId(null); });
         }}>确认进入考试</Button></>}

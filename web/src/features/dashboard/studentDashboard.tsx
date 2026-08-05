@@ -142,45 +142,19 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
   if (!data || !stats || !recommended || !activity) return <EmptyState title="正在加载工作台" />;
   const activeContest = data.activeContest;
   const pendingHomeworks = data.myHomeworks.filter((item) => item.status !== 'graded');
-  const tasks = [
-    { id: pendingHomeworks[0]?.id || 'hw-tree', title: '作业六 · 二叉树的遍历与重建', meta: '数据结构 · 王建国老师', progress: '完成 3 / 5 题', tone: 'tle', badge: '还剩 1 天', icon: <NotebookPen />, href: `/homework/${pendingHomeworks[0]?.id || 'hw-tree'}` },
-    { id: pendingHomeworks[1]?.id || 'hw-graph', title: '作业五 · 栈与队列的应用', meta: '数据结构 · 王建国老师', progress: '完成 4 / 6 题', tone: 'gray', badge: '还剩 4 天', icon: <NotebookPen />, href: `/homework/${pendingHomeworks[1]?.id || 'hw-graph'}` },
-  ];
-  const announcements: AnnouncementListItem[] = [
-    {
-      id: 'ann-tree',
-      avatar: '王',
-      tone: 'g4',
-      name: '王建国',
-      group: '数据结构',
-      time: '2 小时前',
-      title: '作业六截止提醒',
-      preview: '作业六将于本周四 23:59 截止，请尽快完成二叉树重建部分，重建题为本章重点考点。',
-      body: '## 作业六截止提醒\n作业六将于本周四 **23:59** 截止，请尽快完成二叉树重建部分，重建题为本章重点考点。\n\n- 未提交同学请先完成 `P1208 二叉树的最近公共祖先`\n- 已提交但未通过的同学建议复看课堂视频 17:20-31:40\n- 截止后仍可补交，但会按课程规则扣除迟交分\n\n```text\n重点复习：先序 + 中序重建、后序 + 中序重建、递归边界\n```',
-    },
-    {
-      id: 'ann-contest',
-      avatar: '李',
-      tone: 'g5',
-      name: '李慧敏',
-      group: '竞赛组',
-      time: '昨天',
-      title: '第 9 届校赛排位赛提醒',
-      preview: '第 9 届校赛个人排位赛第 3 场今晚 20:00 开始，排位前 16 名晋级总决赛，欢迎参与。',
-      body: '## 第 9 届校赛排位赛提醒\n第 9 届校赛个人排位赛第 3 场今晚 **20:00** 开始，排位前 16 名晋级总决赛。\n\n- 19:45 开放签到\n- 20:00-22:00 正式比赛\n- 比赛包含 5 道题，覆盖数据结构、动态规划、图论\n\n请提前检查浏览器、网络和本地 IDE，比赛开始后可在比赛页查看实时榜单。',
-    },
-    {
-      id: 'ann-camp',
-      avatar: '教',
-      tone: 'g3',
-      name: '教务处',
-      group: '平台通知',
-      time: '3 天前',
-      title: '暑期训练营报名开放',
-      preview: '暑期训练营报名已开放，报名后可在比赛模块查看训练赛安排。',
-      body: '## 暑期训练营报名开放\n暑期训练营报名已开放，报名后可在比赛模块查看训练赛安排。\n\n1. 第一阶段：算法基础与复杂度分析\n2. 第二阶段：动态规划、图论、字符串专题\n3. 第三阶段：模拟赛与赛后讲评\n\n报名入口位于 [比赛模块](/contests)，课程内学生账号可直接报名。',
-    },
-  ];
+  // P1-7（docs/19）：移除写死作业（hw-tree/hw-graph）与演示公告，作业任务由真实数据映射，无数据时空态
+  const tasks = pendingHomeworks.map((hw) => ({
+    id: hw.id,
+    title: hw.title,
+    meta: `作业 · ${(hw.problems ?? []).length} 题`,
+    progress: hw.status === 'published' ? '进行中' : '待完成',
+    tone: 'gray' as const,
+    badge: hw.deadlineAt ? `截止 ${new Date(hw.deadlineAt).toLocaleDateString()}` : '进行中',
+    icon: <NotebookPen />,
+    href: `/courses/${hw.courseId}`,
+  }));
+  // 公告：dashboard 接口暂无公告数据源，置空（公告由课程/比赛详情承载），不再写死演示公告
+  const announcements: AnnouncementListItem[] = [];
   const openAnnouncement = (announcement: AnnouncementListItem) => {
     setSelectedAnnouncement(announcement);
   };
@@ -205,6 +179,9 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
         <div className="flex col gap-16">
           <Card>
             <CardHeader title="进行中" icon={<Loader style={{ color: 'var(--brand)' }} />} action={<span className="muted t-xs">{pendingHomeworks.length} 项作业 · {activeContest ? 1 : 0} 场比赛</span>} />
+            {tasks.length === 0 && !activeContest ? (
+              <div className="card-bd"><EmptyState title="暂无进行中的任务" detail="去题库刷题，或参加比赛吧。" /></div>
+            ) : null}
             {tasks.map((task, index) => (
               <div className="task-row" key={task.id}>
                 <span className="tico">{task.icon}</span>
@@ -220,8 +197,8 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
               <div className="task-row">
                 <span className="tico c"><Trophy /></span>
                 <div className="body">
-                  <b>第 9 届校赛 · 个人排位赛 (第 3 场)</b>
-                  <small><Users />已报名 {Math.max(activeContest.participants, 286)} 人 <span className="dot-sep" /> 当前排名 第 31 名</small>
+                  <b>{activeContest.title}</b>
+                  <small><Users />{activeContest.participants} 人参赛 <span className="dot-sep" /> <a href={`/contests/${activeContest.id}`}>查看榜单</a></small>
                 </div>
                 <Badge tone="live">进行中</Badge>
                 <a className="btn btn-sm btn-primary" href={`/contests/${activeContest.id}`}>继续</a>
@@ -240,13 +217,8 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
         <div className="flex col gap-16">
           <Card className="card-pad daily">
             <div className="lbl"><ZapIcon />每日一题</div>
-            <h3>最长回文子串</h3>
-            <div className="meta">已有 1,284 人尝试 · 通过率 39.2%</div>
-            <div className="dchips"><span>中等</span><span>动态规划</span><span>字符串</span></div>
-            <div className="grid grid-2">
-              <a href="/problems/P1208" className="btn btn-white btn-block"><Play />去挑战</a>
-              <Button className="btn-white btn-block" icon={<Check />} onClick={() => toast('success', '已收藏每日一题')}>收藏</Button>
-            </div>
+            {/* P1-7（docs/19）：移除写死的"最长回文子串"演示题，改为空态（每日一题数据源后续接入） */}
+            <EmptyState title="今日题目待开放" detail="每日一题数据接入后展示。" />
           </Card>
 
           <Card>
