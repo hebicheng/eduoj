@@ -1,4 +1,4 @@
-import { Archive, BarChart3, Copy, Download, Eye, History, MoreHorizontal, Plus, Trash2, Trophy } from 'lucide-react';
+import { Archive, BarChart3, Copy, Download, Eye, Flag, History, MoreHorizontal, Plus, Trash2, Trophy } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../../shared/api';
@@ -124,7 +124,7 @@ function ContestActions({ contest, toast, refresh, superMode }: { contest: Conte
   // position:fixed —— 脱离表格 stacking context 与 overflow 裁剪，避免被其他条目遮挡
   const [menuStyle, setMenuStyle] = useState<{ top: number; right: number } | null>(null);
   // v2: 无 publish
-  const [confirmAction, setConfirmAction] = useState<'archive' | 'delete' | null>(null);
+  const [confirmAction, setConfirmAction] = useState<'archive' | 'delete' | 'finalize' | null>(null);
   const [auditOpen, setAuditOpen] = useState(false);
   const [auditRows, setAuditRows] = useState<ContestAuditLog[]>([]);
   const [auditLoading, setAuditLoading] = useState(false);
@@ -164,11 +164,14 @@ function ContestActions({ contest, toast, refresh, superMode }: { contest: Conte
   }, [menuOpen]);
 
   // v2: 无 publish,创建即 waiting
-  const runAction = async (action: 'archive' | 'delete') => {
+  const runAction = async (action: 'archive' | 'delete' | 'finalize') => {
     try {
       if (action === 'archive') {
         await api.archiveContest(contest.id);
         toast('success', '比赛已归档');
+      } else if (action === 'finalize') {
+        await api.finalizeContest(contest.id);
+        toast('success', '已终榜确认，Rating 结算完成');
       } else {
         await api.deleteContest(contest.id);
         toast('success', '比赛已删除');
@@ -272,6 +275,12 @@ function ContestActions({ contest, toast, refresh, superMode }: { contest: Conte
                   <Download width={14} height={14} /><span>导出成绩 CSV</span>
                 </button>
               ) : null}
+              {/* 终榜确认：仅已结束且计入 Rating 的比赛；解封并触发 Rating 结算，不可逆 */}
+              {contest.status === 'ended' && contest.rated ? (
+                <button className="dc-menu-item" onClick={() => { setMenuOpen(false); setConfirmAction('finalize'); }}>
+                  <Flag width={14} height={14} /><span>终榜确认</span>
+                </button>
+              ) : null}
               {/* v2: 仅 waiting(未开始)和 ended 可删除 */}
               {contest.status === 'waiting' || contest.status === 'ended' ? (
                 <button className="dc-menu-item danger" onClick={() => { setMenuOpen(false); setConfirmAction('delete'); }}>
@@ -307,6 +316,14 @@ function ContestActions({ contest, toast, refresh, superMode }: { contest: Conte
         danger
         onCancel={() => setConfirmAction(null)}
         onConfirm={() => { void runAction('delete'); }}
+      />
+      <ConfirmDialog
+        open={confirmAction === 'finalize'}
+        title="终榜确认"
+        detail="将解封榜单并触发 Rating 结算，该操作不可逆。结算后个人 Rating 与排行榜将写入结果，请确认榜单无误。"
+        confirmText="确认终榜"
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={() => { void runAction('finalize'); }}
       />
       <Modal
         title={`运维审计 · ${contest.title}`}

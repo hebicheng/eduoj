@@ -136,12 +136,16 @@ public class ContestService {
     /** 管理员工作台统计卡。 */
     public Map<String, Object> stats() {
         Long running = contestMapper.selectCount(Wrappers.lambdaQuery(ContestEntity.class)
+                .isNull(ContestEntity::getOrigin) // 课程作业/考试活动不计入比赛统计
                 .eq(ContestEntity::getLifecycleStatus, "running"));
         Long waiting = contestMapper.selectCount(Wrappers.lambdaQuery(ContestEntity.class)
+                .isNull(ContestEntity::getOrigin)
                 .eq(ContestEntity::getLifecycleStatus, "waiting"));
         Long ended = contestMapper.selectCount(Wrappers.lambdaQuery(ContestEntity.class)
+                .isNull(ContestEntity::getOrigin)
                 .eq(ContestEntity::getLifecycleStatus, "ended"));
         Long archived = contestMapper.selectCount(Wrappers.lambdaQuery(ContestEntity.class)
+                .isNull(ContestEntity::getOrigin)
                 .eq(ContestEntity::getLifecycleStatus, "archived"));
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("running", running);
@@ -152,17 +156,28 @@ public class ContestService {
         return result;
     }
 
-    /** 未来 N 天比赛列表(管理员工作台"未来 7 天")。 */
-    public List<ContestView> upcoming(int days) {
+    /**
+     * 未来 N 天比赛列表(管理员工作台"未来 7 天")。
+     * 仅对 manage-all 开放(Controller 层 capability 校验)；按调用者视角输出，
+     * 不再写死管理员视角；课程作业/考试活动与私有赛按权限过滤。
+     */
+    public List<ContestView> upcoming(Long userId, boolean canManageAll, int days) {
         OffsetDateTime now = OffsetDateTime.now();
         OffsetDateTime to = now.plusDays(days);
         LambdaQueryWrapper<ContestEntity> query = Wrappers.lambdaQuery(ContestEntity.class)
+                .isNull(ContestEntity::getOrigin) // 课程作业/考试活动不出现在比赛工作台
                 .in(ContestEntity::getLifecycleStatus, List.of("waiting", "running"))
                 .ge(ContestEntity::getStartAt, now)
                 .le(ContestEntity::getStartAt, to)
                 .orderByAsc(ContestEntity::getStartAt);
+        if (!canManageAll) {
+            if (userId == null) throw ApiException.unauthorized();
+            query.and(w -> w.ne(ContestEntity::getVisibility, "private")
+                    .or()
+                    .eq(ContestEntity::getCreatorId, userId));
+        }
         List<ContestEntity> entities = contestMapper.selectList(query);
-        return toViews(entities, null, true, true);
+        return toViews(entities, userId, canManageAll, canManageAll);
     }
 
     public ContestView get(Long userId, boolean canManageAll, String id) {
@@ -451,6 +466,10 @@ public class ContestService {
     @Transactional
     public ContestView finalizeContest(Long userId, boolean canManageAll, String contestId) {
         ContestEntity contest = mustContest(contestId);
+        // 行锁串行化并发 finalize（P0-6）：第二个请求在 FOR UPDATE 处排队，
+        // 拿到锁后重读可看到第一个请求已提交的 finalized 标记，直接幂等返回。
+        contestMapper.lockById(contestId);
+        contest = mustContest(contestId); // 锁后重读最新数据
         ensureManage(userId, canManageAll, contest);
         if (!"ended".equals(derivePhase(contest))) {
             throw new ApiException(ErrorCode.CONFLICT, "仅已结束比赛可终榜确认");
@@ -1275,7 +1294,11 @@ public class ContestService {
                 rec.setDelta(delta);
                 rec.setRankInContest(place);
                 rec.setSettledAt(now);
-                ratingRecordMapper.insert(rec);
+                int inserted = ratingRecordMapper.insertIfAbsent(rec);
+                if (inserted <= 0) {
+                    // 唯一约束(contest_id,user_id)拦截重复结算：跳过通知，避免重复站内信
+                    continue;
+                }
 
                 // best-effort 站内通知（表不存在时忽略）
                 try {

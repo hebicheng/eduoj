@@ -138,6 +138,8 @@ export const api = {
   archiveContest: (id: string) => http.post<Contest>(`/api/contests/${id}/archive`),
   freezeContest: (id: string, options?: { hideOwnResult?: boolean; freezeAt?: string }) => http.post<Contest>(`/api/contests/${id}/freeze`, options),
   unfreezeContest: (id: string) => http.post<Contest>(`/api/contests/${id}/unfreeze`),
+  // 终榜确认（解封并触发 Rating 结算，不可逆）
+  finalizeContest: (id: string) => http.post<Contest>(`/api/contests/${id}/finalize`),
   listContestProblems: (contestId: string) => http.get<import('../types').ContestProblemListItem[]>(`/api/contests/${contestId}/problems`),
   importContestProblemFromAsset: (contestId: string, assetProblemId: string, body: { label?: string; aliasTitle?: string; weight?: number } = {}) =>
     http.post<Contest>(`/api/contests/${contestId}/problems/import-from-asset`, { assetProblemId: normalizeProblemIdLike(assetProblemId), ...body }),

@@ -4,6 +4,7 @@ import com.eduoj.common.api.ApiResponse;
 import com.eduoj.common.error.ApiException;
 import com.eduoj.common.security.AuthPrincipal;
 import com.eduoj.common.security.Capability;
+import com.eduoj.common.security.SecurityChecks;
 import com.eduoj.common.util.ProblemIds;
 import com.eduoj.contest.dto.ContestAnnouncementView;
 import com.eduoj.contest.dto.ContestClarificationView;
@@ -386,10 +387,8 @@ public class ContestController {
     }
 
     private static void requireCapability(AuthPrincipal me, String capability) {
-        if (me == null) throw ApiException.unauthorized();
-        if (!me.can(capability) && !me.can(Capability.CONTEST_MANAGE_ALL)) {
-            throw ApiException.forbidden("缺少权限: " + capability);
-        }
+        // 公共实现见 SecurityChecks(与 ContestAdminController 同一口径)
+        SecurityChecks.requireCapability(me, capability);
     }
 
     @PostMapping("/{id}/problems/import-from-asset")
@@ -437,23 +436,8 @@ public class ContestController {
     }
 
     // v2 移除 standings/stream-token 和 standings/stream(SSE);榜单改为 30s 轮询 + Redis 缓存
-
-    @GetMapping("/api/admin/contests/calendar")
-    public ApiResponse<List<Map<String, Object>>> calendar(@AuthenticationPrincipal AuthPrincipal me,
-                                                           @RequestParam(name = "month", required = false) String month) {
-        return ApiResponse.ok(contestService.calendar(month));
-    }
-
-    @GetMapping("/api/admin/contests/stats")
-    public ApiResponse<Map<String, Object>> stats(@AuthenticationPrincipal AuthPrincipal me) {
-        return ApiResponse.ok(contestService.stats());
-    }
-
-    @GetMapping("/api/admin/contests/upcoming")
-    public ApiResponse<List<ContestView>> upcoming(@AuthenticationPrincipal AuthPrincipal me,
-                                                   @RequestParam(name = "days", defaultValue = "7") int days) {
-        return ApiResponse.ok(contestService.upcoming(days));
-    }
+    // admin 全局端点(calendar/stats/upcoming)已移至 ContestAdminController(/api/admin/contests/**),
+    // 避免与类前缀 /api/contests 拼接成错位路由(docs/18 T1)。
 
     @GetMapping("/{id}/export")
     public ResponseEntity<byte[]> export(@AuthenticationPrincipal AuthPrincipal me,

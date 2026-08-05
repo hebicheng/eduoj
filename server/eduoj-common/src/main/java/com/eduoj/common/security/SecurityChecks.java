@@ -76,4 +76,19 @@ public final class SecurityChecks {
     public static void require(boolean condition, String rejectReason) {
         if (!condition) throw ApiException.forbidden(rejectReason);
     }
+
+    /**
+     * 要求当前用户具备指定能力码(比赛/活动管理端点专用,与 {@code ContestController} 原语义一致):
+     * 拥有该能力,或拥有全局管理能力 {@code contest.manage.all}(超管) 时放行,否则 401/403。
+     *
+     * @param me         当前登录用户(可为 null → 401)
+     * @param capability 所需能力码,如 {@code Capability.CONTEST_MANAGE_ALL}
+     * @throws ApiException UNAUTHORIZED / FORBIDDEN
+     */
+    public static void requireCapability(AuthPrincipal me, String capability) {
+        if (me == null) throw ApiException.unauthorized();
+        if (!me.can(capability) && !me.can(Capability.CONTEST_MANAGE_ALL)) {
+            throw ApiException.forbidden("缺少权限: " + capability);
+        }
+    }
 }
