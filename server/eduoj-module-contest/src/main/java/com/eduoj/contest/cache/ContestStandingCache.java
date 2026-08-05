@@ -141,6 +141,47 @@ public class ContestStandingCache {
         }
     }
 
+    // ── dirty 标记（榜单增量更新失败的补偿凭据，docs/18 T5/T6） ──
+    // 必须存 Redis 而非 DB：增量更新失败时 DB 事务回滚会一并撤销 DB 里的标记；
+    // Redis 标记不受回滚影响，由 ContestScheduleJob 15s 扫描兜底全量重放。
+
+    private static final String DIRTY_PREFIX = "standing:dirty:";
+    private static final Duration DIRTY_TTL = Duration.ofHours(1);
+
+    /**
+     * 标记榜单需要全量重放（幂等；失败重试会刷新 TTL 续期，避免 1h 后兜底静默失效）。
+     * 内部降级：Redis 不可用时仅日志，绝不抛异常（调用方在 catch 里依赖此方法不炸）。
+     */
+    public void markDirty(String contestId) {
+        if (contestId == null || contestId.isBlank()) return;
+        try {
+            redis.opsForValue().set(DIRTY_PREFIX + contestId, "1", DIRTY_TTL);
+        } catch (Exception e) {
+            log.warn("markDirty failed contestId={}: {}", contestId, e.getMessage());
+        }
+    }
+
+    /** 列出所有待重放的比赛 id（异常路径才产生，量小；keys 扫描可接受） */
+    public List<String> listDirtyContestIds() {
+        try {
+            return redis.keys(DIRTY_PREFIX + "*").stream()
+                    .map(k -> k.substring(DIRTY_PREFIX.length()))
+                    .toList();
+        } catch (Exception e) {
+            log.warn("listDirty failed: {}", e.getMessage());
+            return List.of();
+        }
+    }
+
+    public void clearDirty(String contestId) {
+        if (contestId == null || contestId.isBlank()) return;
+        try {
+            redis.delete(DIRTY_PREFIX + contestId);
+        } catch (Exception e) {
+            log.warn("clearDirty failed contestId={}: {}", contestId, e.getMessage());
+        }
+    }
+
     private String key(String contestId, boolean includeVirtual, boolean manager) {
         return KEY_PREFIX + contestId + (includeVirtual ? ":incV" : ":noV") + (manager ? ":mgr" : ":user");
     }

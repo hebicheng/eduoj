@@ -55,6 +55,7 @@ public class ContestStandingService {
     private final ContestStandingCache contestStandingCache;
     private final ContestPermissionService contestPermissionService;
     private final ContestExamService contestExamService;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     @Transactional
     public StandingView getStandings(Long viewerId, boolean canManageAll, String contestId, boolean includeVirtual) {
@@ -222,8 +223,16 @@ public class ContestStandingService {
                                    String submittedAt, boolean rejudge) {
         if (!"contest".equalsIgnoreCase(contextType) || contextId == null || contextId.isBlank()) return;
         if (userId == null || problemId == null) return;
+        // T4: 行级重算 = DB 全行重放(listUserContestSubmissions)，以判题后已落库数据为准；
+        // 事件已携带 verdict/score/submittedAt(透传保持签名)，但重算不依赖它们(避免异步读旧值依赖)。
+        // selectById 仅作 contestScoreEligible 资格校验；提交记录不可读(异常时序)不静默丢弃：
+        // 写 dirty 由调度器全量重放兜底(T6)，杜绝"榜单永久滞后且无重试"。
         SubmissionEntity submission = submissionMapper.selectById(submissionId);
-        if (submission == null || !Boolean.TRUE.equals(submission.getContestScoreEligible())) return;
+        if (submission == null) {
+            contestStandingCache.markDirty(contextId);
+            return;
+        }
+        if (!Boolean.TRUE.equals(submission.getContestScoreEligible())) return;
         ContestEntity contest = lockContest(contextId);
         if (contest == null) return;
         try {
@@ -231,11 +240,49 @@ public class ContestStandingService {
             recomputeUserTracks(contest, userId);
             rerank(contest.getId());
             touchMeta(contest.getId(), rejudge ? "rejudge" : "submit");
-            // 提交终态:仅失效 manager 视图(管理员立刻看到新榜);用户视图在封榜期内保持不动(frozen 持续可见)
-            contestStandingCache.evictForSubmission(contextId);
-        } catch (Exception ex) {
+        } catch (RuntimeException ex) {
+            // T5: DB 步骤失败必须抛出让 @Transactional 整体回滚(物化表保持旧状态)，
+            // 并标记 dirty(Redis，不受 DB 回滚影响)由 T6 兜底全量重放自愈。
+            contestStandingCache.markDirty(contextId);
             log.error("standing update failed contestId={} userId={} submissionId={}: {}",
                     contextId, userId, submissionId, ex.getMessage(), ex);
+            throw ex;
+        }
+        // 缓存失效移出 DB 事务：缓存失败不影响 DB 提交(缓存滞后由下次失效/兜底自愈)
+        try {
+            contestStandingCache.evictForSubmission(contextId);
+        } catch (Exception ex) {
+            log.warn("cache evict failed contestId={}: {}", contextId, ex.getMessage());
+        }
+    }
+
+    /**
+     * 课程作业/考试提交判完后的榜单重算入口（course 模块事件监听调用）。
+     * 提交 contextType=homework/exam、contextId=assignmentId；此处按活动重算该用户正式行。
+     */
+    @Transactional
+    public void recomputeUserForCourseActivity(String activityId, String assignmentId, Long userId) {
+        if (userId == null || activityId == null || activityId.isBlank()) return;
+        ContestEntity contest = lockContest(activityId);
+        if (contest == null) return;
+        try {
+            List<String> contextIds = new java.util.ArrayList<>();
+            contextIds.add(activityId);
+            if (assignmentId != null && !assignmentId.isBlank()) contextIds.add(assignmentId);
+            recomputeUserTrack(contest, userId, false, null, contextIds);
+            rerank(contest.getId());
+            touchMeta(contest.getId(), "submit");
+        } catch (RuntimeException ex) {
+            // 同 T5：失败回滚 + dirty 兜底
+            contestStandingCache.markDirty(activityId);
+            log.error("course activity standing update failed activityId={} userId={}: {}",
+                    activityId, userId, ex.getMessage(), ex);
+            throw ex;
+        }
+        try {
+            contestStandingCache.evictForSubmission(activityId);
+        } catch (Exception ex) {
+            log.warn("cache evict failed activityId={}: {}", activityId, ex.getMessage());
         }
     }
 
@@ -252,8 +299,9 @@ public class ContestStandingService {
         contest = lockContest(contest.getId());
         String contestId = contest.getId();
         ContestStandingMetaEntity standingMeta = standingMetaMapper.selectById(contestId);
-        // 只纳入有提交记录的用户:0 提交的选手不上榜(Codeforces 风格)
-        List<SubmissionEntity> subs = listContestSubmissions(contestId);
+        // 课程活动（origin=course）提交按 assignmentId 落库，全量重放需一并纳入，否则榜单丢数据
+        List<String> contextIds = resolveStandingContextIds(contest);
+        List<SubmissionEntity> subs = listSubmissionsForStanding(contextIds);
         Set<Long> userIds = new HashSet<>();
         for (SubmissionEntity sub : subs) {
             if (sub.getUserId() != null) userIds.add(sub.getUserId());
@@ -262,7 +310,7 @@ public class ContestStandingService {
         standingRowMapper.delete(Wrappers.lambdaQuery(ContestStandingRowEntity.class)
                 .eq(ContestStandingRowEntity::getContestId, contestId));
         for (Long userId : userIds) {
-            recomputeUserTracks(contest, userId);
+            recomputeUserTracks(contest, userId, contextIds);
         }
         rerank(contestId);
         touchMeta(contestId, "full-replay");
@@ -282,9 +330,14 @@ public class ContestStandingService {
     }
 
     private void recomputeUserTrack(ContestEntity contest, Long userId, boolean virtual, ContestRegistrationEntity virtualReg) {
+        recomputeUserTrack(contest, userId, virtual, virtualReg, List.of(contest.getId()));
+    }
+
+    private void recomputeUserTrack(ContestEntity contest, Long userId, boolean virtual, ContestRegistrationEntity virtualReg,
+                                    List<String> contextIds) {
         String contestId = contest.getId();
         List<ContextProblemEntity> problems = listProblems(contestId);
-        List<SubmissionEntity> allSubs = listUserContestSubmissions(contestId, userId);
+        List<SubmissionEntity> allSubs = listUserContestSubmissions(contextIds, userId);
         // 虚拟行只统计虚拟时间窗内的提交；正式行排除虚拟时间窗内的提交
         List<SubmissionEntity> subs = filterSubsForStanding(allSubs, virtual, virtualReg, contest);
         Map<String, Object> competitive = contest.getCompetitiveConfig() == null ? Map.of() : contest.getCompetitiveConfig();
@@ -524,11 +577,32 @@ public class ContestStandingService {
             int rank = 1;
             for (ContestStandingRowEntity row : group) {
                 row.setRankNo(rank++);
-                standingRowMapper.update(row, Wrappers.lambdaQuery(ContestStandingRowEntity.class)
-                        .eq(ContestStandingRowEntity::getContestId, row.getContestId())
-                        .eq(ContestStandingRowEntity::getUserId, row.getUserId())
-                        .eq(ContestStandingRowEntity::getVirtual, row.getVirtual()));
             }
+            // T8: 逐行 update 改 CASE-WHEN 批量更新(一次 SQL)，消除千人赛 N 条 update 写放大
+            batchUpdateRankNo(contestId, virtual, group);
+        }
+    }
+
+    /** CASE-WHEN 批量更新 rank_no（按主键 contest_id+user_id+virtual 定位）；超大榜分片防 SQL 超参上限 */
+    private void batchUpdateRankNo(String contestId, boolean virtual, List<ContestStandingRowEntity> group) {
+        if (group == null || group.isEmpty()) return;
+        final int slice = 2000; // 每批 2000 行 → 4001 个参数，远低于 PG 参数上限
+        for (int from = 0; from < group.size(); from += slice) {
+            List<ContestStandingRowEntity> part = group.subList(from, Math.min(from + slice, group.size()));
+            StringBuilder sql = new StringBuilder("UPDATE contest_standing_rows SET rank_no = CASE ");
+            for (ContestStandingRowEntity row : part) {
+                sql.append("WHEN user_id = ? THEN ? ");
+            }
+            sql.append("ELSE rank_no END WHERE contest_id = ? AND \"virtual\" = ?");
+            Object[] args = new Object[part.size() * 2 + 2];
+            int i = 0;
+            for (ContestStandingRowEntity row : part) {
+                args[i++] = row.getUserId();
+                args[i++] = row.getRankNo();
+            }
+            args[i++] = contestId;
+            args[i] = virtual;
+            jdbcTemplate.update(sql.toString(), args);
         }
     }
 
@@ -778,6 +852,50 @@ public class ContestStandingService {
         }
     }
 
+    /** 带上下文集合的重算（课程活动全量重放：contextIds = [activityId, ...assignmentIds]） */
+    private void recomputeUserTracks(ContestEntity contest, Long userId, List<String> contextIds) {
+        ContestRegistrationEntity officialReg = findRegistration(contest.getId(), userId, false);
+        ContestRegistrationEntity virtualReg = findRegistration(contest.getId(), userId, true);
+        if (officialReg != null) {
+            recomputeUserTrack(contest, userId, false, virtualReg, contextIds);
+        }
+        if (virtualReg != null) {
+            recomputeUserTrack(contest, userId, true, virtualReg, contextIds);
+        }
+        // 无报名但有提交：按正式行处理（免报名自动进入）
+        if (officialReg == null && virtualReg == null) {
+            recomputeUserTrack(contest, userId, false, null, contextIds);
+        }
+    }
+
+    /**
+     * 榜单上下文集合：普通比赛=[contestId]；课程活动=[activityId]+assignments 表中所有 assignmentId
+     * （作业/考试提交以 contextType=homework/exam + contextId=assignmentId 落库）。
+     */
+    private List<String> resolveStandingContextIds(ContestEntity contest) {
+        List<String> ids = new ArrayList<>();
+        ids.add(contest.getId());
+        if ("course".equals(contest.getOrigin())) {
+            try {
+                List<String> assignmentIds = jdbcTemplate.queryForList(
+                        "SELECT id::text FROM assignments WHERE activity_id = ?", String.class, contest.getId());
+                ids.addAll(assignmentIds);
+            } catch (Exception ex) {
+                log.warn("resolve course assignment ids failed activityId={}: {}", contest.getId(), ex.getMessage());
+            }
+        }
+        return ids;
+    }
+
+    /** 榜单提交查询：比赛(contest+活动id) 或 作业/考试(homework/exam+assignmentId) 都计入 */
+    private List<SubmissionEntity> listSubmissionsForStanding(List<String> contextIds) {
+        if (contextIds == null || contextIds.isEmpty()) return List.of();
+        return submissionMapper.selectList(Wrappers.lambdaQuery(SubmissionEntity.class)
+                .in(SubmissionEntity::getContextType, List.of("contest", "homework", "exam"))
+                .in(SubmissionEntity::getContextId, contextIds)
+                .eq(SubmissionEntity::getContestScoreEligible, true));
+    }
+
     private ContestRegistrationEntity findRegistration(String contestId, Long userId, boolean virtual) {
         if (userId == null || contestId == null) return null;
         return contestRegistrationMapper.selectOne(Wrappers.lambdaQuery(ContestRegistrationEntity.class)
@@ -810,7 +928,11 @@ public class ContestStandingService {
             OffsetDateTime cs = contest.getStartAt();
             OffsetDateTime ce = contest.getEndAt();
             if (cs != null && t != null && t.isBefore(cs)) return false;
-            if (ce != null && t != null && !t.isBefore(ce)) return false;
+            // 课程作业（origin=course 且非考试模式）允许补交：截止后提交仍计分（docs/16），不按活动截止时间剔除；
+            // 考试模式截止后 handler 已拒绝提交，剔除不影响正确性
+            boolean courseHomeworkAllowLate = "course".equals(contest.getOrigin())
+                    && !Boolean.TRUE.equals(contest.getExamMode());
+            if (ce != null && t != null && !t.isBefore(ce) && !courseHomeworkAllowLate) return false;
             return true;
         }).toList();
     }
@@ -843,9 +965,14 @@ public class ContestStandingService {
     }
 
     private List<SubmissionEntity> listUserContestSubmissions(String contestId, Long userId) {
+        return listUserContestSubmissions(List.of(contestId), userId);
+    }
+
+    /** 榜单提交查询：比赛(contest+活动id) 或 作业/考试(homework/exam+assignmentId) 都计入 */
+    private List<SubmissionEntity> listUserContestSubmissions(List<String> contextIds, Long userId) {
         return submissionMapper.selectList(Wrappers.lambdaQuery(SubmissionEntity.class)
-                .eq(SubmissionEntity::getContextType, "contest")
-                .eq(SubmissionEntity::getContextId, contestId)
+                .in(SubmissionEntity::getContextType, List.of("contest", "homework", "exam"))
+                .in(SubmissionEntity::getContextId, contextIds)
                 .eq(SubmissionEntity::getContestScoreEligible, true)
                 .eq(SubmissionEntity::getUserId, userId)
                 .orderByAsc(SubmissionEntity::getSubmittedAt));
