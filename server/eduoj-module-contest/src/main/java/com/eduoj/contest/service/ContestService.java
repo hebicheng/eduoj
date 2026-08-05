@@ -112,7 +112,12 @@ public class ContestService {
         if (month == null || month.isBlank()) {
             ym = YearMonth.now();
         } else {
-            ym = YearMonth.parse(month);
+            try {
+                ym = YearMonth.parse(month);
+            } catch (java.time.format.DateTimeParseException ex) {
+                // P2-8（docs/19）：非法月份参数返回 400 而非 500
+                throw new ApiException(ErrorCode.VALIDATION_FAILED, "月份格式不正确（应为 yyyy-MM）");
+            }
         }
         OffsetDateTime from = ym.atDay(1).atStartOfDay().atOffset(java.time.ZoneOffset.UTC);
         OffsetDateTime to = ym.plusMonths(1).atDay(1).atStartOfDay().atOffset(java.time.ZoneOffset.UTC);
@@ -1306,8 +1311,6 @@ public class ContestService {
                 int after = (int) Math.round(before + (performance - before) * weight / 2.0);
                 after = Math.max(0, Math.min(4000, after));
                 int delta = after - before;
-                user.setRating(after);
-                userMapper.updateById(user);
 
                 RatingRecordEntity rec = new RatingRecordEntity();
                 rec.setId("rr-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12));
@@ -1318,11 +1321,15 @@ public class ContestService {
                 rec.setDelta(delta);
                 rec.setRankInContest(place);
                 rec.setSettledAt(now);
+                // P2-10（docs/19）：先幂等插入结算记录、成功后再更新用户 rating——
+                // 避免"先副作用后幂等判断"（重复结算路径也会重复 updateById，虽同值无害但顺序不严谨）
                 int inserted = ratingRecordMapper.insertIfAbsent(rec);
                 if (inserted <= 0) {
-                    // 唯一约束(contest_id,user_id)拦截重复结算：跳过通知，避免重复站内信
+                    // 唯一约束(contest_id,user_id)拦截重复结算：跳过，避免重复更新与重复站内信
                     continue;
                 }
+                user.setRating(after);
+                userMapper.updateById(user);
 
                 // best-effort 站内通知（表不存在时忽略）
                 try {

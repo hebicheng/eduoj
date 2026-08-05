@@ -135,6 +135,10 @@ public class ContestStandingService {
             }
             rows.addAll(virtualRows);
         }
+        // P1-3（docs/19）：live 榜一血标记——物化表 first 恒 false 且 rerank 的 markFirstBlood 不落库，
+        // 此处读库后按正式/虚拟分组内存标记（与冻结榜 rankSnapshotRows 行为一致），修复 live 榜一血不显示
+        markFirstBlood(rows.stream().filter(r -> !Boolean.TRUE.equals(r.getVirtual())).toList());
+        markFirstBlood(rows.stream().filter(r -> Boolean.TRUE.equals(r.getVirtual())).toList());
         Map<Long, UserEntity> users = loadUsers(rows.stream().map(ContestStandingRowEntity::getUserId).toList());
         List<ContextProblemEntity> problems = listProblems(contestId);
 
@@ -169,7 +173,7 @@ public class ContestStandingService {
                 .updatedAt(meta == null || meta.getUpdatedAt() == null ? OffsetDateTime.now().toString() : meta.getUpdatedAt().toString())
                 .format(contest.getFormat())
                 .rows(views)
-                .problemStats(buildProblemStats(problems, rows, contest.getStartAt()))
+                .problemStats(buildProblemStats(problems, rows, users, contest.getStartAt()))
                 .me(null)
                 .build();
     }
@@ -224,7 +228,7 @@ public class ContestStandingService {
                 .updatedAt(OffsetDateTime.now().toString())
                 .format(contest.getFormat())
                 .rows(views)
-                .problemStats(buildProblemStats(listProblems(contest.getId()), rows, contest.getStartAt()))
+                .problemStats(buildProblemStats(listProblems(contest.getId()), rows, users, contest.getStartAt()))
                 .me(null)
                 .build();
     }
@@ -714,6 +718,7 @@ public class ContestStandingService {
 
     private List<StandingView.ProblemStatView> buildProblemStats(List<ContextProblemEntity> problems,
                                                                  List<ContestStandingRowEntity> rows,
+                                                                 Map<Long, UserEntity> users,
                                                                  OffsetDateTime startAt) {
         List<StandingView.ProblemStatView> stats = new ArrayList<>();
         for (ContextProblemEntity ref : problems) {
@@ -742,7 +747,8 @@ public class ContestStandingService {
                 }
             }
             if (bestUserId != null) {
-                UserEntity u = userMapper.selectById(Long.parseLong(bestUserId));
+                // P2-1（docs/19）：复用调用方已批量加载的 users map，消除每题一次 selectById 的 N+1
+                UserEntity u = users == null ? null : users.get(Long.parseLong(bestUserId));
                 bestUserName = u == null ? bestUserId : displayName(u);
                 fb = StandingView.FirstBlood.builder()
                         .userId(bestUserId)
