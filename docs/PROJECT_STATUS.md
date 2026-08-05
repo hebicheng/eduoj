@@ -3,7 +3,8 @@
 > 换 session 后先读本文件，掌握"现在到哪一步、下一步该做什么"。
 > 每完成一件事 → 更新对应行的状态；每新增计划 → 追加一行。
 > **状态标记**：✅ 已完成 · 🟡 进行中 · ⬜ 待做 · ⚪ 待定/未排期
-> 最后更新：2026-08-02
+> 最后更新：2026-08-05
+> **修复计划入口**：docs/18《比赛课程模块修复计划》（批次 1-6 ✅，批次 7 前端 ⬜，批次 8 清理文档 ⬜）；docs/19《修复执行审查复核》（P0-1/P0-2/P1-1/P1-2/P1-3 已修复，2026-08-05）。
 
 ---
 
@@ -98,19 +99,20 @@
 - 权威榜单 ACM/IOI + SSE `standings_updated` + 8s 轮询回退 ✅
 - 封榜/解封/自动封榜（15s 调度）/运维审计 ✅
 - 公告/答疑升级公告/CSV 导出 ✅
-- 滚榜 reveal MVP、终榜 finalize + Rating（rating_records/排行榜/个人页）✅
+- **滚榜 reveal：未实现（暂缓）**（docs/18 T14 用户拍板本期不做；pend 格 + 冻结快照已落地，为未来滚榜保留数据源；终榜 finalize + Rating 已可用）✅
 - 虚拟赛（独立虚拟榜/不计 Rating）✅
-- **考试模式：exam-sessions/heartbeat/events/hand-in/监考台 ✅（07-19 闭环）**
+- **考试模式：exam-sessions/heartbeat/events/hand-in/监考台 ✅（07-19 闭环）；考试定时自动交卷（P1-4）+ 会话并发幂等（P1-5）✅（08-05）**
 - 范围收敛（已确认不做）：协管员、课程范围 Rating、滚榜观众端增强
 
-### 流程 5：教学闭环 ⬜（方案已定稿，待实现）
+### 流程 5：教学闭环 🟡（课程模块后端已实现，前端批次 7 收尾中）
 
 ```
 建课 → 加学生 → 布置作业/考试 → 提交 → 批改/查重 → 成绩
 ```
 
-- **docs/04 课程模块 v2.0（07-19 定稿）**：课程壳 + 作业/考试复用活动引擎，P0 验收标准 16 条已列出
-- 后端 `eduoj-module-course` 为空壳；前端 courses/homeworks 走 MSW
+- **docs/04 课程模块 v2.0（07-19 定稿）**：课程壳 + 作业/考试复用活动引擎
+- 后端 `eduoj-module-course` ✅ **已实现**（19 文件：课程/成员/作业考试 CRUD + 活动复用 Facade + 上下文 handler + 课程活动访问门禁 docs/18 T15/T16），DB 表 courses/course_members/assignments/course_announcements
+- 前端 courses/homeworks/exam 已接真实后端（阶段 4 切流 ✅）；**批次 7 前端修复（"我的"筛选/ErrorBoundary/http 超时/demo 页清理等 10 项 P1）⬜ 待做**
 - **实施策略（2026-08-02 定）**：壳层复用比赛引擎（考试模式已实现），**不做活动引擎物理抽取**（留作长期演进），避免大重构风险
 
 ---
@@ -125,8 +127,8 @@
 | `eduoj-module-problem` | ✅ | ✅ problems/testcase/context_problems/drafts/solutions/discussions/comments/votes/reports | ✅ 全量 | CRUD/发布/审批/SPJ/测试数据/solve envelope/重判/草稿/讨论区 Phase1 |
 | `eduoj-module-submission` | ✅ | ✅ submissions/testcase_results/judge_tasks | ✅ submit/run/rejudge/list | SSE + MQ 异步判题 + JudgeTaskScanner 兜底 |
 | `eduoj-judge-adapter` | ✅ | — | ✅ go-judge 编译+运行+checker | JudgerClient(SSE)+健康轮询 |
-| `eduoj-module-contest` | ✅ | ✅ 20+ 表 | ✅ ~50 接口 | 核心链路+考试模式+滚榜+Rating 全通 |
-| `eduoj-module-course` | ⬜ | ⬜ | ⬜ | 空壳；方案定稿 docs/04 v2.0 |
+| `eduoj-module-contest` | ✅ | ✅ 20+ 表 | ✅ ~50 接口 | 核心链路+考试模式+Rating 全通；批次 1-6 修复 ✅ |
+| `eduoj-module-course` | ✅ **2026-08-05** | ✅ courses/course_members/assignments/course_announcements | ✅ 课程/作业考试接口 | 壳层复用活动引擎（Facade）；门禁/成绩发布已实现（docs/18 T15/T16）；前端批次 7 待收尾 |
 | `eduoj-module-system` | 🟡 | ⬜ | 🟡 空 API | 仅 /config(硬编码) + /health |
 | `eduoj-infra` | 🟡 | — | — | 空 pom，适配层未建 |
 
@@ -197,6 +199,7 @@ cd eduoj-app && mvn spring-boot:run -Dspring-boot.run.jvmArguments="-Dserver.por
 
 ## 最近进展
 
+- 2026-08-05 **18 号修复计划批次 1-6 完成 + 审查复核（19 号）**：P0-1（课程榜单更新回归，T16 引入）P0-2（匿名端点漏门禁）P1-1（管理端点 origin 隔离）P1-2（solve 提交门控）P1-3（一血落库）已修复；批次 7 前端、批次 8 文档清理待做
 - 2026-08-02 **1-D 完成**：UserController 6 接口（列表/创建/更新/禁用/批量导入/角色），9 项验证通过；前端 SuperUsersPage 切流真实后端；全量 install 固化
 - 2026-08-02 阶段 0 完成 + 1-A 完成：git 单仓库重建、SmokeTest 基座（顺带修复 AmqpConfig 注入歧义）、dev-env.sh、随机一题 unsolved 增强
 - 2026-07-19 课程模块需求 v2.0 定稿（教学容器 + 作业/考试复用活动引擎方案）
