@@ -1,20 +1,28 @@
 package com.eduoj.course.service;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.eduoj.contest.engine.CourseAccessDecision;
 import com.eduoj.contest.engine.CourseActivityAccess;
+import com.eduoj.contest.engine.SubmitDecision;
 import com.eduoj.course.entity.AssignmentEntity;
+import com.eduoj.course.entity.CourseEntity;
 import com.eduoj.course.entity.CourseMemberEntity;
 import com.eduoj.course.mapper.AssignmentMapper;
+import com.eduoj.course.mapper.CourseMapper;
 import com.eduoj.course.mapper.CourseMemberMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.time.OffsetDateTime;
+
 /**
- * 课程活动访问决策实现（docs/18 T15）。
+ * 课程活动访问决策实现（docs/18 T15 + docs/19 P1-2）。
  *
  * <p>比赛 HTTP 端点对 {@code origin='course'} 的活动调用此决策：
  * 门禁 = course_members（加课码加入，docs/16），非成员 404 语义；
  * 成绩单可见性 = assignment.status == 'graded'（教师成绩发布按钮，AssignmentService.grade）。
+ * 提交门控（decideSubmit）与课程壳层 CourseProblemSolveContextHandler 同一语义：
+ * 仅 published + 时间窗内可提交（docs/19 P1-2，防 close/grade 后经比赛路径改分）。
  * 复用既有表与语义，不引入平行逻辑。
  */
 @Component
@@ -23,12 +31,11 @@ public class CourseActivityAccessImpl implements CourseActivityAccess {
 
     private final AssignmentMapper assignmentMapper;
     private final CourseMemberMapper memberMapper;
+    private final CourseMapper courseMapper;
 
     @Override
     public CourseAccessDecision decide(long viewerId, String activityId) {
-        AssignmentEntity assignment = assignmentMapper.selectOne(Wrappers.lambdaQuery(AssignmentEntity.class)
-                .eq(AssignmentEntity::getActivityId, activityId)
-                .last("limit 1"));
+        AssignmentEntity assignment = findAssignment(activityId);
         if (assignment == null) {
             // activityId 无对应作业/考试：视为不存在（安全默认）
             return new CourseAccessDecision(false, false, false);
@@ -38,6 +45,55 @@ public class CourseActivityAccessImpl implements CourseActivityAccess {
         boolean member = manager || isMember(viewerId, courseId);
         boolean graded = "graded".equals(assignment.getStatus());
         return new CourseAccessDecision(manager, member, graded);
+    }
+
+    @Override
+    public SubmitDecision decideSubmit(long userId, String activityId) {
+        if (userId <= 0) {
+            return SubmitDecision.deny("需要登录后提交");
+        }
+        AssignmentEntity assignment = findAssignment(activityId);
+        if (assignment == null) {
+            return SubmitDecision.deny("作业/考试不存在");
+        }
+        // 课程状态：仅已发布课程可提交（与课程壳层 L132-136 对齐）
+        CourseEntity course = courseMapper.selectById(assignment.getCourseId());
+        String courseStatus = course == null || course.getStatus() == null ? "draft" : course.getStatus();
+        if (!"published".equals(courseStatus)) {
+            return SubmitDecision.deny("课程未开放");
+        }
+        // 作业/考试状态：仅 published 可提交
+        String status = assignment.getStatus() == null ? "draft" : assignment.getStatus();
+        if (!"published".equals(status)) {
+            return SubmitDecision.deny(switch (status) {
+                case "draft" -> "作业/考试尚未发布";
+                case "closed" -> "作业/考试已关闭，停止提交";
+                case "graded" -> "成绩已发布，停止提交";
+                default -> "作业/考试当前不可提交";
+            });
+        }
+        // 时间窗
+        OffsetDateTime now = OffsetDateTime.now();
+        if (assignment.getStartsAt() != null && now.isBefore(assignment.getStartsAt())) {
+            return SubmitDecision.deny("作业/考试尚未开始");
+        }
+        if (assignment.getEndsAt() != null && !now.isBefore(assignment.getEndsAt())) {
+            if ("exam".equals(assignment.getType())) {
+                return SubmitDecision.deny("考试已结束");
+            }
+            if (Boolean.FALSE.equals(assignment.getAllowLate())) {
+                return SubmitDecision.deny("已截止，不允许补交");
+            }
+            // 作业允许补交：截止后仍可提交（逾期标记）
+        }
+        return SubmitDecision.allow();
+    }
+
+    private AssignmentEntity findAssignment(String activityId) {
+        if (activityId == null || activityId.isBlank()) return null;
+        return assignmentMapper.selectOne(Wrappers.lambdaQuery(AssignmentEntity.class)
+                .eq(AssignmentEntity::getActivityId, activityId)
+                .last("limit 1"));
     }
 
     private boolean isCourseManager(long viewerId, Long courseId) {

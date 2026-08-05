@@ -39,6 +39,7 @@ public class ContestProblemSolveContextHandler implements ProblemSolveContextHan
     private final ContestPermissionService contestPermissionService;
     private final ContestExamService contestExamService;
     private final CourseActivityGuard courseActivityGuard;
+    private final org.springframework.beans.factory.ObjectProvider<com.eduoj.contest.engine.CourseActivityAccess> courseActivityAccessProvider;
 
     @Override
     public boolean supports(String contextType) {
@@ -56,6 +57,19 @@ public class ContestProblemSolveContextHandler implements ProblemSolveContextHan
         // T15: 课程活动(origin=course)必须走课程成员校验——防外部用户以 contextType=contest
         // 绕门禁做题并计入作业榜单（非成员 404；成员做题不要求成绩发布）
         courseActivityGuard.guardCourseRead(userId, currentCanManageAll(userId), contextId, false);
+        // P1-2（docs/19）：课程活动提交门控——与课程壳层同一语义（assignment.status=published + 时间窗），
+        // 防作业 close/grade 后仍经比赛路径提交改分
+        if ("course".equals(contest.getOrigin())) {
+            com.eduoj.contest.engine.CourseActivityAccess access = courseActivityAccessProvider.getIfAvailable();
+            if (access == null) {
+                throw ApiException.notFound("比赛不存在"); // contest 独立部署（无课程实现）安全默认
+            }
+            com.eduoj.contest.engine.SubmitDecision submit =
+                    access.decideSubmit(userId == null ? 0L : userId, contextId);
+            if (!submit.canSubmit()) {
+                throw ApiException.forbidden(submit.rejectReason() == null ? "作业/考试当前不可提交" : submit.rejectReason());
+            }
+        }
 
         ContestAccessDecision decision = contestPermissionService.decide(userId, currentCanManageAll(userId), contest);
         boolean isManager = decision.manager();

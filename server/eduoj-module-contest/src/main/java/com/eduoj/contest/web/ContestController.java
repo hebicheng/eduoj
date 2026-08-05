@@ -90,6 +90,7 @@ public class ContestController {
                                            @PathVariable("id") String id,
                                            @RequestBody Map<String, Object> patch) {
         requireCapability(me, Capability.CONTEST_UPDATE_OWN);
+        blockCourseActivity(id); // P1-1
         return ApiResponse.ok(contestService.update(me.userId(),
                 me.can(Capability.CONTEST_MANAGE_ALL),
                 id,
@@ -100,6 +101,7 @@ public class ContestController {
     public ApiResponse<ContestView> publish(@AuthenticationPrincipal AuthPrincipal me,
                                             @PathVariable("id") String id) {
         requireCapability(me, Capability.CONTEST_UPDATE_OWN);
+        blockCourseActivity(id); // P1-1
         return ApiResponse.ok(contestService.publish(me.userId(),
                 me.can(Capability.CONTEST_MANAGE_ALL),
                 id));
@@ -109,6 +111,7 @@ public class ContestController {
     public ApiResponse<ContestView> archive(@AuthenticationPrincipal AuthPrincipal me,
                                             @PathVariable("id") String id) {
         requireCapability(me, Capability.CONTEST_UPDATE_OWN);
+        blockCourseActivity(id); // P1-1
         return ApiResponse.ok(contestService.archive(me.userId(),
                 me.can(Capability.CONTEST_MANAGE_ALL),
                 id));
@@ -118,6 +121,7 @@ public class ContestController {
     public ApiResponse<Boolean> delete(@AuthenticationPrincipal AuthPrincipal me,
                                        @PathVariable("id") String id) {
         requireCapability(me, Capability.CONTEST_DELETE_OWN);
+        blockCourseActivity(id); // P1-1
         contestService.delete(me.userId(),
                 me.can(Capability.CONTEST_MANAGE_ALL),
                 id);
@@ -129,6 +133,7 @@ public class ContestController {
                                            @PathVariable("id") String id,
                                            @RequestBody(required = false) Map<String, Object> payload) {
         requireCapability(me, Capability.CONTEST_FREEZE_OWN);
+        blockCourseActivity(id); // P1-1
         return ApiResponse.ok(contestService.freeze(me.userId(),
                 me.can(Capability.CONTEST_MANAGE_ALL),
                 id,
@@ -141,6 +146,7 @@ public class ContestController {
     public ApiResponse<ContestView> unfreeze(@AuthenticationPrincipal AuthPrincipal me,
                                              @PathVariable("id") String id) {
         requireCapability(me, Capability.CONTEST_FREEZE_OWN);
+        blockCourseActivity(id); // P1-1
         return ApiResponse.ok(contestService.freeze(me.userId(),
                 me.can(Capability.CONTEST_MANAGE_ALL),
                 id,
@@ -165,6 +171,11 @@ public class ContestController {
                 me != null && me.can(Capability.CONTEST_MANAGE_ALL),
                 contestId,
                 resourceName);
+    }
+
+    /** P1-1（docs/19）：课程活动管理写端点拦截（生命周期/封榜/终榜/题目管理只能走课程侧） */
+    private void blockCourseActivity(String contestId) {
+        courseActivityGuard.guardCourseManageBlocked(contestId);
     }
 
     // v2 移除 register/unregister 端点(免报名);仅保留 enter + virtual
@@ -254,6 +265,8 @@ public class ContestController {
     @GetMapping("/{id}/announcements")
     public ApiResponse<List<ContestAnnouncementView>> listAnnouncements(@AuthenticationPrincipal AuthPrincipal me,
                                                                         @PathVariable("id") String id) {
+        // P0-2（docs/19）：课程活动公告——非课程成员 404（SecurityConfig 匿名放行该端点，必须补门禁）
+        courseActivityGuard.guardCourseRead(me, id, false);
         denyExamCandidateResource(me, id, "公告");
         return ApiResponse.ok(contestAnnouncementService.list(
                 me == null ? null : me.userId(),
@@ -270,6 +283,8 @@ public class ContestController {
                                                               @RequestParam(name = "problemId", required = false) Integer problemId,
                                                               @RequestParam(name = "keyword", required = false) String keyword,
                                                               @RequestParam(name = "scope", defaultValue = "official") String scope) {
+        // P0-2（docs/19）：课程活动提交记录——非成员 404；学生需成绩发布（graded）后才可读（未发布会泄露他人成绩）
+        courseActivityGuard.guardCourseRead(me, id, true);
         denyExamCandidateResource(me, id, "比赛提交记录");
         return ApiResponse.ok(contestSubmissionService.list(
                 me == null ? null : me.userId(),
@@ -317,6 +332,8 @@ public class ContestController {
     @GetMapping("/{id}/clarifications")
     public ApiResponse<List<ContestClarificationView>> listClarifications(@AuthenticationPrincipal AuthPrincipal me,
                                                                           @PathVariable("id") String id) {
+        // P0-2（docs/19）：课程活动答疑——非课程成员 404
+        courseActivityGuard.guardCourseRead(me, id, false);
         denyExamCandidateResource(me, id, "答疑");
         return ApiResponse.ok(contestClarificationService.list(
                 me == null ? null : me.userId(),
@@ -410,6 +427,7 @@ public class ContestController {
                                                     @PathVariable("id") String id,
                                                     @RequestBody Map<String, Object> body) {
         requireCapability(me, Capability.CONTEST_UPDATE_OWN); // P1-6 纵深防御
+        blockCourseActivity(id); // P1-1
         return ApiResponse.ok(contestService.importFromAsset(me.userId(),
                 me.can(Capability.CONTEST_MANAGE_ALL),
                 id,
@@ -421,6 +439,7 @@ public class ContestController {
                                                          @PathVariable("id") String id,
                                                          @RequestBody Map<String, Object> body) {
         requireCapability(me, Capability.CONTEST_UPDATE_OWN); // P1-6 纵深防御
+        blockCourseActivity(id); // P1-1
         return ApiResponse.ok(contestService.createContestProblem(me.userId(),
                 me.can(Capability.CONTEST_MANAGE_ALL),
                 id,
@@ -433,6 +452,7 @@ public class ContestController {
                                                          @PathVariable("problemId") String problemIdRaw,
                                                          @RequestBody Map<String, Object> patch) {
         requireCapability(me, Capability.CONTEST_UPDATE_OWN); // P1-6 纵深防御
+        blockCourseActivity(id); // P1-1
         int problemId = ProblemIds.require(problemIdRaw);
         return ApiResponse.ok(contestService.updateContestProblem(me.userId(),
                 me.can(Capability.CONTEST_MANAGE_ALL),
@@ -503,6 +523,7 @@ public class ContestController {
                                            @PathVariable("id") String id,
                                            @RequestBody(required = false) Map<String, Object> body) {
         requireCapability(me, Capability.CONTEST_UPDATE_OWN); // P1-6 纵深防御
+        blockCourseActivity(id); // P1-1
         return ApiResponse.ok(contestService.extend(me.userId(),
                 me.can(Capability.CONTEST_MANAGE_ALL),
                 id,
@@ -513,6 +534,7 @@ public class ContestController {
     public ApiResponse<ContestView> finalizeContest(@AuthenticationPrincipal AuthPrincipal me,
                                                     @PathVariable("id") String id) {
         requireCapability(me, Capability.CONTEST_UPDATE_OWN); // P1-6 纵深防御
+        blockCourseActivity(id); // P1-1
         return ApiResponse.ok(contestService.finalizeContest(me.userId(),
                 me.can(Capability.CONTEST_MANAGE_ALL),
                 id));
@@ -522,6 +544,7 @@ public class ContestController {
     public ApiResponse<ContestView> copy(@AuthenticationPrincipal AuthPrincipal me,
                                          @PathVariable("id") String id) {
         requireCapability(me, Capability.CONTEST_CREATE_OWN); // P1-6 纵深防御
+        blockCourseActivity(id); // P1-1
         return ApiResponse.ok(contestService.copyContest(me.userId(),
                 me.can(Capability.CONTEST_MANAGE_ALL),
                 id));
@@ -542,6 +565,7 @@ public class ContestController {
                                                          @PathVariable("id") String id,
                                                          @PathVariable("problemId") String problemIdRaw) {
         requireCapability(me, Capability.CONTEST_UPDATE_OWN); // P1-6 纵深防御
+        blockCourseActivity(id); // P1-1
         int problemId = ProblemIds.require(problemIdRaw);
         return ApiResponse.ok(contestService.removeContestProblem(me.userId(),
                 me.can(Capability.CONTEST_MANAGE_ALL),
