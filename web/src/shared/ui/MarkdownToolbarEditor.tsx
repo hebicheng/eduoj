@@ -19,6 +19,7 @@ import {
   Eye,
 } from 'lucide-react';
 import { RichText } from './RichText';
+import { useUpload } from './useUpload';
 
 interface ToolbarAction {
   icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
@@ -64,6 +65,8 @@ export function MarkdownToolbarEditor({
   const [height, setHeight] = useState(initialHeight);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const dragRef = useRef<{ startY: number; startH: number } | null>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const { uploading: imageUploading, upload: uploadImage } = useUpload('editor');
 
   const onDragStart = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -117,6 +120,27 @@ export function MarkdownToolbarEditor({
     [value, onChange],
   );
 
+  /** 图片按钮：选文件 → 上传 COS（editor 目录）→ 在光标处插入 markdown 图片 */
+  const onImageClick = () => imageInputRef.current?.click();
+
+  const onImageFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const url = await uploadImage(file);
+    if (!url) return;
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    const markdown = `![图片](${url})`;
+    onChange(value.slice(0, start) + markdown + value.slice(end));
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + markdown.length, start + markdown.length);
+    });
+  };
+
   return (
     <div data-color-mode="light" className="md-editor-wrap">
       <div className="md-toolbar">
@@ -124,6 +148,19 @@ export function MarkdownToolbarEditor({
           {TOOLBAR_ACTIONS.map((action, i) => {
             if (action === 'divider') return <span key={`d-${i}`} className="md-divider" />;
             const Icon = action.icon;
+            if (action.title === '图片') {
+              return (
+                <button
+                  key={action.title}
+                  type="button"
+                  title={imageUploading ? '上传中…' : action.title}
+                  className={imageUploading ? 'disabled' : ''}
+                  onClick={onImageClick}
+                >
+                  <Icon size={14} strokeWidth={2.2} />
+                </button>
+              );
+            }
             return (
               <button
                 key={action.title}
@@ -173,6 +210,7 @@ export function MarkdownToolbarEditor({
       <div className="md-resize-handle" onMouseDown={onDragStart} title="拖动调整高度">
         <GripHorizontal size={14} />
       </div>
+      <input ref={imageInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden onChange={onImageFile} />
     </div>
   );
 }

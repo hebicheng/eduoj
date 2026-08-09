@@ -1,30 +1,35 @@
-import { ArrowLeft, Award, BarChart3, BookOpen, CheckCircle2, Clock, GraduationCap, KeyRound, NotebookPen, Plus, Search } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import { api, type CourseSuggestion } from '../../shared/api';
+import { ArrowLeft, Award, BarChart3, BookOpen, CheckCircle2, ClipboardList, Clock, GraduationCap, KeyRound, NotebookPen, Plus, Search, Sparkle } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { api, type CourseSuggestion, type MyCourseStats } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
-import { Badge, Button, Card, CardHeader, EmptyState, Modal, Pagination, SearchBox } from '../../shared/ui';
+import { Badge, Button, Card, CardHeader, EmptyState, Modal, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
 import { courseStatusMeta, courseVisibilityMeta } from './components/courseManageCells';
 import type { Course, CourseStats, User } from '../../shared/types';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
 
-function Greeting({ user, courseCount, pendingTotal }: { user: User; courseCount: number; pendingTotal: number }) {
+const EMPTY_MY_STATS: MyCourseStats = { courseCount: 0, pendingCount: 0, homeworkCount: 0, examCount: 0, problemCount: 0, solvedCount: 0, avgScore: null };
+
+function Greeting({ user, courseCount, pendingTotal, avgScore }: { user: User; courseCount: number; pendingTotal: number; avgScore: number | null }) {
   const hour = new Date().getHours();
   const greet = hour < 6 ? '夜深了' : hour < 12 ? '早上好' : hour < 18 ? '下午好' : '晚上好';
   return (
     <div className="hero-panel">
+      {/* 装饰：错落四角星（纯点缀，不参与布局/交互） */}
+      <div className="hero-deco" aria-hidden="true">
+        <span className="spark s1"><Sparkle /></span>
+        <span className="spark s2"><Sparkle /></span>
+        <span className="spark s3"><Sparkle /></span>
+      </div>
       <div className="copy">
         <Badge tone="info"><GraduationCap />本学期</Badge>
         <h2>{greet}，{user.realName}</h2>
-        <p>你已加入 {courseCount} 门课程{pendingTotal > 0 ? `，还有 ${pendingTotal} 项作业/考试待完成` : ''}，保持节奏，把每天的小进步积累成能力。</p>
-        <div className="hero-actions">
-          <Button className="btn-primary" icon={<BookOpen />} onClick={() => { const el = document.getElementById('my-courses'); el?.scrollIntoView({ behavior: 'smooth' }); }}>查看课程</Button>
-        </div>
+        <p>你已加入 {courseCount} 门课程{pendingTotal > 0 ? `，还有 ${pendingTotal} 项作业/考试待完成` : '，保持节奏'}{courseCount ? '，把每天的小进步积累成能力。' : '，去右上角用加课码加入第一门课吧。'}</p>
       </div>
       <div className="metric" style={{ minWidth: 160 }}>
-        <div className="label"><Award />待完成</div>
-        <div className="value">{pendingTotal}</div>
-        <p className="muted t-sm mt-8">项作业/考试</p>
+        <div className="label"><Award />课程均分</div>
+        <div className="value">{avgScore != null ? avgScore : '-'}<small>{avgScore != null ? '%' : ''}</small></div>
+        <p className="muted t-sm mt-8">已发布成绩课程平均</p>
       </div>
     </div>
   );
@@ -34,6 +39,14 @@ function CourseCard({ course, stats, onClick }: { course: Course; stats?: Course
   const status = courseStatusMeta(course.status);
   return (
     <button className="course-card" onClick={onClick} style={{ textAlign: 'left', cursor: 'pointer' }}>
+      {course.coverUrl ? (
+        <img className="cover" src={course.coverUrl} alt={course.name} loading="lazy" />
+      ) : (
+        <div className="cover placeholder">
+          <span className="ph-dot" aria-hidden="true" />
+          <span className="ph-text">{course.name || '未命名课程'}</span>
+        </div>
+      )}
       <div className="body">
         <div className="title-row"><h3>{course.name}</h3></div>
         <div className="meta-row">{course.ownerName || '教师'} · {course.memberCount} 人</div>
@@ -44,7 +57,7 @@ function CourseCard({ course, stats, onClick }: { course: Course; stats?: Course
             <Badge tone={status.tone}>{status.label}</Badge>
           </div>
           <div className="sp" />
-          <div className="score"><BarChart3 />{stats ? `得分 ${stats.myScore}` : '暂无成绩'}</div>
+          <div className="score"><BarChart3 />{stats ? `得分 ${stats.myScore ?? '-'}${stats.myScore != null ? '%' : ''}` : '暂无成绩'}</div>
           {(stats?.pendingCount ?? 0) > 0 ? <Badge tone="info"><Clock />{stats!.pendingCount} 待完成</Badge> : <Badge tone="info"><CheckCircle2 />暂无待办</Badge>}
         </div>
       </div>
@@ -59,8 +72,10 @@ export function CourseListPage({ user, toast }: { user: User; toast: ToastFn }) 
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize] = useState(12);
-  const [keyword, setKeyword] = useState('');
+  const { inputValue: keywordInput, keyword, setInputValue: setKeywordInput, commitKeyword } = useSearchKeywordState();
   const [statsMap, setStatsMap] = useState<Record<string, CourseStats>>({});
+  // 跨课程聚合统计（GET /api/courses/stats/my）：主页 KPI 用，不随分页/搜索变化
+  const [myStats, setMyStats] = useState<MyCourseStats>(EMPTY_MY_STATS);
   const [joinOpen, setJoinOpen] = useState(false);
   const [code, setCode] = useState('');
 
@@ -77,6 +92,9 @@ export function CourseListPage({ user, toast }: { user: User; toast: ToastFn }) 
     }).catch(() => toast('error', '课程加载失败'));
   };
   useEffect(() => { load(); }, [user, keyword, page]);
+  useEffect(() => {
+    api.getMyCourseStats().then(setMyStats).catch(() => {});
+  }, [user]);
 
   const [previewed, setPreviewed] = useState<Course | null>(null);
   const [previewing, setPreviewing] = useState(false);
@@ -114,16 +132,6 @@ export function CourseListPage({ user, toast }: { user: User; toast: ToastFn }) 
 
   const closeJoin = () => { setJoinOpen(false); setCode(''); setPreviewed(null); };
 
-  const stats = useMemo(() => {
-    const sum = (key: keyof CourseStats) => Object.values(statsMap).reduce((acc, s) => acc + (s[key] as number), 0);
-    return {
-      count: total,
-      pending: sum('pendingCount'),
-      examCount: sum('examCount'),
-      problemCount: sum('problemCount'),
-    };
-  }, [total, statsMap]);
-
   // 搜索候选（我的课程 scope，实时下拉）
   const suggestCourses = (kw: string) => api.suggestCourses(undefined, kw)
     .then((list) => list.map((s: CourseSuggestion) => ({ id: s.id, title: s.name, subtitle: s.brief ?? undefined })));
@@ -131,47 +139,44 @@ export function CourseListPage({ user, toast }: { user: User; toast: ToastFn }) 
   return (
     <div>
       <div className="page-head">
-        <div className="copy"><h2>我的课程</h2><p>已加入 {stats.count} 门课程 · 待完成 {stats.pending} 项 · 共 {stats.problemCount} 道题目</p></div>
+        <div className="copy"><h2>我的课程</h2><p>已加入 {myStats.courseCount} 门课程 · 待完成 {myStats.pendingCount} 项 · 共 {myStats.problemCount} 道题目</p></div>
         <SearchBox
-          value={keyword}
-          onChange={setKeyword}
-          onSearch={(kw) => { setKeyword(kw); setPage(1); }}
+          value={keywordInput}
+          onChange={setKeywordInput}
+          onSearch={(kw) => { commitKeyword(kw); setPage(1); }}
           onSelectOption={(option) => navigate(`/course/${option.id}`)}
           suggest={suggestCourses}
+          live
           placeholder="搜索我的课程…"
         />
         <Button className="btn-ghost btn-sm" icon={<BookOpen />} onClick={() => navigate('/courses/browse')}>浏览课程</Button>
         <Button className="btn-primary btn-sm" icon={<KeyRound />} onClick={() => setJoinOpen(true)}>加入课程</Button>
       </div>
 
-      {courses.length ? (
-        <>
-          <Greeting user={user} courseCount={stats.count} pendingTotal={stats.pending} />
+      <Greeting user={user} courseCount={myStats.courseCount} pendingTotal={myStats.pendingCount} avgScore={myStats.avgScore} />
 
-          <div className="metric-grid mt-16">
-            <div className="metric">
-              <div className="label"><BookOpen />已加入</div>
-              <div className="value">{stats.count}</div>
-              <p className="muted t-sm mt-8">门课程</p>
-            </div>
-            <div className="metric">
-              <div className="label"><NotebookPen />待完成</div>
-              <div className="value">{stats.pending}</div>
-              <p className="muted t-sm mt-8">项作业/考试</p>
-            </div>
-            <div className="metric">
-              <div className="label"><BarChart3 />考试</div>
-              <div className="value">{stats.examCount}</div>
-              <p className="muted t-sm mt-8">门考试</p>
-            </div>
-            <div className="metric">
-              <div className="label"><Award />题目</div>
-              <div className="value">{stats.problemCount}</div>
-              <p className="muted t-sm mt-8">道课程题目</p>
-            </div>
-          </div>
-        </>
-      ) : null}
+      <div className="metric-grid mt-16">
+        <div className="metric">
+          <div className="label"><BookOpen />已加入</div>
+          <div className="value">{myStats.courseCount}</div>
+          <p className="muted t-sm mt-8">门课程</p>
+        </div>
+        <div className="metric">
+          <div className="label"><NotebookPen />待完成</div>
+          <div className="value">{myStats.pendingCount}</div>
+          <p className="muted t-sm mt-8">项作业/考试</p>
+        </div>
+        <div className="metric">
+          <div className="label"><ClipboardList />作业</div>
+          <div className="value">{myStats.homeworkCount}</div>
+          <p className="muted t-sm mt-8">门课程作业</p>
+        </div>
+        <div className="metric">
+          <div className="label"><BarChart3 />考试</div>
+          <div className="value">{myStats.examCount}</div>
+          <p className="muted t-sm mt-8">门课程考试</p>
+        </div>
+      </div>
 
       <div className="mt-16" id="my-courses">
         <Card>
@@ -192,8 +197,8 @@ export function CourseListPage({ user, toast }: { user: User; toast: ToastFn }) 
               <EmptyState title={keyword ? '没有匹配的课程' : '还没有加入课程'} detail={keyword ? '换个关键词试试。' : '点击右上角「加入课程」，输入老师提供的加课码。'} />
             )}
           </div>
-          <Pagination page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} total={total} pageSize={pageSize} onChange={setPage} />
         </Card>
+        <Pagination page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} total={total} pageSize={pageSize} onChange={setPage} className="mt-24" />
       </div>
 
       <Modal title="加入课程" open={joinOpen} onClose={closeJoin}>

@@ -42,14 +42,14 @@ export function hasCapability(user: User | null, capability?: Capability): boole
 export function canAccessCourse(user: User | null, course: Course): boolean {
   if (!user) return false;
   if (user.roles.includes('super')) return true;
-  if (course.studentIds.includes(user.id)) return true;
-  return user.roles.includes('teacher') && course.teacherIds.includes(user.id);
+  // myRole = owner | teacher | student | null（未加入）；非 null 即课程成员
+  return Boolean(course.myRole);
 }
 
 export function canManageCourse(user: User | null, course: Course): boolean {
   if (!user) return false;
   if (user.roles.includes('super')) return true;
-  return user.roles.includes('teacher') && course.teacherIds.includes(user.id);
+  return course.myRole === 'owner' || course.myRole === 'teacher';
 }
 
 export function canManageProblem(user: User | null, problem: Problem): boolean {
@@ -81,7 +81,7 @@ export function canViewSubmissionCode(user: User | null, submission: Submission,
   if (user.roles.includes('teacher') && submission.contextType === 'homework') {
     const homework = homeworks.find((item) => item.id === submission.contextId);
     const course = homework ? courses.find((item) => item.id === homework.courseId) : undefined;
-    return Boolean(course && course.teacherIds.includes(user.id));
+    return Boolean(course && (course.myRole === 'owner' || course.myRole === 'teacher'));
   }
   if (user.roles.includes('admin') && submission.contextType === 'contest') {
     const contest = contests.find((item) => item.id === submission.contextId);

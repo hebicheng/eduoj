@@ -123,18 +123,18 @@ export function BasicContestForm({
         <div className="work-item mt-8">
           <div>
             <b>计入 Rating</b>
-            <p className="muted">仅对正式参赛且完成终榜确认的比赛生效。</p>
+            <p className="muted">{draft.examMode ? '考试模式下不可用：考试不计入 Rating。' : '仅对正式参赛且完成终榜确认的比赛生效。'}</p>
           </div>
           <div className="sp" />
-          <Switch checked={draft.rated ?? false} onChange={(checked) => setDraft({ ...draft, rated: checked })} label="计入 Rating" />
+          <Switch checked={draft.rated ?? false} disabled={draft.examMode} onChange={(checked) => setDraft({ ...draft, rated: checked })} label="计入 Rating" />
         </div>
         <div className="work-item">
           <div>
             <b>允许赛后虚拟参赛</b>
-            <p className="muted">比赛结束后，未参赛用户可开启虚拟场次。</p>
+            <p className="muted">{draft.examMode ? '考试模式下不可用：不允许赛后虚拟参赛。' : '比赛结束后，未参赛用户可开启虚拟场次。'}</p>
           </div>
           <div className="sp" />
-          <Switch checked={draft.allowVirtual} onChange={(checked) => setDraft({ ...draft, allowVirtual: checked })} label="允许虚拟参赛" />
+          <Switch checked={draft.allowVirtual} disabled={draft.examMode} onChange={(checked) => setDraft({ ...draft, allowVirtual: checked })} label="允许虚拟参赛" />
         </div>
         <div className="flex items-center gap-8 mt-8">
           <Badge tone="gray">ACM / OI</Badge>

@@ -8,6 +8,7 @@ type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
 export interface ProblemManageQuery {
   tab: string;
   search: string;
+  difficulty?: string;
   pageNo: number;
   pageSize: number;
 }
@@ -41,6 +42,7 @@ export function useManageProblems(
       owner,
       manageScope,
       ...scopeFilter,
+      difficulty: query.difficulty || undefined,
       search: query.search || undefined,
       pageNo: query.pageNo,
       pageSize: query.pageSize,
@@ -53,7 +55,7 @@ export function useManageProblems(
       setItems([]);
       setTotal(0);
     });
-  }, [owner, manageScope, query.tab, query.search, query.pageNo, query.pageSize, toast]);
+  }, [owner, manageScope, query.tab, query.search, query.difficulty, query.pageNo, query.pageSize, toast]);
 
   useEffect(() => { refresh(); }, [refresh, user?.id]);
 

@@ -2,9 +2,9 @@ import { Archive, BookOpen, GraduationCap, Send, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
-import { Badge, Button, Card, ConfirmDialog, EmptyState, Modal, Pagination, SearchBox } from '../../shared/ui';
+import { Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
 import { courseStatusMeta } from './components/courseManageCells';
-import type { Course, CourseMember, User } from '../../shared/types';
+import type { Course, User } from '../../shared/types';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
 
@@ -17,10 +17,8 @@ export function SuperCoursesPage({ user, toast }: { user: User; toast: ToastFn }
   const [pageSize] = useState(20);
   const [counts, setCounts] = useState<Record<string, number>>({ all: 0, draft: 0, published: 0, archived: 0 });
   const [memberTotal, setMemberTotal] = useState(0);
-  const [keyword, setKeyword] = useState('');
+  const { inputValue: keywordInput, keyword, setInputValue: setKeywordInput, commitKeyword } = useSearchKeywordState();
   const [status, setStatus] = useState('all');
-  const [members, setMembers] = useState<CourseMember[] | null>(null);
-  const [membersFor, setMembersFor] = useState<Course | null>(null);
   const [confirm, setConfirm] = useState<{ title: string; detail: string; action: () => void } | null>(null);
 
   const load = () => {
@@ -39,16 +37,6 @@ export function SuperCoursesPage({ user, toast }: { user: User; toast: ToastFn }
     .then((list) => list.map((s) => ({ id: s.id, title: s.name, subtitle: s.brief ?? undefined })));
 
   const visible = courses;
-
-  const openMembers = async (course: Course) => {
-    setMembersFor(course);
-    setMembers(null);
-    try {
-      setMembers(await api.listCourseMembers(course.id));
-    } catch {
-      toast('error', '成员加载失败');
-    }
-  };
 
   return (
     <div>
@@ -85,19 +73,22 @@ export function SuperCoursesPage({ user, toast }: { user: User; toast: ToastFn }
             <button key={t.k} className={status === t.k ? 'active' : ''} onClick={() => { setStatus(t.k); setPage(1); }}>{t.label}<span className="cnt">{counts[t.k]}</span></button>
           ))}
         </div>
-        <SearchBox
-          value={keyword}
-          onChange={setKeyword}
-          onSearch={(kw) => { setKeyword(kw); setPage(1); }}
-          onSelectOption={(option) => navigate(`/course/${option.id}`)}
-          suggest={suggestCourses}
-          placeholder="搜索课程名/教师…"
-          className="sb-wide"
-        />
+        <div className="toolbar-right">
+          <SearchBox
+            value={keywordInput}
+            onChange={setKeywordInput}
+            onSearch={(kw) => { commitKeyword(kw); setPage(1); }}
+            onSelectOption={(option) => navigate(`/course/${option.id}`)}
+            suggest={suggestCourses}
+            live
+            placeholder="搜索课程名/教师…"
+          />
+        </div>
       </div>
       <Card className="mt-16">
+        <CardHeader title="课程列表" icon={<BookOpen style={{ color: 'var(--brand)' }} />} />
         <table className="table">
-          <thead><tr><th>课程</th><th>教师</th><th>成员</th><th>状态</th><th>加课码</th><th></th></tr></thead>
+          <thead><tr><th>课程</th><th>教师</th><th>成员</th><th>状态</th><th>加课码</th><th className="num">操作</th></tr></thead>
           <tbody>
             {visible.map((course) => {
               const statusMeta = courseStatusMeta(course.status);
@@ -110,8 +101,7 @@ export function SuperCoursesPage({ user, toast }: { user: User; toast: ToastFn }
                   <td className="mono muted">{course.joinCode}</td>
                   <td>
                     <div className="row-actions">
-                      <Button className="btn-icon btn-sm btn-ghost" icon={<Users />}
-                        onClick={() => openMembers(course)} title="查看成员" />
+                      <a className="btn btn-sm btn-ghost" href={`/super/courses/${course.id}/edit`}>管理</a>
                       {course.status === 'published' ? (
                         <Button className="btn-icon btn-sm btn-ghost" icon={<Archive />} title="归档"
                           onClick={() => setConfirm({ title: '归档课程', detail: `归档「${course.name}」后进入只读状态，学生仍可查看但不可加入。`, action: async () => { await api.archiveCourse(course.id); toast('success', '课程已归档'); load(); } })} />
@@ -124,25 +114,12 @@ export function SuperCoursesPage({ user, toast }: { user: User; toast: ToastFn }
           </tbody>
         </table>
         {!visible.length ? <EmptyState title="没有匹配的课程" detail="调整筛选条件后再试。" /> : null}
-        <Pagination page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} total={total} pageSize={pageSize} onChange={setPage} />
       </Card>
-
-      <Modal title={`成员 · ${membersFor?.name ?? ''}`} open={membersFor != null} onClose={() => setMembersFor(null)}>
-        {members == null ? (
-          <div className="muted">加载中…</div>
-        ) : (
-          <div className="import-preview">
-            <table><thead><tr><th>姓名</th><th>角色</th><th>加入时间</th></tr></thead>
-              <tbody>{members.map((m, i) => (
-                <tr key={i}><td>{m.realName || m.userId}</td><td>{m.role}</td><td className="muted">{m.joinedAt?.slice(0, 10)}</td></tr>
-              ))}</tbody></table>
-          </div>
-        )}
-      </Modal>
+      <Pagination page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} total={total} pageSize={pageSize} onChange={setPage} />
 
       {confirm ? (
         <ConfirmDialog open title={confirm.title} detail={confirm.detail} onCancel={() => setConfirm(null)}
-          onConfirm={async () => { try { await confirm.action(); } finally { setConfirm(null); } }} />
+          onConfirm={async () => { await confirm.action(); setConfirm(null); }} />
       ) : null}
     </div>
   );

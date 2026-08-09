@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Loader2, Search } from 'lucide-react';
+import { Loader2, Search, X } from 'lucide-react';
 
 /**
  * 搜索框（docs/19，业界最佳实践——Linear/Notion 风格）。
  * - 纯搜索模式：Enter 提交（管理端/比赛列表）
- * - 实时候选模式：传入 suggest 后，输入 300ms 防抖请求候选并下拉展示；
+ * - 实时搜索模式（live）：输入防抖（debounceMs，默认 300ms）后自动触发 onSearch，业界最佳实践
+ * - 实时候选模式：传入 suggest 后，输入防抖请求候选并下拉展示；
  *   键盘 ↑↓ 选择、Enter 选中或提交、Esc/外部点击关闭、空态"无匹配"、关键字高亮。
  * 视觉克制：浅色底候选面板、单一 hover 选中态、不堆边框。
  */
@@ -19,6 +20,8 @@ interface SearchBoxProps {
   onChange: (value: string) => void;
   /** Enter / 点击搜索时提交 */
   onSearch: (keyword: string) => void;
+  /** 实时搜索：输入防抖后自动触发 onSearch（业界最佳实践），不再等 Enter */
+  live?: boolean;
   /** 选中候选（实时候选模式） */
   onSelectOption?: (option: SearchOption) => void;
   /** 实时候选：返回候选列表；不传则仅纯搜索模式 */
@@ -26,9 +29,21 @@ interface SearchBoxProps {
   placeholder?: string;
   className?: string;
   debounceMs?: number;
+  clearable?: boolean;
 }
 
-export function SearchBox({ value, onChange, onSearch, onSelectOption, suggest, placeholder, className, debounceMs }: SearchBoxProps) {
+export function SearchBox({
+  value,
+  onChange,
+  onSearch,
+  live,
+  onSelectOption,
+  suggest,
+  placeholder,
+  className,
+  debounceMs,
+  clearable = true,
+}: SearchBoxProps) {
   const [options, setOptions] = useState<SearchOption[]>([]);
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(-1);
@@ -36,6 +51,9 @@ export function SearchBox({ value, onChange, onSearch, onSelectOption, suggest, 
   const boxRef = useRef<HTMLDivElement>(null);
   const timer = useRef<number | undefined>(undefined);
   const seq = useRef(0);
+  // live 模式用 ref 持有最新输入，防抖回调内取最新值提交
+  const valueRef = useRef(value);
+  valueRef.current = value;
 
   // 外部点击关闭
   useEffect(() => {
@@ -70,12 +88,28 @@ export function SearchBox({ value, onChange, onSearch, onSelectOption, suggest, 
   const onInputChange = (next: string) => {
     onChange(next);
     if (timer.current) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => runSuggest(next), debounceMs ?? 300);
+    timer.current = window.setTimeout(() => {
+      runSuggest(next);
+      // live：防抖后自动提交搜索（业界最佳实践——停顿即搜）
+      if (live) onSearch(next);
+    }, debounceMs ?? 300);
   };
 
   const commit = (keyword: string) => {
     setOpen(false);
     onSearch(keyword);
+  };
+
+  const clear = () => {
+    if (timer.current) window.clearTimeout(timer.current);
+    seq.current += 1;
+    setLoading(false);
+    setOptions([]);
+    setOpen(false);
+    setHighlight(-1);
+    valueRef.current = '';
+    onChange('');
+    onSearch('');
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -92,7 +126,7 @@ export function SearchBox({ value, onChange, onSearch, onSelectOption, suggest, 
         onSelectOption?.(options[highlight]);
         setOpen(false);
       } else {
-        commit(value);
+        commit(valueRef.current);
       }
     } else if (event.key === 'Escape') {
       setOpen(false);
@@ -125,6 +159,11 @@ export function SearchBox({ value, onChange, onSearch, onSelectOption, suggest, 
         onFocus={() => { if (options.length || loading) setOpen(true); }}
       />
       {loading ? <Loader2 width={14} height={14} className="sb-spin" /> : null}
+      {!loading && clearable && value ? (
+        <button type="button" className="sb-clear" onMouseDown={(event) => event.preventDefault()} onClick={clear} aria-label="清空搜索">
+          <X width={14} height={14} />
+        </button>
+      ) : null}
       {open && (
         <ul className="sb-menu" role="listbox">
           {options.length === 0 ? (

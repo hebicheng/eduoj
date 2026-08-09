@@ -1,5 +1,5 @@
 import { http } from './http';
-import type { AckView, AuditLog, Comment, Contest, ContestPersistPayload, Course, CourseAnnouncement, CourseStats, Discussion, Homework, Problem, ProblemBankProgress, ProblemListMeta, ProblemSolveEnvelope, Role, RunResult, Solution, Submission, SubmissionSummary, Testcase, TestcaseEntry, User, UserActivityPoint, ImportResult, UserImportItem, UserListResult, UserRecentProblem, UserRecommendedProblem, UserStats, UserSubmissionActivity, UserTopicMastery, Assignment, AssignmentProblem, CourseMember } from '../types';
+import type { AckView, AuditLog, AuditLogPage, Comment, Contest, ContestListItem, ContestPersistPayload, Course, CourseAnnouncement, CourseStats, Discussion, Homework, JudgeNodesData, Problem, ProblemBankProgress, ProblemListMeta, ProblemSolveEnvelope, PublicSiteInfo, Role, RunResult, Solution, Submission, SubmissionSummary, SystemConfigGroup, SystemData, Testcase, TestcaseEntry, User, UserActivityPoint, ImportResult, UserImportItem, UserListResult, UserRecentProblem, UserRecommendedProblem, UserStats, UserSubmissionActivity, UserTopicMastery, Assignment, AssignmentProblem, CourseMember } from '../types';
 import { normalizeProblemIdLike } from '../lib/problemIdentity';
 
 /** 用户管理列表查询参数 */
@@ -38,12 +38,25 @@ export interface PageResult<T> {
 }
 
 /** 课程列表查询（docs/19：分页 + 搜索 + 状态过滤） */
-export interface CourseListQuery {
+/** 课程列表查询（type 而非 interface，避免 Record index signature 不兼容，见 ContestListQuery 注释） */
+export type CourseListQuery = {
   manageScope?: string;
   status?: string;
   keyword?: string;
   pageNo?: number;
   pageSize?: number;
+};
+
+/** 我的课程聚合统计（GET /api/courses/stats/my：跨课程聚合，学生端主页 KPI 口径） */
+export interface MyCourseStats {
+  courseCount: number;
+  pendingCount: number;
+  homeworkCount: number;
+  examCount: number;
+  problemCount: number;
+  solvedCount: number;
+  /** 已发布成绩（graded）课程的平均得分；无成绩为 null */
+  avgScore: number | null;
 }
 
 /** 课程搜索候选（实时下拉） */
@@ -54,19 +67,101 @@ export interface CourseSuggestion {
   status: string;
 }
 
-/** 比赛列表查询（docs/19：服务端分页 + status/participated 过滤 + 搜索） */
-export interface ContestListQuery {
+/** 标签库条目（pending=待审核 / approved=已通过 / rejected=已驳回） */
+export interface TagItem {
+  id: number;
+  name: string;
+  status: 'pending' | 'approved' | 'rejected' | string;
+  createdBy: number;
+  createdByName?: string;
+  createdAt?: string;
+  reviewedBy?: number | null;
+  reviewedAt?: string | null;
+}
+
+/** 全量标签名→状态 map（GET /api/tags/statuses，编辑页回显区分 pending/rejected） */
+export type TagStatusMap = Record<string, 'pending' | 'approved' | 'rejected' | string>;
+
+/** 站内通知（readAt=null 未读） */
+export interface AppNotification {
+  id: number;
+  type: string;
+  title: string;
+  content?: string | null;
+  link?: string | null;
+  bizType?: string | null;
+  bizId?: string | null;
+  actorId?: number | null;
+  readAt?: string | null;
+  createdAt?: string;
+}
+
+/** 全局搜索分组结果（/api/search） */
+export interface GlobalSearchResult {
+  problems: Array<{ id: string; title: string; difficulty?: string }>;
+  contests: Array<{ id: string; title: string; format?: string; startAt?: string | null; endAt?: string | null }>;
+  courses: Array<{ id: string; name: string; ownerId?: number | null }>;
+  users: Array<{ id: number; realName?: string | null; username: string; avatarText?: string | null; className?: string | null; role: string; rating?: number | null; solved?: number | null }>;
+  announcements: Array<{ id: number; scope: string; targetId?: string | null; title: string; createdAt?: string | null }>;
+  tags: Array<{ id: number; name: string }>;
+}
+
+/** 用户公开资料（查看他人个人中心） */
+export interface UserPublicProfile {
+  id: number;
+  username: string;
+  realName?: string | null;
+  avatarText?: string | null;
+  avatarUrl?: string | null;
+  className?: string | null;
+  role: string;
+  rating?: number | null;
+  solved?: number | null;
+  submissions?: number | null;
+  /** 全校 Rating 排名（并列同分同名次） */
+  rank?: number | null;
+}
+
+/** 通知分页结果 */
+export interface NotificationPageResult {
+  items: AppNotification[];
+  pageNo: number;
+  pageSize: number;
+  total: number;
+  unreadCount: number;
+}
+
+/** 统一公告 */
+export interface AnnouncementItem {
+  id: number;
+  scope: string;
+  targetId?: string | number | null;
+  /** 来源名称（课程名/比赛名；系统公告为 null），工作台标记"来自哪个课程/比赛" */
+  targetName?: string | null;
+  title: string;
+  contentMd?: string | null;
+  pinned: boolean;
+  hidden?: boolean;
+  authorId?: number | null;
+  /** 作者名（详情接口返回：realName 优先，否则 username） */
+  authorName?: string | null;
+  createdAt?: string | null;
+}
+
+/** 比赛列表查询（docs/19：服务端分页 + status/participated 过滤 + 搜索 + format 赛制过滤） */
+// 注意：用 type 而非 interface——interface 无 implicit index signature，
+// 赋给 http 的 Query（Record<string, primitive>）会触发 TS 不兼容。
+export type ContestListQuery = {
   owner?: 'mine';
   scope?: 'manage';
   status?: 'all' | 'running' | 'waiting' | 'ended' | 'archived';
   participated?: boolean;
   keyword?: string;
+  format?: 'ACM' | 'OI';
   pageNo?: number;
   pageSize?: number;
-}
+};
 type DashboardData = { myCourses: Course[]; myHomeworks: Homework[]; mySubmissions: Submission[]; recommended: Problem[]; activeContest?: Contest };
-type SystemData = { config: SystemConfig; auditLogs: AuditLog[]; judgeNodes: Array<{ id: string; name: string; status: string; load: number }>; backups: Array<{ id: string; name: string; createdAt: string; mode: string; size: string; status: string }> };
-type SystemConfig = { siteName: string; subtitle: string; maintenance: boolean; openRegister: boolean; ssoEnabled: boolean; force2fa: boolean; submitLimitPerMinute: number; maxSessions: number };
 
 // 每个方法对应规格书 4.2–4.8 的一条真实接口，鉴权通过 Authorization 头（见 shared/api/http.ts），
 // 不再需要调用方传入 user —— 谁能看到什么、谁能操作什么，由后端根据 token 判断。
@@ -168,13 +263,16 @@ export const api = {
   issueSubmissionStreamToken: (id: string) => http.post<string>(`/api/submissions/${id}/stream-token`),
   issueRunStreamToken: (runId: string) => http.post<string>(`/api/run/${runId}/stream-token`),
 
-  listContests: (query: ContestListQuery = {}) => http.get<PageResult<Contest>>('/api/contests', query),
+  listContests: (query: ContestListQuery = {}) => http.get<PageResult<ContestListItem>>('/api/contests', query),
   getContest: (id: string) => http.get<Contest>(`/api/contests/${id}`),
+  getContestManage: (id: string) => http.get<Contest>(`/api/contests/${id}/manage`),
   createContest: (payload: ContestPersistPayload) => http.post<Contest>('/api/contests', payload),
   updateContest: (id: string, payload: ContestPersistPayload) => http.patch<Contest>(`/api/contests/${id}`, payload),
   deleteContest: (id: string) => http.delete<boolean>(`/api/contests/${id}`),
   // v2 移除 publishContest(创建即 waiting,无需发布)
   archiveContest: (id: string) => http.post<Contest>(`/api/contests/${id}/archive`),
+  /** 置顶/取消置顶到列表 Hero（任意状态可置顶） */
+  pinContest: (id: string, pinned: boolean) => http.post<Contest>(`/api/contests/${id}/pin`, { pinned }),
   freezeContest: (id: string, options?: { hideOwnResult?: boolean; freezeAt?: string }) => http.post<Contest>(`/api/contests/${id}/freeze`, options),
   unfreezeContest: (id: string) => http.post<Contest>(`/api/contests/${id}/unfreeze`),
   // 终榜确认（解封并触发 Rating 结算，不可逆）
@@ -241,6 +339,54 @@ export const api = {
   listCourseMembers: (courseId: string) => http.get<CourseMember[]>(`/api/courses/${courseId}/members`),
   removeCourseMember: (courseId: string, userId: string) => http.delete<boolean>(`/api/courses/${courseId}/members/${userId}`),
   getCourseStats: (id: string) => http.get<CourseStats>(`/api/courses/${id}/stats`),
+  getMyCourseStats: () => http.get<MyCourseStats>('/api/courses/stats/my'),
+  // 文件上传（腾讯云 COS，服务端代理）：biz = editor | course-cover | avatar | site-assets
+  uploadFile: (file: File, biz: 'editor' | 'course-cover' | 'avatar' | 'site-assets') => {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('biz', biz);
+    return http.postForm<{ url: string }>('/api/files/upload', fd);
+  },
+  // 课程封面池（全站共享）
+  listCourseCovers: () => http.get<Array<{ url: string; uploaderId: number; createdAt: string }>>('/api/courses/covers'),
+  uploadCourseCover: (file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return http.postForm<{ url: string; uploaderId: number; createdAt: string }>('/api/courses/covers', fd);
+  },
+  // 标签库（题目标签：候选联想 / 超管审核管理）
+  listTagCandidates: (keyword?: string) => http.get<TagItem[]>('/api/tags', { keyword }),
+  /** 全量标签名→状态（登录即可；TagInput 回显区分 pending/rejected） */
+  listTagStatuses: () => http.get<TagStatusMap>('/api/tags/statuses'),
+  manageTags: (query: { status?: string; keyword?: string; pageNo?: number; pageSize?: number }) =>
+    http.get<{ items: TagItem[]; pageNo: number; pageSize: number; total: number; counts: Record<string, number> }>('/api/tags/manage', query),
+  createTag: (name: string) => http.post<TagItem>('/api/tags', { name }),
+  updateTag: (id: number, name: string) => http.patch<TagItem>(`/api/tags/${id}`, { name }),
+  reviewTag: (id: number, approved: boolean) => http.post<TagItem>(`/api/tags/${id}/review`, { approved }),
+  deleteTag: (id: number) => http.delete<boolean>(`/api/tags/${id}`),
+  // 站内通知
+  listNotifications: (query: { filter?: 'all' | 'unread'; pageNo?: number; pageSize?: number } = {}) =>
+    http.get<NotificationPageResult>('/api/notifications', query),
+  notificationUnreadCount: () => http.get<{ count: number }>('/api/notifications/unread-count'),
+  markNotificationRead: (id: number) => http.post<boolean>(`/api/notifications/${id}/read`),
+  markAllNotificationsRead: () => http.post<{ updated: number }>('/api/notifications/read-all'),
+  // 全局搜索（分组实时联想）
+  globalSearch: (q: string, limit = 5) => http.get<GlobalSearchResult>('/api/search', { q, limit }),
+  /** 用户公开资料（查看他人个人中心） */
+  getUserProfile: (id: number) => http.get<UserPublicProfile>(`/api/users/${id}/profile`),
+  // 统一公告（系统公告；课程/比赛公告走各自模块）
+  listSystemAnnouncements: (query: { scope: string; targetId?: string | number; includeHidden?: boolean; pageNo?: number; pageSize?: number }) =>
+    http.get<AnnouncementItem[]>('/api/announcements', query),
+  /** 公告详情（通知中心点公告：原标题/作者/来源名/全文） */
+  getAnnouncement: (id: number | string) => http.get<AnnouncementItem>(`/api/announcements/${id}`),
+  createAnnouncement: (payload: { scope: string; targetId?: string | number; title: string; contentMd?: string; pinned?: boolean }) =>
+    http.post<AnnouncementItem>('/api/announcements', payload),
+  updateAnnouncement: (id: number, payload: { title?: string; contentMd?: string; pinned?: boolean; hidden?: boolean }) =>
+    http.patch<AnnouncementItem>(`/api/announcements/${id}`, payload),
+  deleteAnnouncement: (id: number) => http.delete<boolean>(`/api/announcements/${id}`),
+  /** 我的公告聚合流（工作台公告卡片）：系统 + 我加入课程的 + 我参加比赛的，时间倒序分页 */
+  listMyAnnouncements: (query: { pageNo?: number; pageSize?: number } = {}) =>
+    http.get<{ items: AnnouncementItem[]; total: number; pageNo: number; pageSize: number }>('/api/announcements/my', query),
   // 课程公告
   listCourseAnnouncements: (courseId: string) => http.get<CourseAnnouncement[]>(`/api/courses/${courseId}/announcements`),
   createCourseAnnouncement: (courseId: string, payload: Partial<CourseAnnouncement>) => http.post<CourseAnnouncement>(`/api/courses/${courseId}/announcements`, payload),
@@ -251,10 +397,15 @@ export const api = {
   getAssignment: (id: string) => http.get<Assignment>(`/api/assignments/${id}`),
   createAssignment: (courseId: string, payload: Partial<Assignment>) => http.post<Assignment>(`/api/courses/${courseId}/assignments`, payload),
   updateAssignment: (id: string, patch: Partial<Assignment>) => http.patch<Assignment>(`/api/assignments/${id}`, patch),
+  deleteAssignment: (id: string) => http.delete<boolean>(`/api/assignments/${id}`),
   publishAssignment: (id: string) => http.post<Assignment>(`/api/assignments/${id}/publish`),
   closeAssignment: (id: string) => http.post<Assignment>(`/api/assignments/${id}/close`),
   archiveAssignment: (id: string) => http.post<Assignment>(`/api/assignments/${id}/archive`),
   gradeAssignment: (id: string) => http.post<Assignment>(`/api/assignments/${id}/grade`),
+  /** 手动封榜（仅考试；hideOwnResult 封榜强度、freezeAt 截断时间可选，行为与比赛封榜一致） */
+  freezeAssignment: (id: string, payload: { hideOwnResult?: boolean; freezeAt?: string }) => http.post<Assignment>(`/api/assignments/${id}/freeze`, payload),
+  /** 手动解封 */
+  unfreezeAssignment: (id: string) => http.post<Assignment>(`/api/assignments/${id}/unfreeze`),
   listAssignmentProblems: (id: string) => http.get<AssignmentProblem[]>(`/api/assignments/${id}/problems`),
   addAssignmentProblem: (id: string, assetProblemId: number, label?: string) => http.post<Assignment>(`/api/assignments/${id}/problems/asset`, { assetProblemId, label }),
   /** 作业/考试内新建题目（对齐比赛 createContestProblem，返回新题 id） */
@@ -292,6 +443,10 @@ export const api = {
   getMyStats: () => http.get<UserStats>('/api/users/me/stats'),
   getMyActivityHeatmap: () => http.get<UserActivityPoint[]>('/api/users/me/activity-heatmap'),
   getMyTopicMastery: () => http.get<UserTopicMastery[]>('/api/users/me/topic-mastery'),
+  /** 他人公开统计（仅公开刷题口径，查看他人主页用） */
+  getUserStats: (id: number) => http.get<UserStats>(`/api/users/${id}/stats`),
+  getUserActivityHeatmap: (id: number) => http.get<UserActivityPoint[]>(`/api/users/${id}/activity-heatmap`),
+  getUserTopicMastery: (id: number) => http.get<UserTopicMastery[]>(`/api/users/${id}/topic-mastery`),
   getMyRecentProblems: async (limit = 5) => {
     const data = await http.get<UserRecentProblem[]>('/api/users/me/recent-problems', { limit });
     return Array.isArray(data) ? data : [];
@@ -304,21 +459,46 @@ export const api = {
     const data = await http.get<UserSubmissionActivity[]>('/api/users/me/submission-activity', { days });
     return Array.isArray(data) ? data : [];
   },
-  createUser: (payload: Partial<User>) => http.post<User>('/api/users', payload),
+  createUser: (payload: Partial<User> & { password?: string }) => http.post<User>('/api/users', payload),
   updateUser: (targetId: string, patch: Partial<User>) => http.patch<User>(`/api/users/${targetId}`, patch),
+  /** 本人更新资料（个人中心：姓名/邮箱/班级/头像） */
+  updateMe: (patch: Partial<Pick<User, 'realName' | 'email' | 'className' | 'department' | 'avatarUrl'>>) => http.patch<User>('/api/users/me', patch),
   disableUser: (targetId: string, disabled: boolean) => http.post<User>(`/api/users/${targetId}/disable`, { disabled }),
   assignRole: (targetId: string, role: Role) => http.post<User>(`/api/users/${targetId}/roles`, { role }),
   resetUserPassword: (targetId: string) => http.post<{ id: string; username: string; password: string }>(`/api/users/${targetId}/reset-password`),
   importUsers: (payload: { users: UserImportItem[] } | { names: string[] }) =>
     http.post<ImportResult>('/api/users/import', payload),
 
+  // ── 系统设置（06 系统管理，仅超管） ──
+  /** 站点公开信息（匿名）：登录页/菜单栏品牌、备案版权、维护模式 */
+  publicSite: () => http.get<PublicSiteInfo>('/api/system/public'),
   systemData: () => http.get<SystemData>('/api/system/config'),
-  saveSystemConfig: (patch: Partial<SystemConfig> = {}) => http.patch<SystemConfig>('/api/system/config', patch),
-  createBackup: () => http.post<{ id: string; name: string; createdAt: string; mode: string; size: string; status: string }>('/api/backups'),
-  restoreBackup: (backupId: string) => http.post<boolean>(`/api/backups/${backupId}/restore`),
-  clearJudgeQueue: () => http.post<boolean>('/api/judge/queue/clear'),
-  resetRatings: () => http.post<boolean>('/api/ratings/reset'),
-  getRanking: (query: { scope?: string; period?: string; sort?: string; courseId?: string; limit?: number } = {}) =>
+  saveSystemConfig: (patch: Partial<SystemConfigGroup>) => http.patch<SystemData>('/api/system/config', patch),
+  /** 评测机聚合状态（15s 轮询）：节点健康 + 队列深度 + 待判提交 */
+  judgeNodes: () => http.get<JudgeNodesData>('/api/system/judge-nodes'),
+  testJudgeNode: (id: string) => http.post<{ ok: boolean; latencyMs?: number; message?: string; health?: Record<string, unknown> }>(`/api/system/judge-nodes/${id}/test`),
+  /** 用当前配置发送测试邮件（正文带 siteUrl 链接自检） */
+  testMail: (to: string) => http.post<{ ok: boolean; message: string }>('/api/system/mail/test', { to }),
+  clearJudgeQueue: () => http.post<{ cleared: number }>('/api/system/queue/clear', { confirm: true }),
+  resetRatings: () => http.post<{ affected: number }>('/api/system/rating/reset', { confirm: true }),
+  auditLogs: (query: { action?: string; pageNo?: number; pageSize?: number } = {}) =>
+    http.get<AuditLogPage>('/api/system/audit-logs', query),
+  // ── 忘记密码（匿名白名单） ──
+  forgotPassword: (account: string) => http.post<boolean>('/api/auth/forgot-password', { account }),
+  resetPassword: (token: string, password: string) => http.post<boolean>('/api/auth/reset-password', { token, password }),
+  // ── 注册 / 激活 / 修改密码 ──
+  register: (payload: { username: string; email: string; password: string }) =>
+    http.post<{ user: User }>('/api/auth/register', payload),
+  activate: (token: string) => http.post<boolean>('/api/auth/activate', { token }),
+  changePassword: (oldPassword: string, newPassword: string) =>
+    http.post<boolean>('/api/auth/change-password', { oldPassword, newPassword }),
+  /** 排行榜：scope=course|weekly|monthly|total|rating（仅学生上榜，分页）；weekly/monthly/total 可 sort=rating|solved */
+  getRanking: (query: { scope?: string; sort?: string; pageNo?: number; pageSize?: number } = {}) =>
     http.get<import('../types').RankingBoard>('/api/ranking', query),
   getUserRatingRecords: (userId: string) => http.get<import('../types').RatingRecord[]>(`/api/users/${userId}/rating-records`),
+  /** 收藏（problem | course | contest） */
+  favorite: (type: import('../types').FavoriteTargetType, targetId: string) => http.put<boolean>(`/api/favorites/${type}/${targetId}`),
+  unfavorite: (type: import('../types').FavoriteTargetType, targetId: string) => http.delete<boolean>(`/api/favorites/${type}/${targetId}`),
+  listFavorites: (type: import('../types').FavoriteTargetType, query: { pageNo?: number; pageSize?: number } = {}) =>
+    http.get<import('../types').FavoritePageResult>(`/api/favorites`, { type, ...query }),
 };

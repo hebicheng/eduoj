@@ -5,6 +5,7 @@ import { currentAppRoute, navigate } from '../../../shared/lib/router';
 import { Badge, Button, EmptyState } from '../../../shared/ui';
 import type { Contest, User } from '../../../shared/types';
 import { contestStatusMeta, contestVisibilityMeta } from '../components/contestManageCells';
+import { AnnouncementManagePanel } from '../../../shared/components/AnnouncementManagePanel';
 import { BasicContestForm } from './components/BasicContestForm';
 import { ContestEditTabs } from './components/ContestEditTabs';
 import { ContestProblemsEditor } from './components/ContestProblemsEditor';
@@ -17,11 +18,12 @@ export function ContestEditPage({ contestId, user, toast, superMode = false }: {
   const routeTab = (() => {
     const search = currentAppRoute().split('?')[1] ?? '';
     const tab = new URLSearchParams(search).get('tab');
-    return tab === 'rules' || tab === 'problems' ? tab : 'basic';
+    return tab === 'rules' || tab === 'problems' || tab === 'announcements' ? tab : 'basic';
   })();
   const [contest, setContest] = useState<Contest | null>(null);
   const [draft, setDraft] = useState<ContestDraft | null>(null);
   const [tab, setTab] = useState<EditTab>(routeTab);
+  const [announcementCount, setAnnouncementCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -36,11 +38,13 @@ export function ContestEditPage({ contestId, user, toast, superMode = false }: {
         if (isNew) {
           setContest(null);
           setDraft(defaultContestDraft());
+          setAnnouncementCount(0);
           return null;
         }
-        return api.getContest(contestId).then((loadedContest) => {
+        return api.getContestManage(contestId).then((loadedContest) => {
           setContest(loadedContest);
           setDraft(toDraft(loadedContest));
+          api.listContestAnnouncements(contestId).then((list) => setAnnouncementCount(list.length)).catch(() => setAnnouncementCount(0));
           return null;
         });
       })
@@ -97,7 +101,7 @@ export function ContestEditPage({ contestId, user, toast, superMode = false }: {
         <Button className="btn-primary btn-sm" icon={<Save />} disabled={!canSave || saving} onClick={save}>{saving ? '保存中' : '保存配置'}</Button>
       </div>
 
-      <ContestEditTabs active={tab} problemCount={problemCount} onChange={setTab} />
+      <ContestEditTabs active={tab} problemCount={problemCount} announcementCount={announcementCount} onChange={setTab} />
 
       {tab === 'basic' ? <BasicContestForm draft={draft} setDraft={setDraft} formatLocked={!isNew} /> : null}
       {tab === 'rules' ? <ContestRulesPanel draft={draft} setDraft={setDraft} contest={contest} onContestChange={syncContest} toast={toast} /> : null}
@@ -105,6 +109,24 @@ export function ContestEditPage({ contestId, user, toast, superMode = false }: {
         contest
           ? <ContestProblemsEditor contest={contest} setContest={syncContest} toast={toast} superMode={superMode} />
           : <EmptyState title="先保存比赛，再配置赛题" detail="新建比赛还没有正式记录，保存基础信息后才可以添加题目、复制题库题和调整题号。" />
+      ) : null}
+      {tab === 'announcements' ? (
+        isNew ? (
+          <EmptyState title="先保存比赛，再发布公告" detail="新建比赛还没有正式记录，保存基础信息后才可以发布比赛公告。" />
+        ) : (
+          <AnnouncementManagePanel
+            title="比赛公告"
+            canManage
+            toast={toast}
+            emptyDetail="发布公告后，已参赛用户会自动收到站内通知。"
+            adapter={{
+              list: () => api.listContestAnnouncements(contestId),
+              create: (payload) => api.createContestAnnouncement(contestId, payload),
+              update: (id, patch) => api.updateContestAnnouncement(contestId, id, patch),
+              remove: (id) => api.deleteContestAnnouncement(contestId, id),
+            }}
+          />
+        )
       ) : null}
     </div>
   );

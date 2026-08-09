@@ -19,7 +19,6 @@ function paginationItems(page: number, totalPages: number) {
 }
 
 export function Pagination({ page, totalPages, total, pageSize, onChange, className }: PaginationProps) {
-  if (totalPages <= 1 && total <= pageSize) return null; // 数据不足一页时不渲染
   const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const to = Math.min(page * pageSize, total);
   return (

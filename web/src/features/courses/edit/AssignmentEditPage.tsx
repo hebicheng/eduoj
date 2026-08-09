@@ -1,31 +1,23 @@
-import { Archive, ArrowLeft, Save, Send } from 'lucide-react';
+import { ArrowLeft, Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../../shared/api';
 import { currentAppRoute, navigate } from '../../../shared/lib/router';
-import { Badge, Button, ConfirmDialog, EmptyState } from '../../../shared/ui';
+import { Badge, Button, EmptyState } from '../../../shared/ui';
 import type { Assignment, AssignmentProblem, Course, User } from '../../../shared/types';
+import { assignmentStatusMeta } from '../components/courseManageCells';
 import { AssignmentEditTabs } from './components/AssignmentEditTabs';
 import { AssignmentProblemsEditor } from './components/AssignmentProblemsEditor';
-import { AssignmentProctorPanel } from './components/AssignmentProctorPanel';
 import { AssignmentScoresPanel } from './components/AssignmentScoresPanel';
-import { AssignmentRulesPanel } from './components/AssignmentRulesPanel';
 import { BasicAssignmentForm } from './components/BasicAssignmentForm';
 import type { AssignmentDraft, AssignmentEditTab, ToastFn } from './types';
 import { defaultAssignmentDraft, normalizeAssignmentDraftPatch, toAssignmentDraft } from './utils/assignmentDraft';
-
-const STATUS_META: Record<string, { label: string; tone: string }> = {
-  draft: { label: '草稿', tone: 'gray' },
-  published: { label: '进行中', tone: 'ac' },
-  closed: { label: '已关闭', tone: 'gray' },
-  graded: { label: '已发布成绩', tone: 'ac' },
-};
 
 const TYPE_META: Record<'homework' | 'exam', { label: string; tone: string }> = {
   homework: { label: '作业', tone: 'gray' },
   exam: { label: '考试', tone: 'wa' },
 };
 
-/** 作业/考试编辑页（对齐比赛 ContestEditPage：全页编辑 + Tab + URL 驱动 + save-then-navigate） */
+/** 作业/考试编辑页（对齐比赛 ContestEditPage：全页编辑 + Tab + URL 驱动 + save-then-navigate；发布/关闭等状态操作收敛到课程列表页） */
 export function AssignmentEditPage({
   courseId,
   assignmentId,
@@ -43,7 +35,7 @@ export function AssignmentEditPage({
   const routeTab = (() => {
     const search = currentAppRoute().split('?')[1] ?? '';
     const tab = new URLSearchParams(search).get('tab');
-    if (tab === 'problems' || tab === 'config' || tab === 'scores' || tab === 'proctor') return tab;
+    if (tab === 'problems' || tab === 'scores') return tab;
     return 'basic';
   })();
   const routeType = (() => {
@@ -59,7 +51,6 @@ export function AssignmentEditPage({
   const [problems, setProblems] = useState<AssignmentProblem[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [confirm, setConfirm] = useState<{ title: string; detail: string; action: () => void } | null>(null);
 
   useEffect(() => { setTab(routeTab); }, [routeTab]);
 
@@ -101,7 +92,7 @@ export function AssignmentEditPage({
   const canManage = superMode || course?.myRole === 'owner' || course?.myRole === 'teacher';
   const label = isExam ? '考试' : '作业';
   const typeMeta = isExam ? TYPE_META.exam : TYPE_META.homework;
-  const statusMeta = STATUS_META[assignment?.status ?? 'draft'] ?? STATUS_META.draft;
+  const statusMeta = assignmentStatusMeta(assignment?.status ?? 'draft', { startsAt: assignment?.startsAt, endsAt: assignment?.endsAt });
 
   const save = async () => {
     if (!draft || !canSave) return;
@@ -112,7 +103,8 @@ export function AssignmentEditPage({
         setAssignment(saved);
         setDraft(toAssignmentDraft(saved));
         toast('success', `${label}已创建，去配置题目吧`);
-        navigate(`/teacher/courses/${courseId}/assignments/${saved.id}/edit`, { replace: true });
+        // 新建后回到当前操作域（超管→/super，教师→/teacher），避免跨域跳转
+        navigate(`${superMode ? '/super' : '/teacher'}/courses/${courseId}/assignments/${saved.id}/edit`, { replace: true });
       } else {
         const saved = await api.updateAssignment(assignmentId, normalizeAssignmentDraftPatch(draft));
         setAssignment(saved);
@@ -130,9 +122,9 @@ export function AssignmentEditPage({
   if (!draft) return <EmptyState title="内容不存在" detail="请返回课程检查链接是否正确。" />;
 
   const backPath = superMode
-    ? `/super/courses/${courseId}/edit`
-    : `/teacher/courses/${courseId}/edit`;
-  const disabledTabs: AssignmentEditTab[] = isNew ? ['problems', 'config', 'scores', 'proctor'] : [];
+    ? `/super/courses/${courseId}/edit?tab=assignments`
+    : `/teacher/courses/${courseId}/edit?tab=assignments`;
+  const disabledTabs: AssignmentEditTab[] = isNew ? ['problems', 'scores'] : [];
 
   return (
     <div>
@@ -158,28 +150,23 @@ export function AssignmentEditPage({
       />
 
       {tab === 'basic' ? (
-        <BasicAssignmentForm draft={draft} setDraft={setDraft} typeLocked={!isNew} />
+        <BasicAssignmentForm draft={draft} setDraft={setDraft} typeLocked={!isNew} assignment={assignment} reload={reload} toast={toast} />
       ) : null}
 
       {tab === 'problems' ? (
         isNew ? (
-          <EmptyState title="先保存，再配置题目" detail={`新建${label}还没有正式记录，保存基本信息后才可以导入题目。`} />
+          <EmptyState title="先保存，再配置题目" detail={`新建${label}还没有正式记录，保存基本信息后才可以导入或新建题目。`} />
         ) : (
           <AssignmentProblemsEditor
+            courseId={courseId}
             assignmentId={assignmentId}
+            assignmentType={draft.type}
             problems={problems}
             canManage={canManage}
+            superMode={superMode}
             toast={toast}
             reload={reload}
           />
-        )
-      ) : null}
-
-      {tab === 'config' ? (
-        isNew ? (
-          <EmptyState title="先保存，再配置规则" detail={`新建${label}还没有正式记录，保存基本信息后才可以配置提交规则。`} />
-        ) : (
-          <AssignmentRulesPanel draft={draft} setDraft={setDraft} />
         )
       ) : null}
 
@@ -187,49 +174,16 @@ export function AssignmentEditPage({
         isNew ? (
           <EmptyState title="先保存，再查看成绩" detail={`新建${label}还没有正式记录，保存并发布后学生提交才会产生成绩。`} />
         ) : (
-          <AssignmentScoresPanel assignmentId={assignmentId} isExam={isExam} />
+          <AssignmentScoresPanel
+            assignmentId={assignmentId}
+            isExam={isExam}
+            status={assignment?.status}
+            endsAt={assignment?.endsAt}
+            canManage={canManage}
+            onGraded={() => { reload(); }}
+            toast={toast}
+          />
         )
-      ) : null}
-
-      {tab === 'proctor' && isExam ? (
-        isNew ? (
-          <EmptyState title="先保存，再查看监考" detail="新建考试还没有正式记录，保存并发布后才可以查看监考数据。" />
-        ) : (
-          <AssignmentProctorPanel assignmentId={assignmentId} />
-        )
-      ) : null}
-
-      {/* 发布/关闭操作（已有记录时） */}
-      {assignment && canManage ? (
-        <div className="flex gap-6" style={{ marginTop: 16 }}>
-          {assignment.status === 'draft' ? (
-            <Button className="btn-primary btn-sm" icon={<Send />}
-              disabled={problems.length === 0}
-              onClick={() => setConfirm({
-                title: `发布${label}`,
-                detail: problems.length === 0 ? '请先添加题目再发布。' : `发布后学生即可看到并参与（当前 ${problems.length} 题）。`,
-                action: async () => { await api.publishAssignment(assignmentId); toast('success', `${label}已发布`); reload(); },
-              })}>
-              {problems.length === 0 ? '请先添加题目' : `发布${label}`}
-            </Button>
-          ) : null}
-          {assignment.status === 'published' ? (
-            <Button className="btn-ghost btn-sm" icon={<Archive />}
-              onClick={() => setConfirm({
-                title: `关闭${label}`,
-                detail: '关闭后学生无法继续提交。',
-                action: async () => { await api.closeAssignment(assignmentId); toast('success', `${label}已关闭`); reload(); },
-              })}>
-              关闭{label}
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-
-      {confirm ? (
-        <ConfirmDialog open title={confirm.title} detail={confirm.detail}
-          onCancel={() => setConfirm(null)}
-          onConfirm={async () => { try { await confirm.action(); } finally { setConfirm(null); } }} />
       ) : null}
     </div>
   );

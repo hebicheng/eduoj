@@ -1,7 +1,7 @@
 import { Users } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../../../../shared/api';
-import { Badge, Button, Card, ConfirmDialog, EmptyState } from '../../../../shared/ui';
+import { Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState } from '../../../../shared/ui';
 import type { CourseMember } from '../../../../shared/types';
 import type { ToastFn } from '../types';
 
@@ -17,8 +17,9 @@ export function MemberListPanel({ courseId, members, canManage, toast, reload }:
 
   return (
     <Card>
+      <CardHeader title={`成员列表（${members.length}）`} icon={<Users style={{ color: 'var(--brand)' }} />} />
       <table className="table">
-        <thead><tr><th>姓名</th><th>角色</th><th>加入时间</th><th /></tr></thead>
+        <thead><tr><th>姓名</th><th>角色</th><th>加入时间</th><th className="num">操作</th></tr></thead>
         <tbody>
           {members.map((m) => (
             <tr key={m.userId}>
@@ -46,7 +47,7 @@ export function MemberListPanel({ courseId, members, canManage, toast, reload }:
       {members.length === 0 ? <EmptyState title="还没有成员" detail="学生凭加课码加入后可在此管理。" /> : null}
       {confirm ? (
         <ConfirmDialog open title={confirm.title} detail={confirm.detail} onCancel={() => setConfirm(null)}
-          onConfirm={async () => { try { await confirm.action(); } finally { setConfirm(null); } }} />
+          onConfirm={async () => { await confirm.action(); setConfirm(null); }} />
       ) : null}
     </Card>
   );

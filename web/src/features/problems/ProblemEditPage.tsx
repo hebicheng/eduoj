@@ -5,6 +5,7 @@ import { navigate } from '../../shared/lib/router';
 import type { User } from '../../shared/types';
 import { ProblemEditor, type ProblemEditorHandle } from './ProblemEditor';
 import {
+  buildAssignmentProblemEditPath,
   buildContestProblemEditPath,
   buildProblemEditPath,
   contestEditPath,
@@ -27,19 +28,29 @@ export function ProblemEditPage({
   manageScope?: 'teacher' | 'admin';
   createContext?: {
     kind: 'asset' | 'context';
-    sourceContextType?: 'contest';
+    sourceContextType?: 'contest' | 'homework' | 'exam' | 'course';
     sourceContextId?: string;
+    courseId?: string;
     displayIndex?: string;
     practiceMode?: 'acm' | 'oi';
   };
 }) {
   const editorRef = useRef<ProblemEditorHandle | null>(null);
   const [saving, setSaving] = useState(false);
-  const isContestProblem = createContext?.sourceContextType === 'contest' && Boolean(createContext.sourceContextId);
+  const ctxType = createContext?.sourceContextType;
+  const isContestProblem = ctxType === 'contest' && Boolean(createContext?.sourceContextId);
+  const isCourseProblem = (ctxType === 'homework' || ctxType === 'exam') && Boolean(createContext?.sourceContextId);
   const isNew = !problemId;
-  const backPath = isContestProblem
-    ? contestEditPath(scope === 'super' ? 'super' : 'admin', createContext?.sourceContextId ?? '')
-    : `/${scope}/problems`;
+  const backPath = isCourseProblem && createContext?.courseId
+    ? `/${scope === 'super' ? 'super' : 'teacher'}/courses/${createContext.courseId}/assignments/${createContext.sourceContextId}/edit?tab=problems`
+    : isContestProblem
+      ? contestEditPath(scope === 'super' ? 'super' : 'admin', createContext?.sourceContextId ?? '')
+      : `/${scope}/problems`;
+  const pageTitle = isCourseProblem
+    ? `${isNew ? '新建' : '编辑'}${createContext?.sourceContextType === 'exam' ? '考试' : '作业'}题`
+    : isContestProblem
+      ? (isNew ? '新建比赛题' : `编辑比赛题 · ${problemId}`)
+      : (isNew ? '新建题目' : `编辑题目 · ${problemId}`);
 
   if (!user) return <EmptyState title="未登录" detail="请先登录后再编辑题目。" />;
 
@@ -48,8 +59,8 @@ export function ProblemEditPage({
       <div className="page-head contest-edit-head">
         <Button className="btn-icon btn-sm btn-ghost" icon={<ArrowLeft />} title="返回" onClick={() => navigate(backPath)} />
         <div className="copy">
-          <h2>{isContestProblem ? (isNew ? '新建比赛题' : `编辑比赛题 · ${problemId}`) : (isNew ? '新建题目' : `编辑题目 · ${problemId}`)}</h2>
-          <p>{isContestProblem ? '沿用题目管理的完整编辑页。返回比赛后，题号、别名和分值仍在赛题配置列表中维护。' : '沿用原题目编辑逻辑，仅将弹窗改为独立页面。'}</p>
+          <h2>{pageTitle}</h2>
+          <p>{isCourseProblem ? '沿用题目管理的完整编辑页。保存后自动加入当前作业/考试，题号与分值在题目配置列表中维护。' : isContestProblem ? '沿用题目管理的完整编辑页。返回比赛后，题号、别名和分值仍在赛题配置列表中维护。' : '沿用原题目编辑逻辑，仅将弹窗改为独立页面。'}</p>
         </div>
         <Button className="btn-ghost btn-sm" onClick={() => navigate(backPath)}>取消</Button>
         <Button
@@ -68,6 +79,21 @@ export function ProblemEditPage({
           problemId={problemId}
           onCancel={() => navigate(backPath)}
           onSaved={(savedId) => {
+            if (isCourseProblem && createContext?.sourceContextId && createContext.courseId) {
+              if (problemId !== savedId) {
+                navigate(
+                  buildAssignmentProblemEditPath(
+                    scope === 'super' ? 'super' : 'teacher',
+                    createContext.courseId,
+                    createContext.sourceContextId,
+                    savedId,
+                    createContext.sourceContextType as 'homework' | 'exam',
+                  ),
+                  { replace: true },
+                );
+              }
+              return;
+            }
             if (isContestProblem && createContext?.sourceContextId) {
               if (problemId !== savedId) {
                 navigate(buildContestProblemEditPath(scope === 'super' ? 'super' : 'admin', createContext.sourceContextId, savedId), { replace: true });

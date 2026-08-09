@@ -112,7 +112,7 @@ export function useRunConsole(
         // AckView：后端异步路径，设置 runTargetId 触发 SSE 订阅
         const ack = result as AckView;
         streamingStarted = true;
-        setRunTargetId(ack.targetId);
+        setRunTargetId(ack.targetId ?? null);
         setActiveCase(1);
         return;
       }

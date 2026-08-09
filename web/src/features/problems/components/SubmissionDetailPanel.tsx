@@ -37,10 +37,12 @@ export function SubmissionDetailPanel(props: {
   title: string;
   onReuse?: () => void;
   code?: string | null;
+  /** 代码加载失败/无权限时展示的错误提示（有值时优先于 code 展示） */
+  codeError?: string | null;
   problem?: Problem | null;
   user?: User | null;
 }) {
-  const { submission, problemNo, title, onReuse, code, problem, user } = props;
+  const { submission, problemNo, title, onReuse, code, codeError, problem, user } = props;
   const summary = resultSummary(submission);
   const firstCase = summary.cases[0];
   const [selectedCase, setSelectedCase] = useState(firstCase?.tcIndex ?? 1);
@@ -227,7 +229,11 @@ export function SubmissionDetailPanel(props: {
           {code !== undefined ? (
             <div className="submitted-code">
               <div className="k">提交代码</div>
-              <pre>{code ?? '正在加载代码...'}</pre>
+              {codeError ? (
+                <div className="code-denied"><ShieldAlert style={{ width: 15, height: 15 }} />{codeError}</div>
+              ) : (
+                <pre>{code ?? '正在加载代码...'}</pre>
+              )}
             </div>
           ) : null}
 

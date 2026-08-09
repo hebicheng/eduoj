@@ -11,6 +11,8 @@ export function defaultAssignmentDraft(type: 'homework' | 'exam'): AssignmentDra
     endsAt: new Date(now + 7 * 24 * 3600 * 1000).toISOString(),
     allowLate: true,
     maxSubmissions: null,
+    hidden: false,
+    freezeHideOwnResult: false,
   };
 }
 
@@ -23,6 +25,8 @@ export function toAssignmentDraft(a: Assignment): AssignmentDraft {
     endsAt: a.endsAt ?? '',
     allowLate: a.allowLate !== false,
     maxSubmissions: a.maxSubmissions ?? null,
+    hidden: a.hidden === true,
+    freezeHideOwnResult: a.freezeHideOwnResult === true,
   };
 }
 
@@ -36,6 +40,10 @@ export function normalizeAssignmentDraftPatch(draft: AssignmentDraft): Record<st
     endsAt: draft.endsAt || undefined,
     allowLate: draft.allowLate,
     maxSubmissions: draft.maxSubmissions ?? undefined,
+    hidden: draft.hidden,
+    freeze: {
+      hideOwnResult: draft.freezeHideOwnResult,
+    },
   };
 }
 

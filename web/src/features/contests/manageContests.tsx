@@ -1,11 +1,11 @@
-import { Archive, BarChart3, Copy, Download, Eye, Flag, History, MoreHorizontal, Plus, Trash2, Trophy } from 'lucide-react';
+import { Archive, BarChart3, Copy, Download, Eye, Flag, History, MoreHorizontal, Pin, Plus, Trash2, Trophy } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../../shared/api';
 import { getToken } from '../../shared/auth/token';
 import { navigate } from '../../shared/lib/router';
-import { Badge, Button, Card, ConfirmDialog, Modal, Pagination, SearchBox } from '../../shared/ui';
-import type { Contest, ContestAuditLog, User } from '../../shared/types';
+import { Badge, Button, Card, CardHeader, ConfirmDialog, Modal, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
+import type { ContestAuditLog, ContestListItem, User } from '../../shared/types';
 import { ContestIdentityCell, ContestStatusCell } from './components/contestManageCells';
 import type { ContestManageConfig } from './manageContestsConfig';
 
@@ -14,13 +14,13 @@ type ContestTab = 'all' | 'running' | 'waiting' | 'ended' | 'archived';
 
 export function ManageContests({ config, user, toast }: { config: ContestManageConfig; user: User; toast: ToastFn }) {
   // 服务端分页 + 状态 tab + 搜索（docs/19）
-  const [contests, setContests] = useState<Contest[]>([]);
+  const [contests, setContests] = useState<ContestListItem[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize] = useState(20);
   const [counts, setCounts] = useState<Record<string, number>>({ all: 0, running: 0, waiting: 0, ended: 0, archived: 0 });
   const [tab, setTab] = useState<ContestTab>('all');
-  const [keyword, setKeyword] = useState('');
+  const { inputValue: keywordInput, keyword, setInputValue: setKeywordInput, commitKeyword } = useSearchKeywordState();
   const refresh = () => {
     api.listContests({ scope: 'manage', status: tab === 'all' ? 'all' : tab, keyword: keyword || undefined, pageNo: page, pageSize })
       .then((result) => {
@@ -67,16 +67,19 @@ export function ManageContests({ config, user, toast }: { config: ContestManageC
           <button className={tab === 'ended' ? 'active' : ''} onClick={() => { setTab('ended'); setPage(1); }}>已结束<span className="cnt">{counts.ended}</span></button>
           <button className={tab === 'archived' ? 'active' : ''} onClick={() => { setTab('archived'); setPage(1); }}>已归档<span className="cnt">{counts.archived}</span></button>
         </div>
-        <SearchBox
-          value={keyword}
-          onChange={setKeyword}
-          onSearch={(kw) => { setKeyword(kw); setPage(1); }}
-          placeholder="搜索比赛…"
-          className="sb-wide"
-        />
+        <div className="toolbar-right">
+          <SearchBox
+            value={keywordInput}
+            onChange={setKeywordInput}
+            onSearch={(kw) => { commitKeyword(kw); setPage(1); }}
+            live
+            placeholder="搜索比赛…"
+          />
+        </div>
       </div>
 
       <Card>
+        <CardHeader title="比赛列表" icon={<Trophy style={{ color: 'var(--brand)' }} />} />
         <div className="contest-manage-table-wrap">
           {filtered.length > 0 ? (
             <table className="table contest-manage-table">
@@ -95,7 +98,7 @@ export function ManageContests({ config, user, toast }: { config: ContestManageC
                   <th>状态</th>
                   <th>规模</th>
                   <th>赛程</th>
-                  <th />
+                  <th className="num">操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -119,13 +122,13 @@ export function ManageContests({ config, user, toast }: { config: ContestManageC
             </div>
           )}
         </div>
-        <Pagination page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} total={total} pageSize={pageSize} onChange={setPage} />
       </Card>
+      <Pagination page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} total={total} pageSize={pageSize} onChange={setPage} />
     </div>
   );
 }
 
-function ContestActions({ contest, toast, refresh, superMode }: { contest: Contest; toast: ToastFn; refresh: () => void; superMode: boolean }) {
+function ContestActions({ contest, toast, refresh, superMode }: { contest: ContestListItem; toast: ToastFn; refresh: () => void; superMode: boolean }) {
   const [menuOpen, setMenuOpen] = useState(false);
   // position:fixed —— 脱离表格 stacking context 与 overflow 裁剪，避免被其他条目遮挡
   const [menuStyle, setMenuStyle] = useState<{ top: number; right: number } | null>(null);
@@ -176,8 +179,12 @@ function ContestActions({ contest, toast, refresh, superMode }: { contest: Conte
         await api.archiveContest(contest.id);
         toast('success', '比赛已归档');
       } else if (action === 'finalize') {
-        await api.finalizeContest(contest.id);
-        toast('success', '已终榜确认，Rating 结算完成');
+        const saved = await api.finalizeContest(contest.id);
+        if (saved.competitive?.ratingSkipped) {
+          toast('info', `已终榜确认，但 Rating 未结算：${saved.competitive.ratingSkippedReason ?? '参赛人数不足'}`);
+        } else {
+          toast('success', '已终榜确认，Rating 结算完成');
+        }
       } else {
         await api.deleteContest(contest.id);
         toast('success', '比赛已删除');
@@ -214,7 +221,7 @@ function ContestActions({ contest, toast, refresh, superMode }: { contest: Conte
                   setMenuOpen(false);
                   try {
                     const copied = await api.copyContest(contest.id);
-                    toast('success', `已复制为草稿：${copied.title || contest.title}`);
+                    toast('success', `已复制为新比赛：${copied.title || contest.title}`);
                     refresh();
                   } catch (e) {
                     toast('error', e instanceof Error ? e.message : String(e));
@@ -223,6 +230,18 @@ function ContestActions({ contest, toast, refresh, superMode }: { contest: Conte
                   <Copy width={14} height={14} /><span>复制比赛</span>
                 </button>
               ) : null}
+              <button className="dc-menu-item" onClick={async () => {
+                setMenuOpen(false);
+                try {
+                  await api.pinContest(contest.id, !contest.pinned);
+                  toast('success', contest.pinned ? '已取消置顶' : '已置顶到列表 Hero');
+                  refresh();
+                } catch (e) {
+                  toast('error', e instanceof Error ? e.message : String(e));
+                }
+              }}>
+                <Pin width={14} height={14} /><span>{contest.pinned ? '取消置顶' : '置顶到列表'}</span>
+              </button>
               <button className="dc-menu-item" onClick={async () => {
                 setMenuOpen(false);
                 setAuditOpen(true);
@@ -282,7 +301,7 @@ function ContestActions({ contest, toast, refresh, superMode }: { contest: Conte
                 </button>
               ) : null}
               {/* 终榜确认：仅已结束且计入 Rating 的比赛；解封并触发 Rating 结算，不可逆 */}
-              {contest.status === 'ended' && contest.rated ? (
+              {contest.status === 'ended' && contest.rated && !contest.ratingSettled ? (
                 <button className="dc-menu-item" onClick={() => { setMenuOpen(false); setConfirmAction('finalize'); }}>
                   <Flag width={14} height={14} /><span>终榜确认</span>
                 </button>
@@ -317,7 +336,7 @@ function ContestActions({ contest, toast, refresh, superMode }: { contest: Conte
       <ConfirmDialog
         open={confirmAction === 'delete'}
         title="删除比赛"
-        detail="删除后不可恢复，将同时清理赛题关联与报名记录。仅草稿/已归档可删除。"
+        detail="删除后不可恢复，将同时清理赛题关联、报名记录、Rating 结算记录与比赛公告。仅未开始/已结束可删除。"
         confirmText="确认删除"
         danger
         onCancel={() => setConfirmAction(null)}
@@ -326,7 +345,7 @@ function ContestActions({ contest, toast, refresh, superMode }: { contest: Conte
       <ConfirmDialog
         open={confirmAction === 'finalize'}
         title="终榜确认"
-        detail="将解封榜单并触发 Rating 结算，该操作不可逆。结算后个人 Rating 与排行榜将写入结果，请确认榜单无误。"
+        detail={'将解封榜单并触发 Rating 结算，该操作不可逆。\n结算后个人 Rating 与排行榜将写入结果，请确认榜单无误。'}
         confirmText="确认终榜"
         onCancel={() => setConfirmAction(null)}
         onConfirm={() => { void runAction('finalize'); }}

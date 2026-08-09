@@ -9,8 +9,8 @@ import {
   Flame,
   History,
   Layers,
+  ListChecks,
   Play,
-  Search,
   Shuffle,
   Target,
   X,
@@ -21,7 +21,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
 import { FilterSelect } from '../../shared/components/FilterSelect';
-import { Badge, Button, Card, diffName, EmptyState } from '../../shared/ui';
+import { Badge, Button, Card, CardHeader, diffName, EmptyState, SearchBox, TagList, useSearchKeywordState } from '../../shared/ui';
 import type { Contest, Course, Homework, Problem, ProblemBankProgress, ProblemListMeta, Submission, User } from '../../shared/types';
 import { problemCanonicalId, problemPublicCode } from '../../shared/lib/problemIdentity';
 
@@ -72,7 +72,22 @@ function RecentPracticeCard({ user }: { user: User | null }) {
       return;
     }
     api.getMyRecentProblems(5)
-      .then((items) => setRecentPractice(Array.isArray(items) ? items : []))
+      .then((items) => {
+        const list = Array.isArray(items) ? items : [];
+        // 按题去重：同一题多次提交只保留最新一次，避免近期练习被单题刷屏
+        const seen = new Set<string>();
+        const deduped = list.filter((it) => {
+          if (!it.problemId || seen.has(it.problemId)) return false;
+          seen.add(it.problemId);
+          return true;
+        }).map((it) => ({
+          problemId: it.problemId,
+          title: it.title ?? '',
+          difficulty: it.difficulty ?? 'easy',
+          submittedAt: it.submittedAt ?? '',
+        }));
+        setRecentPractice(deduped);
+      })
       .catch(() => setRecentPractice([]));
   }, [user?.id]);
 
@@ -108,7 +123,12 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
     byKnowledge: [],
   });
   const [type, setType] = useState('all');
-  const [search, setSearch] = useState('');
+  // 支持 ?keyword= 从全局搜索进入（题库页定位搜索词）
+  const urlSearch = (() => {
+    const k = new URLSearchParams(window.location.search).get('keyword');
+    return k ? decodeURIComponent(k) : '';
+  })();
+  const { inputValue: searchInput, keyword: search, setInputValue: setSearchInput, commitKeyword: commitSearch } = useSearchKeywordState(urlSearch);
   const [difficulty, setDifficulty] = useState('all');
   const [tag, setTag] = useState('all');
   const [status, setStatus] = useState('all');
@@ -152,8 +172,10 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
     setDifficulty('all');
     setTag('all');
     setStatus('all');
-    setSearch('');
+    setSearchInput('');
+    commitSearch('');
     setType('all');
+    setPage(1);
     toast('info', '已重置题库筛选');
   };
   const goRandomProblem = async () => {
@@ -199,7 +221,14 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
             { value: 'todo', label: '未开始' },
           ]} />
           <div className="sp" />
-          <label className="searchbox problem-searchbox"><Search /><input placeholder="搜索题目、标签" value={search} onChange={(event) => setSearch(event.target.value)} /><span className="kbd">/</span></label>
+          <SearchBox
+            className="problem-searchbox"
+            value={searchInput}
+            onChange={setSearchInput}
+            onSearch={(kw) => { commitSearch(kw); setPage(1); }}
+            live
+            placeholder="搜索题目、标签"
+          />
           <button className="filter-pill" onClick={goRandomProblem}><Shuffle />随机一题</button>
         </div>
 
@@ -228,12 +257,14 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
         </div>
 
         <Card>
+          <CardHeader title={`题目列表${tag !== 'all' ? ` · ${tag}` : ''}`} icon={<ListChecks style={{ color: 'var(--brand)' }} />} />
           <table className="table problem-table">
             <thead>
               <tr>
                 <th className="row-status" />
                 <th style={{ width: 46 }}>#</th>
                 <th>题目</th>
+                <th style={{ width: 180 }}>标签</th>
                 <th style={{ width: 90 }}>难度</th>
                 <th style={{ width: 150 }}>通过率</th>
                 <th style={{ width: 80 }} className="num">提交</th>
@@ -245,6 +276,7 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
                   <td className="row-status">{problem.solved ? <CheckCircle2 className="st-ac" /> : problem.tried ? <CircleDot className="st-try" /> : <Circle className="st-none" />}</td>
                   <td className="muted mono">{problemPublicCode(problem)}</td>
                   <td><a className="title" href={`/problems/${problemCanonicalId(problem)}`}>{problem.title}</a></td>
+                  <td><TagList tags={problem.tags} /></td>
                   <td><span className={`diff ${problem.difficulty}`}>{diffName(problem.difficulty)}</span></td>
                   <td>
                     <span className="acc-mini">
@@ -281,8 +313,8 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
               <svg className="ring" viewBox="0 0 36 36" aria-label={`已完成 ${solvedPercent}%`}>
                 <circle cx="18" cy="18" r="15.9" fill="none" stroke="#eceef1" strokeWidth="3.4" />
                 <circle cx="18" cy="18" r="15.9" fill="none" stroke="var(--ac)" strokeWidth="3.4" strokeDasharray="100" strokeDashoffset={100 - solvedPercent} strokeLinecap="round" transform="rotate(-90 18 18)" />
-                <text x="18" y="17.5" textAnchor="middle" fontSize="8.5" fontWeight="800" fill="var(--ink)">{solvedPercent}%</text>
-                <text x="18" y="23.5" textAnchor="middle" fontSize="3.4" fill="var(--ink-3)">{solvedBankCount} / {totalBankCount}</text>
+                <text x="18" y="18.8" textAnchor="middle" fontSize="8.5" fontWeight="800" fill="var(--ink)">{solvedPercent}%</text>
+                <text x="18" y="25" textAnchor="middle" fontSize="3.4" fill="var(--ink-3)">{solvedBankCount} / {totalBankCount}</text>
               </svg>
               <div className="legend">
                 {[

@@ -9,11 +9,12 @@ type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
 
 /** 详情页右侧"我的战况"卡 */
 export function ContestMineCard({
-  contest, problemCount, firstProblemId, myRank, mySolved, myPenalty, user, courseId, toast, onContestChange, effectiveAccess,
+  contest, problemCount, targetProblemId, myRank, mySolved, myPenalty, user, courseId, toast, onContestChange, effectiveAccess,
 }: {
   contest: Contest;
   problemCount: number;
-  firstProblemId?: string;
+  /** "攻克下一题"目标：第一个未解决的题 */
+  targetProblemId?: string;
   myRank: number | null;
   mySolved: number;
   myPenalty: number;
@@ -29,7 +30,6 @@ export function ContestMineCard({
   const registered = Boolean(effectiveAccess?.canSubmit ?? contest.access?.canSubmit);
   const isVirtual = Boolean(effectiveAccess?.canJoinVirtual ?? contest.access?.canJoinVirtual);
   const canJoinVirtual = contest.access?.canJoinVirtual ?? (contest.status === 'ended' && contest.allowVirtual && !isVirtual);
-  const targetProblemId = firstProblemId ?? '';
 
   const joinVirtual = async (pwd?: string) => {
     setBusy(true);
@@ -91,7 +91,7 @@ export function ContestMineCard({
             icon={<History />}
             disabled={busy}
             onClick={() => {
-              if (contest.visibility === 'password' || contest.hasPassword) setPwdOpen(true);
+              if (contest.visibility === 'password' || contest.passwordRequired) setPwdOpen(true);
               else void joinVirtual();
             }}
           >

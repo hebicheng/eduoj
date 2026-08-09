@@ -5,29 +5,33 @@ import {
   LogIn,
   Shield,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { ApiError } from '../shared/api';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ApiError, api } from '../shared/api';
 import { session } from '../shared/auth';
-import { AppShell, Button, EmptyState, Toasts } from '../shared/ui';
+import { AppShell, Button, EmptyState, RichText, Toasts } from '../shared/ui';
 import {
   StudentDashboard,
 } from '../features/dashboard';
 import { ProblemsPage, ProblemSolvePage, TeacherProblemsPage, AdminProblemsPage, SuperProblemsPage, ProblemEditPage } from '../features/problems';
 import { ContestsPage, ContestDetailPage, AdminContestsPage, ContestEditPage } from '../features/contests';
-import { HomeworkPage, TeacherHomeworkPage } from '../features/homework';
-import { CourseListPage, CourseDetailPage, SuperCoursesPage, TeacherCoursesPage, AssignmentDetailPage, CourseEditPage, AssignmentEditPage } from '../features/courses';
+import { CourseListPage, CourseBrowsePage, CourseDetailPage, SuperCoursesPage, TeacherCoursesPage, AssignmentDetailPage, CourseExamDetailPage, CourseEditPage, AssignmentEditPage } from '../features/courses';
 import { SuperUsersPage } from '../features/users';
 import { SuperSystemPage } from '../features/system';
 import { ProfilePage } from '../features/profile';
+import { FavoritesPage } from '../features/favorites';
+import { NotificationsPage } from '../features/notifications/NotificationsPage';
+import { AnnouncementManagePage } from '../features/announcements/AnnouncementManagePage';
 import { RankingPage } from '../features/ranking';
 import { SubmissionsPage } from '../features/submissions/SubmissionsPage';
 import { hasCapability } from '../shared/auth';
 import { currentAppRoute, navigate } from '../shared/lib/router';
-import type { Capability, Role, Toast, User } from '../shared/types';
+import { fitBrandFontSize, SITE_CHANGED_EVENT, splitBrand } from '../shared/lib/siteBrand';
+import { ForgotPasswordPage, ResetPasswordPage, RegisterPage, ActivatePage } from '../features/auth/pages';
+import type { Capability, PublicSiteInfo, Role, Toast, User } from '../shared/types';
 import { parseProblemEditorRoute } from '../features/problems/editorRoutes';
 
 /** 演示模式账号提示(仅作为输入框 placeholder,不再决定登录账号)。 */
-const DEMO_ACCOUNTS = '演示账号:super / 密码:admin123';
+// 演示账号参考（README/开发联调用）：super / 密码:admin123。登录页不再展示。
 
 type PageMeta = { title: string; crumb: string; capability?: Capability };
 
@@ -36,6 +40,8 @@ export function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  /** 站点公开信息（登录页品牌 / 菜单栏站名 / 维护模式 / 备案版权） */
+  const [site, setSite] = useState<PublicSiteInfo | null>(null);
 
   useEffect(() => {
     const onRouteChange = () => setRoute(currentAppRoute());
@@ -51,8 +57,31 @@ export function App() {
     });
   }, []);
 
+  // 站点公开信息：站点名/Logo/副标题/维护模式/备案版权（匿名接口；保存后经事件即时刷新）
   useEffect(() => {
-    if (!authChecked || currentUser || route.startsWith('/login') || !isKnownRoute(route) || canAccessAnonymously(route)) return;
+    const refreshSite = () => { api.publicSite().then(setSite).catch(() => {}); };
+    refreshSite();
+    window.addEventListener(SITE_CHANGED_EVENT, refreshSite);
+    return () => window.removeEventListener(SITE_CHANGED_EVENT, refreshSite);
+  }, []);
+
+  // 网站图标：随配置立即生效（未配置回退默认 /favicon.svg）
+  useEffect(() => {
+    const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (link) link.href = site?.faviconUrl?.trim() || '/favicon.svg';
+  }, [site?.faviconUrl]);
+
+  useEffect(() => {
+    // 未登录访问首页：去题库（公开默认落地页），不强跳登录页
+    if (route === '/' && !currentUser) {
+      navigate('/problems', { replace: true });
+      return;
+    }
+    if (!authChecked || currentUser
+        || route.startsWith('/login')
+        || route.startsWith('/forgot-password') || route.startsWith('/reset-password')
+        || route.startsWith('/register') || route.startsWith('/activate')
+        || !isKnownRoute(route) || canAccessAnonymously(route)) return;
     navigate('/login', { replace: true });
   }, [authChecked, currentUser, route]);
 
@@ -71,8 +100,29 @@ export function App() {
 
   if (!authChecked) return <EmptyState title="正在进入 EduOJ" detail="正在校验登录状态。" />;
 
+  // 维护模式：所有页面（含登录页）非超管一律显示维护公告；超管登录后可在系统设置关闭
+  if (site?.maintenance && (!currentUser || currentUser.role !== 'super')) {
+    return <MaintenancePage site={site} />;
+  }
+
   if (route.startsWith('/login')) {
-    return <><LoginPage onLogin={setCurrentUser} toast={toast} /><Toasts toasts={toasts} onClose={(id) => setToasts((items) => items.filter((item) => item.id !== id))} /></>;
+    return <><LoginPage onLogin={setCurrentUser} toast={toast} site={site} /><Toasts toasts={toasts} onClose={(id) => setToasts((items) => items.filter((item) => item.id !== id))} /></>;
+  }
+
+  // 忘记密码 / 重置密码 / 注册 / 激活：匿名独立页（token 来自邮件链接 query）
+  if (route.startsWith('/forgot-password')) {
+    return <><ForgotPasswordPage toast={toast} /><Toasts toasts={toasts} onClose={(id) => setToasts((items) => items.filter((item) => item.id !== id))} /></>;
+  }
+  if (route.startsWith('/reset-password')) {
+    const token = new URLSearchParams(route.split('?')[1] ?? '').get('token') ?? '';
+    return <><ResetPasswordPage token={token} toast={toast} /><Toasts toasts={toasts} onClose={(id) => setToasts((items) => items.filter((item) => item.id !== id))} /></>;
+  }
+  if (route.startsWith('/register')) {
+    return <><RegisterPage openRegister={site?.openRegister ?? false} toast={toast} /><Toasts toasts={toasts} onClose={(id) => setToasts((items) => items.filter((item) => item.id !== id))} /></>;
+  }
+  if (route.startsWith('/activate')) {
+    const token = new URLSearchParams(route.split('?')[1] ?? '').get('token') ?? '';
+    return <><ActivatePage token={token} toast={toast} /><Toasts toasts={toasts} onClose={(id) => setToasts((items) => items.filter((item) => item.id !== id))} /></>;
   }
 
   if (!isKnownRoute(route)) {
@@ -96,6 +146,17 @@ export function App() {
   // 1. 做题页(所有 scope: public / course / homework / exam / contest)
   const problemRoute = parseProblemRoute(route);
   if (problemRoute) {
+    // 越权防护：作业/考试/课程内题目须登录（题面与提交均不应匿名可见）；公开题与比赛题匿名可看题面
+    if (!currentUser && problemRoute.mode !== 'public' && problemRoute.mode !== 'contest') {
+      return (
+        <CardLike>
+          <Lock style={{ width: 40, height: 40, color: 'var(--wa)' }} />
+          <h2>请先登录</h2>
+          <p>作业、考试与课程内题目需要登录后查看和作答。</p>
+          <Button className="btn-primary" icon={<LogIn />} onClick={() => navigate('/login', { replace: true })}>前往登录</Button>
+        </CardLike>
+      );
+    }
     return (
       <>
         <AppShell
@@ -130,7 +191,11 @@ export function App() {
           ? <SubmissionsPage user={null} />
           : route.startsWith('/ranking')
             ? <RankingPage user={null} />
-            : renderPage(route, GUEST_USER, toast);
+            : route.startsWith('/courses/browse')
+              ? <CourseBrowsePage user={GUEST_USER} toast={toast} />
+              : route.startsWith('/profile')
+                ? <ProfilePage user={GUEST_USER} toast={toast} />
+                : renderPage(route, GUEST_USER, toast);
       return (
         <>
           <AppShell
@@ -170,18 +235,18 @@ export function App() {
       return (
         <>
           <AppShell user={currentUser} route={route} title="作业详情" crumb="学习" onLogout={logout} onSearch={(keyword) => toast('info', keyword ? `搜索：${keyword}` : '请输入搜索关键字')}>
-            <AssignmentDetailPage user={currentUser} courseId={courseId} assignmentId={subId} mode="homework" toast={toast} />
+            <AssignmentDetailPage user={currentUser} courseId={courseId} assignmentId={subId} toast={toast} />
           </AppShell>
           <Toasts toasts={toasts} onClose={(id) => setToasts((items) => items.filter((item) => item.id !== id))} />
         </>
       );
     }
     if (subType === 'exam' && subId) {
-      // /courses/:id/exam/:examId → 考试详情（真实后端，题目列表+入场）
+      // /courses/:id/exam/:examId → 考试详情（复用比赛详情壳考试模式，题目列表+入场+倒计时）
       return (
         <>
           <AppShell user={currentUser} route={route} title="考试详情" crumb="学习" onLogout={logout} onSearch={(keyword) => toast('info', keyword ? `搜索：${keyword}` : '请输入搜索关键字')}>
-            <AssignmentDetailPage user={currentUser} courseId={courseId} assignmentId={subId} mode="exam" toast={toast} />
+            <CourseExamDetailPage user={currentUser} courseId={courseId} examId={subId} toast={toast} />
           </AppShell>
           <Toasts toasts={toasts} onClose={(id) => setToasts((items) => items.filter((item) => item.id !== id))} />
         </>
@@ -227,10 +292,13 @@ const GUEST_USER: User = {
 };
 
 function canAccessAnonymously(route: string) {
+  if (route === '/') return true; // 首页：未登录重定向到题库（见 redirect effect）
   if (route.startsWith('/problems')) return true;
   if (route.startsWith('/contests') || route.startsWith('/contest/')) return true;
   if (route.startsWith('/ranking')) return true;
   if (route.startsWith('/submissions')) return true;
+  if (route.startsWith('/courses/browse')) return true; // 课程浏览列表（详情页保持需登录）
+  if (route.startsWith('/profile')) return true; // 他人公开主页（KPI/提交/题解均为公开数据）
   return false;
 }
 
@@ -239,11 +307,15 @@ function anonymousPageMeta(route: string): PageMeta {
   if (route.startsWith('/contests') || route.startsWith('/contest/')) return { title: '比赛', crumb: '学习' };
   if (route.startsWith('/ranking')) return { title: '排行榜', crumb: '学习' };
   if (route.startsWith('/submissions')) return { title: '提交中心', crumb: '学习' };
+  if (route.startsWith('/courses/browse')) return { title: '课程', crumb: '学习' };
+  if (route.startsWith('/profile')) return { title: '个人主页', crumb: '个人' };
   return { title: 'EduOJ', crumb: '学习' };
 }
 
 function isKnownRoute(route: string) {
   if (route === '/' || route === '/login') return true;
+  if (route.startsWith('/forgot-password') || route.startsWith('/reset-password')
+    || route.startsWith('/register') || route.startsWith('/activate')) return true;
   if (route.startsWith('/problems')) return true;
   if (route.startsWith('/contests') || route.startsWith('/contest/')) return true;
   if (route.startsWith('/courses') || route.startsWith('/course')) return true;
@@ -252,6 +324,8 @@ function isKnownRoute(route: string) {
   if (route.startsWith('/ranking')) return true;
   if (route.startsWith('/submissions')) return true;
   if (route.startsWith('/profile')) return true;
+  if (route.startsWith('/favorites')) return true;
+  if (route.startsWith('/notifications')) return true;
   if (route.startsWith('/teacher')) return true;
   if (route.startsWith('/admin')) return true;
   if (route.startsWith('/super')) return true;
@@ -269,6 +343,8 @@ function parseCourseRoute(route: string) {
   const parts = path.split('/').filter(Boolean);
   if (parts[0] !== 'courses' && parts[0] !== 'course') return null;
   if (!parts[1]) return null;
+  // 全部课程浏览目录页（/courses/browse），不当作课程详情
+  if (parts[1] === 'browse') return null;
   // 做题页(/courses/:id/problems/:pid、/courses/:id/homework/:hid/problems/:pid 等)不在此处处理
   if (parts.includes('problems')) return null;
   if (parts[2] === 'homework' && parts[3]) return { courseId: parts[1], subType: 'homework', subId: parts[3] };
@@ -327,18 +403,21 @@ function pageMeta(route: string): PageMeta {
   if (path.startsWith('/contests/') || path.startsWith('/contest/')) return { title: '比赛详情', crumb: '比赛', capability: 'contest.list.public' };
   if (path.startsWith('/contests')) return { title: '比赛', crumb: '学习', capability: 'contest.list.public' };
   if (path.startsWith('/homework')) return { title: '作业', crumb: '学习', capability: 'homework.read.joined' };
+  if (path === '/courses/browse') return { title: '全部课程', crumb: '学习', capability: 'course.read.joined' };
   if (path.startsWith('/course')) return { title: '我的课程', crumb: '学习', capability: 'course.read.joined' };
   if (path.startsWith('/courses/')) return { title: '课程详情', crumb: '学习', capability: 'course.read.joined' };
   if (path.startsWith('/ranking')) return { title: '排行榜', crumb: '学习' };
   if (path.startsWith('/submissions')) return { title: '提交中心', crumb: '学习' };
   if (path.startsWith('/profile')) return { title: '个人主页', crumb: '学习', capability: 'profile.read.own' };
+  if (path.startsWith('/favorites')) return { title: '我的收藏', crumb: '学习' };
+  if (path.startsWith('/notifications')) return { title: '通知中心', crumb: '学习' };
+
   if (path.startsWith('/teacher/problems/') && path.endsWith('/edit')) return { title: '编辑题目', crumb: '教师', capability: 'problem.course.create' };
   if (path === '/teacher/problems/new') return { title: '新建题目', crumb: '教师', capability: 'problem.course.create' };
   if (path.startsWith('/teacher/courses/') && path.includes('/assignments/')) return { title: '编辑作业', crumb: '教师', capability: 'homework.update.own' };
   if (path.startsWith('/teacher/courses/') && path.split('/').length > 3) return { title: '课程管理', crumb: '教师', capability: 'course.update.own' };
   if (path.startsWith('/teacher/courses')) return { title: '我的课程', crumb: '教师', capability: 'course.create.own' };
   if (path.startsWith('/teacher/problems')) return { title: '我的题目', crumb: '教师', capability: 'problem.course.create' };
-  if (path.startsWith('/teacher/homework')) return { title: '作业与批改', crumb: '教师', capability: 'homework.create.own' };
   if (path.startsWith('/admin/contests/') && path.includes('/problems/')) return { title: '编辑比赛题', crumb: '出题管理', capability: 'contest.create.own' };
   if (path.startsWith('/admin/problems/') && path.endsWith('/edit')) return { title: '编辑题目', crumb: '出题管理', capability: 'problem.create.own' };
   if (path === '/admin/problems/new') return { title: '新建题目', crumb: '出题管理', capability: 'problem.create.own' };
@@ -348,6 +427,7 @@ function pageMeta(route: string): PageMeta {
   if (path.startsWith('/super/contests/') && path.includes('/problems/')) return { title: '编辑比赛题', crumb: '超级管理员', capability: 'contest.manage.all' };
   if (path.startsWith('/super/problems/') && path.endsWith('/edit')) return { title: '编辑题目', crumb: '超级管理员', capability: 'problem.manage.all' };
   if (path.startsWith('/super/problems')) return { title: '全站题目', crumb: '超级管理员', capability: 'problem.manage.all' };
+  if (path.startsWith('/super/announcements')) return { title: '公告管理', crumb: '超级管理员', capability: 'system.config.manage' };
   if (path.startsWith('/super/contests')) return { title: '全站比赛', crumb: '超级管理员', capability: 'contest.manage.all' };
   if (path.startsWith('/super/courses/') && path.includes('/assignments/')) return { title: '编辑作业', crumb: '超级管理员', capability: 'course.manage.all' };
   if (path.startsWith('/super/courses/') && path.split('/').length > 3) return { title: '课程管理', crumb: '超级管理员', capability: 'course.manage.all' };
@@ -375,12 +455,20 @@ function renderPage(route: string, user: User, toast: (type: Toast['type'], mess
   if (path.startsWith('/problems')) return <ProblemsPage user={user} toast={toast} />;
   if (path.startsWith('/contests/') || path.startsWith('/contest/')) return <ContestDetailPage user={user} contestId={path.split('/')[2] || 'ct-week7'} toast={toast} />;
   if (path.startsWith('/contests')) return <ContestsPage user={user} toast={toast} />;
+  if (path === '/courses/browse') return <CourseBrowsePage user={user} toast={toast} />;
   if (path.startsWith('/courses')) return <CourseListPage user={user} toast={toast} />;
   if (path.startsWith('/course/')) return <CourseDetailPage user={user} courseId={path.split('/')[2] ?? ''} toast={toast} />;
   if (path.startsWith('/course')) return <CourseListPage user={user} toast={toast} />;
   if (path.startsWith('/ranking')) return <RankingPage user={user} />;
   if (path.startsWith('/submissions')) return <SubmissionsPage user={user} />;
-  if (path.startsWith('/profile')) return <ProfilePage user={user} />;
+  // 旧式独立作业/考试路由（提交中心跳转、历史链接）：课程内作业/考试须从课程进入，给出引导而非误挂工作台
+  if (path.startsWith('/homework') || path.startsWith('/homeworks')
+    || path.startsWith('/exam') || path.startsWith('/exams')) {
+    return <HomeworkExamRedirect />;
+  }
+  if (path.startsWith('/profile')) return <ProfilePage user={user} toast={toast} />;
+  if (path.startsWith('/favorites')) return <FavoritesPage user={user} toast={toast} />;
+  if (path.startsWith('/notifications')) return <NotificationsPage user={user} toast={toast} />;
   if (path.startsWith('/teacher/courses/') && path.includes('/assignments/')) {
     const parts = path.split('/');
     return <AssignmentEditPage user={user} toast={toast} courseId={parts[3] ?? ''} assignmentId={parts[5] ?? ''} />;
@@ -390,13 +478,13 @@ function renderPage(route: string, user: User, toast: (type: Toast['type'], mess
   if (path.startsWith('/teacher/courses/') && path.split('/').length > 3) return <CourseEditPage user={user} courseId={path.split('/')[3] ?? ''} toast={toast} />;
   if (path.startsWith('/teacher/courses')) return <TeacherCoursesPage user={user} toast={toast} />;
   if (path.startsWith('/teacher/problems')) return <TeacherProblemsPage user={user} toast={toast} />;
-  if (path.startsWith('/teacher/homework')) return <TeacherHomeworkPage user={user} toast={toast} />;
   if (path.startsWith('/admin/problems')) return <AdminProblemsPage user={user} toast={toast} />;
   if (path === '/admin/contests/new') return <ContestEditPage user={user} contestId="new" toast={toast} />;
   if (path.startsWith('/admin/contests/') && path.endsWith('/edit')) return <ContestEditPage user={user} contestId={path.split('/')[3] ?? ''} toast={toast} />;
   if (path.startsWith('/admin/contests')) return <AdminContestsPage user={user} toast={toast} />;
   if (path.startsWith('/super/users')) return <SuperUsersPage user={user} toast={toast} />;
   if (path.startsWith('/super/problems')) return <SuperProblemsPage user={user} toast={toast} />;
+  if (path.startsWith('/super/announcements')) return <AnnouncementManagePage user={user} toast={toast} />;
   if (path.startsWith('/super/contests/') && path.endsWith('/edit')) return <ContestEditPage user={user} contestId={path.split('/')[3] ?? ''} toast={toast} superMode />;
   if (path.startsWith('/super/contests')) return <AdminContestsPage user={user} toast={toast} superMode />;
   if (path.startsWith('/super/courses/') && path.includes('/assignments/')) {
@@ -436,11 +524,25 @@ function NotFoundPage() {
   );
 }
 
-function LoginPage({ onLogin, toast }: { onLogin: (user: User) => void; toast: (type: Toast['type'], message: string) => void }) {
-  const [username, setUsername] = useState('super');
-  const [password, setPassword] = useState('admin123');
+function LoginPage({ onLogin, toast, site }: {
+  onLogin: (user: User) => void;
+  toast: (type: Toast['type'], message: string) => void;
+  site: PublicSiteInfo | null;
+}) {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [loading, setLoading] = useState(false);
+  const brandName = site?.siteName?.trim() || 'EduOJ';
+  const brandParts = splitBrand(brandName);
+  const brandNameRef = useRef<HTMLSpanElement>(null);
+  const [brandSize, setBrandSize] = useState(17);
+  // 按登录页品牌区实际可用宽度计算站名字号（中文 1em / ASCII 0.62em），保证完整显示
+  useLayoutEffect(() => {
+    const brand = brandNameRef.current?.closest('.brand') as HTMLElement | null;
+    if (!brand) return;
+    setBrandSize(fitBrandFontSize(brandName, Math.max(200, brand.clientWidth - 30 - 10 - 2)));
+  }, [brandName]);
 
   /** 按用户主角色跳转对应工作台(05 §2.1:角色由账号决定,不由前端选择)。对齐 renderPage() 路由。 */
   function redirectForRole(role: Role) {
@@ -472,16 +574,20 @@ function LoginPage({ onLogin, toast }: { onLogin: (user: User) => void; toast: (
     <div className="login-page">
       <div className="login-card">
         <section className="login-intro">
-          <div className="brand"><span className="mark"><Braces /></span><span className="name">Edu<span>OJ</span></span></div>
-          <h1>在线评测与教学一体化平台</h1>
+          <div className="brand">
+            <span className="mark">{site?.logoUrl ? <img src={site.logoUrl} alt="logo" /> : <Braces />}</span>
+            <span className="name" ref={brandNameRef} style={{ fontSize: brandSize }}>
+              {brandParts.accent ? <><span>{brandParts.prefix}</span><span>{brandParts.accent}</span></> : brandParts.prefix}
+            </span>
+          </div>
+          <h1>{site?.subtitle?.trim() || '在线评测与教学一体化平台'}</h1>
           <p>从公开刷题、课程作业、比赛训练到教学统计，统一账号和统一权限边界。</p>
         </section>
         <section className="login-form">
           <h2>登录</h2>
-          <p className="muted">{DEMO_ACCOUNTS}</p>
           <div className="field">
             <label>账号</label>
-            <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="学号 / 用户名 / 邮箱" autoFocus />
+            <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="账号 / 邮箱" autoFocus />
           </div>
           <div className="field">
             <label>密码</label>
@@ -490,15 +596,38 @@ function LoginPage({ onLogin, toast }: { onLogin: (user: User) => void; toast: (
               <Button className="btn-ghost btn-icon" icon={<Eye />} onClick={() => setPasswordVisible(!passwordVisible)} />
             </div>
           </div>
-          <div className="flex items-center gap-10 mb-16">
-            <Lock style={{ color: 'var(--ink-3)' }} />
-            <span className="muted">演示账号已预填,可直接登录。</span>
-            <div className="sp" />
-            <a className="muted" href="/login">忘记密码？</a>
-          </div>
           <Button className="btn-primary btn-lg btn-block" disabled={loading} icon={<LogIn />} onClick={login}>{loading ? '登录中' : '登录'}</Button>
-          <Button className="btn-ghost btn-lg btn-block mt-12" icon={<Shield />} onClick={() => toast('info','SSO 接入中,请使用账号密码登录')}>使用校园统一身份认证登录</Button>
+          <Button className="btn-ghost btn-lg btn-block mt-12" icon={<Shield />} onClick={() => toast('info','SSO 接入开发中,请使用账号密码登录')}>使用校园统一身份认证登录</Button>
+          <div className="login-foot">
+            <a href="/forgot-password" onClick={(e) => { e.preventDefault(); navigate('/forgot-password'); }}>忘记密码？</a>
+            {site?.openRegister ? (
+              <>
+                <span className="dot">·</span>
+                <a href="/register" onClick={(e) => { e.preventDefault(); navigate('/register'); }}>注册账号</a>
+              </>
+            ) : null}
+          </div>
         </section>
+      </div>
+      {(site?.icp || site?.copyright) ? (
+        <footer className="login-meta">
+          {site.icp ? <span>{site.icp}</span> : null}
+          {site.copyright ? <span>{site.copyright}</span> : null}
+        </footer>
+      ) : null}
+    </div>
+  );
+}
+
+/** 维护模式页：site.maintenance 开启且非超管时展示（公告内容支持 Markdown） */
+function MaintenancePage({ site }: { site: PublicSiteInfo }) {
+  return (
+    <div className="login-page">
+      <div className="maintenance-card">
+        <span className="mark">{site.logoUrl ? <img src={site.logoUrl} alt="logo" /> : <Braces />}</span>
+        <h2>{site.siteName || '系统维护中'}</h2>
+        <RichText text={site.maintenanceNotice?.trim() || '平台正在进行维护升级，请稍后再试。'} />
+        <small className="muted">如有紧急问题，请联系平台管理员。</small>
       </div>
     </div>
   );
@@ -506,6 +635,21 @@ function LoginPage({ onLogin, toast }: { onLogin: (user: User) => void; toast: (
 
 function CardLike({ children }: { children: React.ReactNode }) {
   return <div className="card card-pad" style={{ maxWidth: 620, margin: '60px auto', textAlign: 'center', display: 'grid', gap: 12, justifyItems: 'center' }}>{children}</div>;
+}
+
+/** 旧式 /homework /exam 独立路由引导页：课程内作业/考试须从课程进入 */
+function HomeworkExamRedirect() {
+  return (
+    <CardLike>
+      <Braces style={{ width: 44, height: 44, color: 'var(--brand)' }} />
+      <h2>请从课程进入</h2>
+      <p>作业与考试在课程内进行，提交记录暂不支持直接跳回题目页。请先进入对应课程查看作业/考试。</p>
+      <div style={{ display: 'flex', gap: 12 }}>
+        <a className="btn btn-primary" href="/courses/browse">前往课程</a>
+        <a className="btn btn-ghost" href="/submissions">返回提交中心</a>
+      </div>
+    </CardLike>
+  );
 }
 
 function ShieldAlertIcon() {

@@ -1,7 +1,7 @@
-import { Check, Clock, Eye, Gauge, Radio, AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Check, Clock, Eye, Gauge, MonitorCheck, Radio } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../../../shared/api';
-import { Badge, Card, EmptyState } from '../../../../shared/ui';
+import { Badge, Card, CardHeader, EmptyState } from '../../../../shared/ui';
 
 interface ProctorCandidate {
   username?: string;
@@ -96,10 +96,11 @@ export function AssignmentProctorPanel({ assignmentId }: { assignmentId: string 
       </div>
 
       <Card>
-        <div className="flex justify-between items-center" style={{ marginBottom: 10 }}>
-          <span className="muted t-sm">考生实时状态</span>
-          <span className="muted t-xs">更新于 {fmtTime(data.updatedAt)}</span>
-        </div>
+        <CardHeader
+          title="考生实时状态"
+          icon={<MonitorCheck style={{ color: 'var(--brand)' }} />}
+          action={<span className="muted t-xs">更新于 {fmtTime(data.updatedAt)}</span>}
+        />
         {!rows.length ? (
           <EmptyState title="还没有考生入场" detail="学生进入考试后会在此实时显示。" />
         ) : (

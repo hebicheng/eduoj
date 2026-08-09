@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  Bookmark,
   Calendar,
   CheckCircle2,
-  Copy,
   Flame,
   GraduationCap,
   History,
@@ -12,30 +12,126 @@ import {
   PieChart,
   Send,
   Settings2,
-  Share2,
   Target,
+  Trash2,
   TrendingUp,
   Trophy,
+  Upload,
 } from 'lucide-react';
 import { Chart, registerables } from 'chart.js';
-import { api } from '../../shared/api';
+import { api, type UserPublicProfile } from '../../shared/api';
+import { navigate } from '../../shared/lib/router';
 import { Heatmap } from '../../shared/components/Heatmap';
+import { SubmissionDetailDrawer } from '../../shared/components/SubmissionDetailDrawer';
 import { SubmissionTable } from '../../shared/components/SubmissionTable';
-import { Badge, Button, Card, CardHeader, EmptyState, Modal } from '../../shared/ui';
-import type { Problem, RatingRecord, Submission, User, UserActivityPoint, UserStats, UserTopicMastery } from '../../shared/types';
+import { Avatar, Badge, Button, Card, CardHeader, EmptyState, Modal, roleName, useUpload } from '../../shared/ui';
+import type { Problem, RatingRecord, Role, Submission, User, UserActivityPoint, UserStats, UserTopicMastery } from '../../shared/types';
 
 Chart.register(...registerables);
 
-export function ProfilePage({ user }: { user: User }) {
+export function ProfilePage({ user, toast }: { user: User; toast: (type: 'success' | 'error' | 'info', message: string) => void }) {
+  // 查看他人：?userId= 且不同于自己 → 他人公开资料模式（无编辑/私密数据）
+  const targetId = (() => {
+    const t = new URLSearchParams(window.location.search).get('userId');
+    return t && t !== String(user.id) ? Number(t) : null;
+  })();
+  const isSelf = targetId == null;
+  const [publicProfile, setPublicProfile] = useState<UserPublicProfile | null>(null);
+  const [pubLoading, setPubLoading] = useState(false);
+  useEffect(() => {
+    if (isSelf) return;
+    setPubLoading(true);
+    // 他人公开主页：资料卡 + Rating 走势 + 最近公开提交 + 公开统计（热度图/难度分布/知识点掌握，均公开口径）
+    Promise.allSettled([
+      api.getUserProfile(targetId as number),
+      api.getUserRatingRecords(String(targetId)),
+      api.listSubmissions({ userId: targetId as number, pageNo: 1, pageSize: 8 }),
+      api.getUserStats(targetId as number),
+      api.getUserActivityHeatmap(targetId as number),
+      api.getUserTopicMastery(targetId as number),
+    ]).then(([profileRes, ratingRes, submissionRes, statsRes, heatmapRes, topicRes]) => {
+      if (profileRes.status === 'fulfilled') setPublicProfile(profileRes.value);
+      if (ratingRes.status === 'fulfilled' && Array.isArray(ratingRes.value)) setRatingRecords(ratingRes.value);
+      if (submissionRes.status === 'fulfilled') setSubs(submissionRes.value.data ?? []);
+      if (statsRes.status === 'fulfilled') setStats(statsRes.value);
+      if (heatmapRes.status === 'fulfilled') setHeatmapPoints(heatmapRes.value);
+      if (topicRes.status === 'fulfilled') setTopicMastery(topicRes.value);
+    }).finally(() => setPubLoading(false));
+  }, [isSelf, targetId]);
+
   const [subs, setSubs] = useState<Submission[]>([]);
+  const [selectedSubmission, setSelectedSubmission] = useState<Submission | null>(null);
   const [stats, setStats] = useState<UserStats | null>(null);
   const [heatmapPoints, setHeatmapPoints] = useState<UserActivityPoint[]>([]);
   const [topicMastery, setTopicMastery] = useState<UserTopicMastery[]>([]);
   const [ratingRecords, setRatingRecords] = useState<RatingRecord[]>([]);
+  /** 最近提交表格的题目字典（从提交行自带字段回退构造） */
+  const profileProblems = useMemo(() => {
+    const map = new Map<string, Problem>();
+    subs.forEach((s) => {
+      if (!map.has(s.problemId)) {
+        map.set(s.problemId, { id: s.problemId, title: s.problemTitle ?? s.problemId, difficulty: s.problemDifficulty } as Problem);
+      }
+    });
+    return Array.from(map.values());
+  }, [subs]);
   const [editOpen, setEditOpen] = useState(false);
-  const [shareOpen, setShareOpen] = useState(false);
-  const [profile, setProfile] = useState({ realName: user.realName, email: user.email, className: user.className || user.department || '' });
-  const shareLink = `${location.origin}/profile?user=${user.username}`;
+  const [saving, setSaving] = useState(false);
+  const [profile, setProfile] = useState({
+    realName: user.realName,
+    email: user.email,
+    className: user.className || user.department || '',
+    avatarUrl: user.avatarUrl ?? null,
+  });
+  const { uploading: avatarUploading, upload: uploadAvatar } = useUpload('avatar');
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+  const [pwd, setPwd] = useState({ old: '', next: '', confirm: '' });
+  const [pwdBusy, setPwdBusy] = useState(false);
+
+  const changePassword = async () => {
+    if (pwdBusy) return;
+    if (!pwd.old || !pwd.next) { toast('error', '请填写原密码与新密码'); return; }
+    if (pwd.next.length < 8) { toast('error', '新密码至少 8 位，需包含字母与数字'); return; }
+    if (pwd.next !== pwd.confirm) { toast('error', '两次输入的新密码不一致'); return; }
+    setPwdBusy(true);
+    try {
+      await api.changePassword(pwd.old, pwd.next);
+      setPwd({ old: '', next: '', confirm: '' });
+      toast('success', '密码已修改，其他设备已退出登录');
+    } catch (e) {
+      toast('error', e instanceof Error && e.message ? e.message : '修改失败，请重试');
+    } finally {
+      setPwdBusy(false);
+    }
+  };
+
+  const saveProfile = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await api.updateMe({
+        realName: profile.realName.trim(),
+        email: profile.email.trim() || undefined,
+        className: profile.className.trim() || undefined,
+        avatarUrl: profile.avatarUrl ?? undefined,
+      });
+      toast('success', '资料已保存');
+      setEditOpen(false);
+    } catch (e) {
+      toast('error', e instanceof Error && e.message ? e.message : '保存失败，请重试');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const onPickAvatar = () => avatarInputRef.current?.click();
+  const onAvatarFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const url = await uploadAvatar(file);
+    if (url) setProfile((old) => ({ ...old, avatarUrl: url }));
+  };
 
   const diffChartRef = useRef<HTMLCanvasElement>(null);
   const diffChartInstance = useRef<Chart | null>(null);
@@ -43,20 +139,21 @@ export function ProfilePage({ user }: { user: User }) {
   const topicChartInstance = useRef<Chart | null>(null);
 
   useEffect(() => {
-    Promise.all([
+    if (!isSelf) return;
+    Promise.allSettled([
       api.listSubmissions({ userId: user.id, pageNo: 1, pageSize: 8 }),
       api.getMyStats(),
       api.getMyActivityHeatmap(),
       api.getMyTopicMastery(),
-      api.getUserRatingRecords(user.id).catch(() => []),
+      api.getUserRatingRecords(user.id),
     ]).then(([submissionRes, statsRes, heatmapRes, topicRes, ratingRes]) => {
-      setSubs(submissionRes.data ?? []);
-      setStats(statsRes);
-      setHeatmapPoints(heatmapRes);
-      setTopicMastery(topicRes);
-      setRatingRecords(Array.isArray(ratingRes) ? ratingRes : []);
+      if (submissionRes.status === 'fulfilled') setSubs(submissionRes.value.data ?? []);
+      if (statsRes.status === 'fulfilled') setStats(statsRes.value);
+      if (heatmapRes.status === 'fulfilled') setHeatmapPoints(heatmapRes.value);
+      if (topicRes.status === 'fulfilled') setTopicMastery(topicRes.value);
+      if (ratingRes.status === 'fulfilled' && Array.isArray(ratingRes.value)) setRatingRecords(ratingRes.value);
     });
-  }, [user.id]);
+  }, [user.id, isSelf]);
 
   // 难度环形图
   useEffect(() => {
@@ -84,29 +181,122 @@ export function ProfilePage({ user }: { user: User }) {
     return () => { topicChartInstance.current?.destroy(); };
   }, [topicMastery]);
 
+  // 他人模式：公开资料卡 + 公开竞技数据（Rating 走势 / 最近公开提交），无编辑/私密数据
+  if (!isSelf) {
+    if (pubLoading && !publicProfile) return <EmptyState title="正在加载用户资料" detail="请稍候…" />;
+    if (!publicProfile) return <EmptyState title="用户不存在或已注销" detail="无法查看该用户的主页。" />;
+    return (
+      <div className="profile-page">
+        <Card className="mb-16">
+          <div className="phead">
+            <Avatar size="xxl" name={publicProfile.realName || publicProfile.username || ''} avatarText={publicProfile.avatarText ?? undefined} avatarUrl={publicProfile.avatarUrl ?? undefined} />
+            <div className="phead-id">
+              <div className="phead-nm">
+                <h2>{publicProfile.realName || publicProfile.username}</h2>
+                <span className="handle">@{publicProfile.username}</span>
+              </div>
+              <div className="phead-sub">
+                <span><GraduationCap />{publicProfile.className || '未设置班级'}</span>
+                <span className="dot-sep" />
+                <span><TrendingUp />Rating <b className="rate-big tier-purple">{publicProfile.rating ?? 0}</b></span>
+              </div>
+            </div>
+            <Badge tone="gray">{roleName(publicProfile.role as Role)}</Badge>
+          </div>
+          <div className="kstats">
+            <div className="k"><div className="v">{publicProfile.solved ?? 0}</div><div className="lab"><CheckCircle2 />已通过题目</div></div>
+            <div className="k"><div className="v">{publicProfile.submissions ?? 0}</div><div className="lab"><Send />提交次数</div></div>
+            <div className="k"><div className="v">{publicProfile.rating ?? 0}</div><div className="lab"><TrendingUp />Rating</div></div>
+            <div className="k"><div className="v">#{publicProfile.rank ?? 0}</div><div className="lab"><Medal />全校排名</div></div>
+          </div>
+        </Card>
+
+        {/* 提交热度图（公开刷题口径） */}
+        <Card className="mb-16">
+          <CardHeader title={`过去一年提交 ${(stats?.yearlySubmissions ?? 0).toLocaleString()} 次`} icon={<Activity style={{ color: 'var(--brand)' }} />} action={<Badge tone="gray"><Flame style={{ color: 'var(--tle)' }} />当前连续 {stats?.currentStreak ?? 0} 天</Badge>} />
+          <div className="card-bd">
+            <Heatmap
+              points={heatmapPoints}
+              totalLabel={`活跃 ${stats?.activeDaysPastYear ?? 0} 天 · 全年提交峰值 ${stats?.peakDailySubmissionsPastYear ?? 0} 次/日`}
+            />
+          </div>
+        </Card>
+
+        {/* Rating 走势（公开竞技数据） */}
+        <Card className="mb-16">
+          <CardHeader title="Rating 走势" icon={<LineChart style={{ color: 'var(--brand)' }} />} action={<Badge tone="gray">{ratingRecords.length ? `${ratingRecords.length} 条记录` : '暂无记录'}</Badge>} />
+          <div className="card-bd">
+            {ratingRecords.length === 0 ? (
+              <EmptyState title="暂无 Rating 历史数据" detail="rated 比赛终榜确认后会生成记录。" />
+            ) : (
+              <table className="table">
+                <thead><tr><th>时间</th><th>比赛</th><th>名次</th><th>变化</th><th>之后</th></tr></thead>
+                <tbody>
+                  {ratingRecords.map((rec) => (
+                    <tr key={rec.id}>
+                      <td className="muted t-sm">{rec.settledAt ? new Date(rec.settledAt).toLocaleString() : '-'}</td>
+                      <td><a href={`/contests/${rec.contestId}`}>{rec.contestId}</a></td>
+                      <td className="mono">#{rec.rankInContest ?? '-'}</td>
+                      <td className="num">{rec.delta > 0 ? `+${rec.delta}` : rec.delta}</td>
+                      <td className="num">{rec.after}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </Card>
+
+        {/* 难度分布 + 知识点掌握（公开口径） */}
+        <div className="charts-2 mb-16">
+          <Card>
+            <CardHeader title="题目难度分布" icon={<PieChart style={{ color: 'var(--brand)' }} />} />
+            <div className="card-bd"><div className="chart-box"><canvas ref={diffChartRef} /></div></div>
+          </Card>
+          <Card>
+            <CardHeader title="知识点掌握" icon={<Target style={{ color: 'var(--brand)' }} />} />
+            <div className="card-bd"><div className="chart-box tall"><canvas ref={topicChartRef} /></div></div>
+          </Card>
+        </div>
+
+        {/* 最近公开提交（他人提交详情仅本人可见，列表展示公开刷题记录） */}
+        <Card>
+          <CardHeader title="最近提交" icon={<History style={{ color: 'var(--brand)' }} />} />
+          <SubmissionTable
+            submissions={subs}
+            problems={profileProblems}
+            showUser={false}
+            showFilters={false}
+            onRowClick={() => {}}
+            currentUser={user}
+          />
+        </Card>
+      </div>
+    );
+  }
+
   return (
     <div className="profile-page">
       {/* Profile header */}
       <Card className="mb-16">
         <div className="phead">
-          <span className="avatar xl">{user.avatarText}</span>
+          <Avatar size="xxl" name={user.realName || user.username} avatarText={user.avatarText} avatarUrl={user.avatarUrl} />
           <div className="phead-id">
             <div className="phead-nm">
               <h2>{profile.realName}</h2>
-              <span className="tier-pill">专家 · 紫</span>
               <span className="handle">@{user.username}</span>
             </div>
             <div className="phead-sub">
-              <span><GraduationCap />{profile.className}</span>
+              <span><GraduationCap />{profile.className || '未设置班级'}</span>
               <span className="dot-sep" />
-              <span><Calendar />加入于 2023-09-12</span>
+              <span><Calendar />加入于 {user.registeredAt ? new Date(user.registeredAt).toLocaleDateString() : '-'}</span>
               <span className="dot-sep" />
               <span><TrendingUp />Rating <b className="rate-big tier-purple">{stats?.rating ?? user.rating}</b></span>
             </div>
           </div>
           <div className="flex gap-8">
-            <Button className="btn-ghost btn-sm" icon={<Settings2 />} onClick={() => setEditOpen(true)}>编辑资料</Button>
-            <Button className="btn-soft btn-sm" icon={<Share2 />} onClick={() => setShareOpen(true)}>分享</Button>
+            <Button className="btn-ghost btn-sm" icon={<Bookmark />} onClick={() => navigate('/favorites')}>我的收藏</Button>
+            <Button className="btn-soft btn-sm" icon={<Settings2 />} onClick={() => setEditOpen(true)}>编辑资料</Button>
           </div>
         </div>
         <div className="kstats">
@@ -165,46 +355,63 @@ export function ProfilePage({ user }: { user: User }) {
         </Card>
       </div>
 
-      {/* Recent submissions — 复用公共组件 */}
-      <SubmissionsCard subs={subs} />
+      {/* Recent submissions — 复用全局提交组件（点行看详情抽屉） */}
+      <Card>
+        <CardHeader title="最近提交" icon={<History style={{ color: 'var(--brand)' }} />} />
+        <SubmissionTable
+          submissions={subs}
+          problems={profileProblems}
+          showUser={false}
+          showFilters={false}
+          onRowClick={setSelectedSubmission}
+          currentUser={user}
+        />
+      </Card>
+      <SubmissionDetailDrawer submission={selectedSubmission} onClose={() => setSelectedSubmission(null)} currentUser={user} />
 
-      <Modal title="编辑资料" open={editOpen} onClose={() => setEditOpen(false)} footer={<Button className="btn-primary" onClick={() => setEditOpen(false)}>保存资料</Button>}>
-        <div className="grid">
+      <Modal
+        title="编辑资料"
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        footer={
+          <Button className="btn-primary" disabled={saving} onClick={saveProfile}>
+            {saving ? '保存中…' : '保存资料'}
+          </Button>
+        }
+      >
+        <div className="avatar-edit mb-12">
+          <Avatar size="lg" name={profile.realName || user.realName} avatarText={user.avatarText} avatarUrl={profile.avatarUrl} />
+          <div className="avatar-edit-info">
+            <div className="avatar-edit-btns">
+              <Button className="btn-soft btn-sm" icon={<Upload />} disabled={avatarUploading} onClick={onPickAvatar}>
+                {avatarUploading ? '上传中…' : profile.avatarUrl ? '更换头像' : '上传头像'}
+              </Button>
+              {profile.avatarUrl ? (
+                <Button className="btn-ghost btn-sm" icon={<Trash2 />} onClick={() => setProfile((old) => ({ ...old, avatarUrl: null }))}>移除头像</Button>
+              ) : null}
+            </div>
+            <span className="muted t-sm">支持 JPG / PNG / WebP，≤ 2MB，展示为圆形</span>
+          </div>
+          <input ref={avatarInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden onChange={onAvatarFile} />
+        </div>
+        <div className="profile-edit-fields">
           <div className="field"><label>姓名</label><input className="input" value={profile.realName} onChange={(event) => setProfile((old) => ({ ...old, realName: event.target.value }))} /></div>
           <div className="field"><label>邮箱</label><input className="input" value={profile.email} onChange={(event) => setProfile((old) => ({ ...old, email: event.target.value }))} /></div>
           <div className="field"><label>班级 / 院系</label><input className="input" value={profile.className} onChange={(event) => setProfile((old) => ({ ...old, className: event.target.value }))} /></div>
         </div>
-      </Modal>
-      <Modal title="分享个人主页" open={shareOpen} onClose={() => setShareOpen(false)} footer={<Button className="btn-primary" icon={<Copy />} onClick={() => setShareOpen(false)}>复制完成</Button>}>
-        <p className="muted-2 mb-12">mock 环境已生成可分享链接。</p>
-        <div className="copy-box">{shareLink}</div>
+        <div className="pwd-section">
+          <div className="pwd-title">修改密码</div>
+          <div className="profile-edit-fields">
+            <div className="field"><label>原密码</label><input className="input" type="password" autoComplete="current-password" value={pwd.old} onChange={(e) => setPwd((old) => ({ ...old, old: e.target.value }))} /></div>
+            <div className="field"><label>新密码</label><input className="input" type="password" autoComplete="new-password" value={pwd.next} onChange={(e) => setPwd((old) => ({ ...old, next: e.target.value }))} placeholder="至少 8 位，含字母与数字" /></div>
+            <div className="field"><label>确认新密码</label><input className="input" type="password" autoComplete="new-password" value={pwd.confirm} onChange={(e) => setPwd((old) => ({ ...old, confirm: e.target.value }))} onKeyDown={(e) => e.key === 'Enter' && changePassword()} /></div>
+          </div>
+          <div className="pwd-actions">
+            <Button className="btn-ghost btn-sm" disabled={pwdBusy} onClick={changePassword}>{pwdBusy ? '提交中…' : '更新密码'}</Button>
+            <span className="t-sm muted">修改成功后其他设备将自动退出登录</span>
+          </div>
+        </div>
       </Modal>
     </div>
-  );
-}
-
-/** 最近提交卡片 — 复用公共 SubmissionTable 组件（无用户列、无筛选，纯展示） */
-function SubmissionsCard({ subs }: { subs: Submission[] }) {
-  const problems = useMemo(() => {
-    const map = new Map<string, Problem>();
-    subs.forEach((s) => {
-      if (!map.has(s.problemId)) {
-        map.set(s.problemId, { id: s.problemId, title: s.problemTitle ?? s.problemId, difficulty: s.problemDifficulty } as Problem);
-      }
-    });
-    return Array.from(map.values());
-  }, [subs]);
-
-  return (
-    <Card>
-      <CardHeader title="最近提交" icon={<History style={{ color: 'var(--brand)' }} />} />
-      <SubmissionTable
-        submissions={subs}
-        problems={problems}
-        showUser={false}
-        showFilters={false}
-        onRowClick={() => {}}
-      />
-    </Card>
   );
 }

@@ -6,8 +6,10 @@ export type ProblemEditorRoute = {
   manageScope?: 'teacher' | 'admin';
   createContext?: {
     kind: 'asset' | 'context';
-    sourceContextType?: 'contest';
+    sourceContextType?: 'contest' | 'homework' | 'exam' | 'course';
     sourceContextId?: string;
+    /** 课程上下文：作业/考试所属课程（用于返回课程编辑页） */
+    courseId?: string;
     displayIndex?: string;
     practiceMode?: 'acm' | 'oi';
   };
@@ -43,6 +45,33 @@ export function buildContestProblemCreatePath(scope: 'admin' | 'super', contestI
 
 export function buildContestProblemEditPath(scope: 'admin' | 'super', contestId: string, problemId: string) {
   return `/${scope}/contests/${contestId}/problems/${problemId}/edit`;
+}
+
+/** 作业/考试内新建题目（课程上下文，对齐比赛 buildContestProblemCreatePath） */
+export function buildAssignmentProblemCreatePath(
+  scope: 'teacher' | 'super',
+  courseId: string,
+  assignmentId: string,
+  type: 'homework' | 'exam',
+  displayIndex?: string,
+  practiceMode: 'acm' | 'oi' = 'oi',
+) {
+  const params = new URLSearchParams();
+  params.set('type', type);
+  if (displayIndex) params.set('label', displayIndex);
+  if (practiceMode) params.set('mode', practiceMode);
+  return `/${scope}/courses/${courseId}/assignments/${assignmentId}/problems/new?${params.toString()}`;
+}
+
+/** 作业/考试内编辑题目（课程上下文） */
+export function buildAssignmentProblemEditPath(
+  scope: 'teacher' | 'super',
+  courseId: string,
+  assignmentId: string,
+  problemId: string,
+  type: 'homework' | 'exam',
+) {
+  return `/${scope}/courses/${courseId}/assignments/${assignmentId}/problems/${problemId}/edit?type=${type}`;
 }
 
 export function parseProblemEditorRoute(route: string): ProblemEditorRoute | null {
@@ -95,6 +124,43 @@ export function parseProblemEditorRoute(route: string): ProblemEditorRoute | nul
           kind: 'context',
           sourceContextType: 'contest',
           sourceContextId: contestId,
+          practiceMode: undefined,
+        },
+      };
+    }
+  }
+
+  // 课程上下文：/teacher|super/courses/:cid/assignments/:aid/problems/(new|:pid/edit)
+  if ((parts[0] === 'teacher' || parts[0] === 'super') && parts[1] === 'courses' && parts[3] === 'assignments' && parts[5] === 'problems') {
+    const scope = parts[0];
+    const courseId = parts[2];
+    const assignmentId = parts[4];
+    const type: 'homework' | 'exam' = search.get('type') === 'exam' ? 'exam' : 'homework';
+    if (parts[6] === 'new') {
+      return {
+        scope,
+        problemId: null,
+        manageScope: scope === 'super' ? undefined : 'teacher',
+        createContext: {
+          kind: 'context',
+          sourceContextType: type,
+          sourceContextId: assignmentId,
+          courseId,
+          displayIndex: search.get('label') ?? undefined,
+          practiceMode: search.get('mode') === 'oi' || search.get('mode') === 'ioi' ? 'oi' : 'acm',
+        },
+      };
+    }
+    if (parts[7] === 'edit') {
+      return {
+        scope,
+        problemId: parts[6],
+        manageScope: scope === 'super' ? undefined : 'teacher',
+        createContext: {
+          kind: 'context',
+          sourceContextType: type,
+          sourceContextId: assignmentId,
+          courseId,
           practiceMode: undefined,
         },
       };

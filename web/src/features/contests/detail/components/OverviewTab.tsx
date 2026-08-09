@@ -1,4 +1,4 @@
-import { Calendar, ListChecks, Timer, Trophy, Users } from 'lucide-react';
+import { Calendar, GraduationCap, ListChecks, Timer, Trophy, Users } from 'lucide-react';
 import { Card, CardHeader, RichText } from '../../../../shared/ui';
 import type { Contest } from '../../../../shared/types';
 import { formatContestPeriod } from '../../utils/contest';
@@ -40,7 +40,7 @@ function Detail({ icon, label, value }: { icon: React.ReactNode; label: string; 
   );
 }
 
-export function OverviewTab({ contest }: { contest: Contest }) {
+export function OverviewTab({ contest, action }: { contest: Contest; action?: React.ReactNode }) {
   const format = FORMAT_RULES[contest.format] ?? { name: contest.format, rules: [] };
   const competitive = contest.competitive;
   const freeze = competitive?.freeze;
@@ -77,15 +77,19 @@ export function OverviewTab({ contest }: { contest: Contest }) {
           </Card>
         ) : null}
       </div>
-      <Card className="card-pad">
-        <div className="sec-h">比赛信息</div>
-        <div className="contest-info-list">
-          <Detail icon={<Calendar />} label="比赛时间" value={formatContestPeriod(contest.startAt, contest.endAt)} />
-          <Detail icon={<Timer />} label="赛制" value={format.name} />
-          <Detail icon={<Users />} label="参赛人数" value={contest.participants} />
-          <Detail icon={<Trophy />} label="可见性" value={contest.visibility === 'password' ? '口令赛' : contest.visibility === 'private' ? '私有赛' : '公开赛'} />
-        </div>
-      </Card>
+      <div className="flex col gap-16">
+        {action ? <div>{action}</div> : null}
+        <Card className="card-pad">
+          <div className="sec-h">比赛信息</div>
+          <div className="contest-info-list">
+            <Detail icon={<Calendar />} label="比赛时间" value={formatContestPeriod(contest.startAt, contest.endAt)} />
+            <Detail icon={<Timer />} label="赛制" value={format.name} />
+            <Detail icon={<Users />} label="参赛人数" value={contest.participants} />
+            <Detail icon={<Trophy />} label="可见性" value={contest.visibility === 'password' ? '口令赛' : contest.visibility === 'private' ? '私有赛' : '公开赛'} />
+            {contest.examMode ? <Detail icon={<GraduationCap />} label="考试模式" value="启用" /> : null}
+          </div>
+        </Card>
+      </div>
     </div>
   );
 }

@@ -1,8 +1,10 @@
-import { ChevronLeft, ChevronRight, FilePlus2, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FilePlus2, ListPlus, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../../../shared/api';
-import { Badge, Button, Card, Drawer, EmptyState } from '../../../../shared/ui';
+import { navigate } from '../../../../shared/lib/router';
+import { Badge, Button, Card, CardHeader, Drawer, EmptyState } from '../../../../shared/ui';
 import type { AssignmentProblem, Problem } from '../../../../shared/types';
+import { buildAssignmentProblemCreatePath } from '../../../problems/editorRoutes';
 import type { ToastFn } from '../types';
 
 const PAGE_SIZE = 10;
@@ -17,25 +19,42 @@ function totalPagesOf(total: number) {
 
 function paginationItems(page: number, totalPages: number): Array<number | 'ellipsis'> {
   if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
-  return [1, 2, 3, 'ellipsis', totalPages].filter((v, i, arr) => arr.indexOf(v) === i);
+  return [1, 2, 3, 'ellipsis' as const, totalPages];
 }
 
-/** 题目配置：列表 + 题库导入 Drawer（从 assignmentManage ProblemsTab 迁移） */
+/** 计分模式徽标：OI=按测试点部分分，ACM=全对满分/否则 0 分 */
+function ProblemModeBadge({ mode }: { mode?: string }) {
+  const oi = mode === 'oi';
+  return (
+    <span title={oi ? 'OI 模式：按测试点部分分累计' : 'ACM 模式：全部测试点通过得满分，否则 0 分'}>
+      <Badge tone={oi ? 'pe' : 'brand'}>{oi ? 'OI' : 'ACM'}</Badge>
+    </span>
+  );
+}
+
+/** 题目配置：列表 + 题库导入 Drawer（对齐比赛 ContestProblemsEditor：card-hd + 新建题目；显示计分模式） */
 export function AssignmentProblemsEditor({
+  courseId,
   assignmentId,
+  assignmentType,
   problems,
   canManage,
+  superMode = false,
   toast,
   reload,
 }: {
+  courseId: string;
   assignmentId: string;
+  assignmentType: 'homework' | 'exam';
   problems: AssignmentProblem[];
   canManage: boolean;
+  superMode?: boolean;
   toast: ToastFn;
   reload: () => void;
 }) {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [libraryTab, setLibraryTab] = useState<'public' | 'private'>('public');
+  const [modeFilter, setModeFilter] = useState<'all' | 'acm' | 'oi'>('all');
   const [page, setPage] = useState(1);
   const [items, setItems] = useState<Problem[]>([]);
   const [total, setTotal] = useState(0);
@@ -47,14 +66,16 @@ export function AssignmentProblemsEditor({
   useEffect(() => {
     if (!libraryOpen) return;
     setLoading(true);
+    const base = { pageNo: page, pageSize: PAGE_SIZE };
+    const modeQuery = modeFilter === 'all' ? {} : { practiceMode: modeFilter as 'acm' | 'oi' };
     const query = libraryTab === 'public'
-      ? { pageNo: page, pageSize: PAGE_SIZE, assetScope: 'public' as const }
-      : { pageNo: page, pageSize: PAGE_SIZE, owner: 'mine' as const, manageScope: 'admin' as const, assetScope: 'personal' as const };
+      ? { ...base, ...modeQuery, assetScope: 'public' as const }
+      : { ...base, ...modeQuery, owner: 'mine' as const, manageScope: 'admin' as const, assetScope: 'personal' as const };
     api.listProblemsPage(query)
       .then((res) => { setItems(res.data ?? []); setTotal(res.page?.total ?? res.data.length); })
       .catch(() => { toast('error', '题库加载失败'); setItems([]); setTotal(0); })
       .finally(() => setLoading(false));
-  }, [libraryOpen, libraryTab, page]);
+  }, [libraryOpen, libraryTab, modeFilter, page]);
 
   const importAsset = async (problem: Problem) => {
     const idInt = problem.idInt ?? (Number(problem.id.replace(/\D/g, '')) || 0);
@@ -71,43 +92,64 @@ export function AssignmentProblemsEditor({
 
   const totalPages = totalPagesOf(total);
 
+  const openCreate = () => {
+    const scope = superMode ? 'super' : 'teacher';
+    navigate(buildAssignmentProblemCreatePath(scope, courseId, assignmentId, assignmentType, nextLabel(problems.length), 'oi'));
+  };
+
   return (
     <div className="flex col gap-16">
       <Card>
-        <div className="flex justify-between" style={{ alignItems: 'center', marginBottom: 10 }}>
-          <span className="muted t-sm">共 {problems.length} 题（分值随题目测试样例自动同步）</span>
-          {canManage ? (
-            <Button className="btn-sm btn-ghost" icon={<FilePlus2 />} onClick={() => { setLibraryOpen(true); setPage(1); }}>题库导入</Button>
-          ) : null}
+        <CardHeader
+          title="当前题目"
+          icon={<ListPlus style={{ color: 'var(--brand)' }} />}
+          action={(
+            <>
+              <span className="muted t-sm">{problems.length} 道题</span>
+              {canManage ? (
+                <>
+                  <Button className="btn-sm btn-ghost" icon={<FilePlus2 />} onClick={() => { setLibraryOpen(true); setPage(1); }}>题库导入</Button>
+                  <Button className="btn-sm btn-primary" icon={<Plus />} onClick={openCreate}>新建题目</Button>
+                </>
+              ) : null}
+            </>
+          )}
+        />
+        <div className="contest-problem-table-wrap">
+          {problems.length ? (
+            <table className="table">
+              <thead><tr>
+                <th style={{ width: 56 }}>题号</th>
+                <th>题目</th>
+                <th style={{ width: 80 }}>模式</th>
+                <th style={{ width: 90 }}>满分</th>
+                <th style={{ width: 64 }} />
+              </tr></thead>
+              <tbody>
+                {problems.map((p, i) => (
+                  <tr key={i}>
+                    <td className="muted">{p.label}</td>
+                    <td>{p.title || `题目 ${p.label}`}</td>
+                    <td><ProblemModeBadge mode={p.practiceMode} /></td>
+                    <td>
+                      <span className="badge ghost">{p.score ?? 100} 分</span>
+                    </td>
+                    <td>
+                      {canManage ? (
+                        <div className="row-actions">
+                          <Button className="btn-icon btn-sm btn-ghost" icon={<Trash2 />} title="移除"
+                            onClick={async () => { await api.removeAssignmentProblem(assignmentId, p.problemId); toast('success', '已移除'); reload(); }} />
+                        </div>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <EmptyState title="还没有题目" detail="点击右上角「题库导入」从公共/私有题库添加题目，或「新建题目」直接出题；配置完成后即可发布。" />
+          )}
         </div>
-        {problems.length ? (
-          <table className="table">
-            <thead><tr><th style={{ width: 56 }}>题号</th><th>题目</th><th style={{ width: 90 }}>满分</th><th style={{ width: 64 }} /></tr></thead>
-            <tbody>
-              {problems.map((p, i) => (
-                <tr key={i}>
-                  <td className="num muted">{p.label}</td>
-                  <td>{p.title || '—'}</td>
-                  <td>
-                    {typeof p.score === 'number' ? (
-                      <span className="badge ghost">{p.score} 分</span>
-                    ) : <span className="muted t-sm">—</span>}
-                  </td>
-                  <td>
-                    {canManage ? (
-                      <div className="row-actions">
-                        <Button className="btn-icon btn-sm btn-ghost" icon={<Trash2 />} title="移除"
-                          onClick={async () => { await api.removeAssignmentProblem(assignmentId, p.problemId); toast('success', '已移除'); reload(); }} />
-                      </div>
-                    ) : null}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : (
-          <EmptyState title="还没有题目" detail="点击「题库导入」从公共题库或私有题库添加题目，之后即可发布。" />
-        )}
       </Card>
 
       <Drawer open={libraryOpen} onClose={() => setLibraryOpen(false)} title="题库导入" half>
@@ -118,6 +160,14 @@ export function AssignmentProblemsEditor({
               <button className={libraryTab === 'private' ? 'active' : ''} onClick={() => { setLibraryTab('private'); setPage(1); }}>私有题库</button>
             </div>
             <span className="muted t-sm">导入后生成独立题目，分值随测试样例自动同步。</span>
+          </div>
+          <div className="toolbar">
+            <div className="tabs contest-manage-tabs">
+              <button className={modeFilter === 'all' ? 'active' : ''} onClick={() => { setModeFilter('all'); setPage(1); }}>全部</button>
+              <button className={modeFilter === 'acm' ? 'active' : ''} onClick={() => { setModeFilter('acm'); setPage(1); }}>ACM</button>
+              <button className={modeFilter === 'oi' ? 'active' : ''} onClick={() => { setModeFilter('oi'); setPage(1); }}>OI</button>
+            </div>
+            <span className="muted t-sm">ACM 题全对满分/否则 0 分；OI 题按测试点部分分</span>
           </div>
           <Card>
             <div className="card-hd">
@@ -147,6 +197,7 @@ export function AssignmentProblemsEditor({
                           <small className="mono">{problem.id} · {problem.difficulty}</small>
                         </span>
                         <div className="problem-pill-row">
+                          <ProblemModeBadge mode={problem.practiceMode} />
                           <Badge tone={imported ? 'ac' : 'gray'}>{imported ? '已导入' : busy ? '导入中' : '导入'}</Badge>
                         </div>
                       </button>
@@ -168,8 +219,8 @@ export function AssignmentProblemsEditor({
               </>
             ) : (
               <EmptyState
-                title={libraryTab === 'public' ? '公共题库暂无可导入题目' : '私有题库暂无可导入题目'}
-                detail={libraryTab === 'public' ? '公开审核通过并发布的题目会出现在这里。' : '先在我的题目中准备题目，再导入到作业/考试。'}
+                title={modeFilter === 'all' ? (libraryTab === 'public' ? '公共题库暂无可导入题目' : '私有题库暂无可导入题目') : `暂无可导入的 ${modeFilter === 'oi' ? 'OI' : 'ACM'} 题目`}
+                detail="公开审核通过并发布的题目会出现在这里；可切换计分模式筛选。"
               />
             )}
           </Card>

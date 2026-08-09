@@ -1,7 +1,8 @@
-import { MessageSquare, Pencil, Send } from 'lucide-react';
+import { Lock, MessageSquare, Pencil, Send } from 'lucide-react';
 import { useState } from 'react';
 import type { Discussion, User } from '../../../shared/types';
 import { Badge, Button, MarkdownToolbarEditor } from '../../../shared/ui';
+import { navigate } from '../../../shared/lib/router';
 import { DiscussionCard } from './DiscussionCard';
 
 /** 讨论 tab(社区,FR-P0222)。lc-section 风格对齐其他 tab */
@@ -57,8 +58,15 @@ export function DiscussionPanel(props: {
         <span className="badge gray"><MessageSquare width={12} height={12} />{discussions.length}</span>
       </div>
 
-      {/* Composer:有讨论时折叠,点击展开;无讨论时直接显示 */}
-      {expandComposer ? (
+      {/* Composer:游客不可评论（显示登录提示）；登录用户有讨论时折叠、无讨论直接显示 */}
+      {user.id === '__guest__' ? (
+        <div className="discussion-guest-tip">
+          <Lock size={14} style={{ color: 'var(--ink-3)' }} />
+          <span>登录后可参与讨论</span>
+          <div className="sp" />
+          <Button className="btn-primary btn-sm" onClick={() => navigate('/login', { replace: true })}>去登录</Button>
+        </div>
+      ) : expandComposer ? (
         <div className="discussion-composer">
           <div className="composer-avatar"><span className="avatar sm">{user.avatarText}</span></div>
           <div className="composer-body">

@@ -1,10 +1,12 @@
-import { Eye, EyeOff, FileText, Plus, ShieldCheck, SquarePen, Upload, X } from 'lucide-react';
+import { Eye, EyeOff, FileText, Layers, Plus, ShieldCheck, SquarePen, Tags, Upload, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
-import { Button, Card, EmptyState, Pagination, SearchBox } from '../../shared/ui';
+import { FilterSelect } from '../../shared/components/FilterSelect';
+import { Button, Card, CardHeader, EmptyState, Pagination, SearchBox, TagList, useSearchKeywordState } from '../../shared/ui';
 import type { Problem, User } from '../../shared/types';
 import { problemCanonicalId } from '../../shared/lib/problemIdentity';
+import { TagManageModal } from './components/TagManageModal';
 import {
   ProblemIdentityCell,
   ProblemMetric,
@@ -31,22 +33,42 @@ interface Props {
  * 所有差异点由 config 驱动：能力（capabilities）、KPI（metrics）、
  * 第 4 列（renderDomainCell）等。
  */
+
+/** URL ?tab= 初始化（通知深链跳转：/admin/problems?tab=public 等）；tab 切换回写 URL */
+type SuperTab = 'all' | 'public' | 'teacher' | 'admin' | 'review';
+type PortfolioTab = 'all' | 'personal' | 'public' | 'review';
+const SUPER_TABS = ['all', 'public', 'teacher', 'admin', 'review'];
+const PORTFOLIO_TABS = ['all', 'personal', 'public', 'review'];
+function tabFromUrl<T extends string>(valid: readonly string[], fallback: T): T {
+  const t = new URLSearchParams(window.location.search).get('tab');
+  return t && valid.includes(t) ? t as T : fallback;
+}
+
 export function ManageProblems({ config, user, toast }: Props) {
   const { capabilities, metrics } = config;
-  const [superTab, setSuperTab] = useState<'all' | 'public' | 'teacher' | 'admin' | 'review'>('all');
-  const [portfolioTab, setPortfolioTab] = useState<'all' | 'personal' | 'public' | 'review'>('all');
+  const [superTab, setSuperTab] = useState<SuperTab>(() => tabFromUrl(SUPER_TABS, 'all'));
+  const [portfolioTab, setPortfolioTab] = useState<PortfolioTab>(() => tabFromUrl(PORTFOLIO_TABS, 'all'));
+  const changeTab = (tab: SuperTab | PortfolioTab) => {
+    if (config.scope === 'super') setSuperTab(tab as SuperTab); else setPortfolioTab(tab as PortfolioTab);
+    const url = new URL(window.location.href);
+    if (tab === 'all') url.searchParams.delete('tab'); else url.searchParams.set('tab', tab);
+    window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+  };
+  const [tagManageOpen, setTagManageOpen] = useState(false);
   // docs/19：服务端分页 + 搜索（tab 维度由后端过滤，KPI/tab 计数由后端 counts 聚合）
   const activeTab = config.scope === 'super' ? superTab : portfolioTab;
-  const [searchKeyword, setSearchKeyword] = useState('');
+  const { inputValue: searchInput, keyword: searchKeyword, setInputValue: setSearchInput, commitKeyword: commitSearchKeyword } = useSearchKeywordState();
+  const [difficulty, setDifficulty] = useState('all');
   const [page, setPage] = useState(1);
   const pageSize = 20;
   const logic = useManageProblems(user, toast, config.routeOwner, config.manageScope, {
     tab: activeTab,
     search: searchKeyword,
+    difficulty: difficulty === 'all' ? undefined : difficulty,
     pageNo: page,
     pageSize,
   });
-  useEffect(() => { setPage(1); }, [superTab, portfolioTab, searchKeyword]);
+  useEffect(() => { setPage(1); }, [superTab, portfolioTab, searchKeyword, difficulty]);
   const superPublicCount = logic.publicCount;
   const superTeacherCount = logic.teacherCount;
   const superAdminCount = logic.adminCount;
@@ -90,7 +112,10 @@ export function ManageProblems({ config, user, toast }: Props) {
           <p>{config.subtitle}</p>
         </div>
         {config.scope === 'super' ? (
-          <Button className="btn-ghost btn-sm" icon={<Upload />}>批量导入</Button>
+          <>
+            <Button className="btn-ghost btn-sm" icon={<Tags />} onClick={() => setTagManageOpen(true)}>标签管理</Button>
+            <Button className="btn-ghost btn-sm" icon={<Upload />}>批量导入</Button>
+          </>
         ) : null}
         {capabilities.canCreate ? (
           <Button
@@ -113,73 +138,79 @@ export function ManageProblems({ config, user, toast }: Props) {
         ))}
       </div>
 
-      {/* ── Toolbar ── */}
-      {config.scope === 'super' ? (
-        <div className="toolbar problem-manage-toolbar">
+      {/* ── Toolbar：开关 Tabs（左） + 难度筛选/搜索（右） ── */}
+      <div className="toolbar problem-manage-toolbar">
+        {config.scope === 'super' ? (
           <div className="tabs problem-manage-tabs">
-            <button className={superTab === 'all' ? 'active' : ''} onClick={() => setSuperTab('all')}>
+            <button className={superTab === 'all' ? 'active' : ''} onClick={() => changeTab('all')}>
               All
               <span className="cnt">{logic.totalCount}</span>
             </button>
-            <button className={superTab === 'public' ? 'active' : ''} onClick={() => setSuperTab('public')}>
+            <button className={superTab === 'public' ? 'active' : ''} onClick={() => changeTab('public')}>
               已公开
               <span className="cnt">{superPublicCount}</span>
             </button>
-            <button className={superTab === 'teacher' ? 'active' : ''} onClick={() => setSuperTab('teacher')}>
+            <button className={superTab === 'teacher' ? 'active' : ''} onClick={() => changeTab('teacher')}>
               教师题目
               <span className="cnt">{superTeacherCount}</span>
             </button>
-            <button className={superTab === 'admin' ? 'active' : ''} onClick={() => setSuperTab('admin')}>
+            <button className={superTab === 'admin' ? 'active' : ''} onClick={() => changeTab('admin')}>
               管理员题目
               <span className="cnt">{superAdminCount}</span>
             </button>
-            <button className={superTab === 'review' ? 'active' : ''} onClick={() => setSuperTab('review')}>
+            <button className={superTab === 'review' ? 'active' : ''} onClick={() => changeTab('review')}>
               待审核申请
               <span className={`cnt ${logic.pendingCount > 0 ? 'cnt-danger' : ''}`}>{logic.pendingCount}</span>
             </button>
           </div>
-        </div>
-      ) : config.scope === 'teacher' || config.scope === 'admin' ? (
-        <div className="toolbar problem-manage-toolbar">
+        ) : config.scope === 'teacher' || config.scope === 'admin' ? (
           <div className="tabs problem-manage-tabs">
-            <button className={portfolioTab === 'all' ? 'active' : ''} onClick={() => setPortfolioTab('all')}>
+            <button className={portfolioTab === 'all' ? 'active' : ''} onClick={() => changeTab('all')}>
               All
               <span className="cnt">{logic.totalCount}</span>
             </button>
-            <button className={portfolioTab === 'personal' ? 'active' : ''} onClick={() => setPortfolioTab('personal')}>
+            <button className={portfolioTab === 'personal' ? 'active' : ''} onClick={() => changeTab('personal')}>
               个人题目
               <span className="cnt">{portfolioPersonalCount}</span>
             </button>
-            <button className={portfolioTab === 'public' ? 'active' : ''} onClick={() => setPortfolioTab('public')}>
+            <button className={portfolioTab === 'public' ? 'active' : ''} onClick={() => changeTab('public')}>
               已公开
               <span className="cnt">{portfolioPublicCount}</span>
             </button>
-            <button className={portfolioTab === 'review' ? 'active' : ''} onClick={() => setPortfolioTab('review')}>
+            <button className={portfolioTab === 'review' ? 'active' : ''} onClick={() => changeTab('review')}>
               待审核申请
               <span className={`cnt ${logic.pendingCount > 0 ? 'cnt-danger' : ''}`}>{logic.pendingCount}</span>
             </button>
           </div>
-        </div>
-      ) : null}
-
-      {/* ── Split / Table ── */}
-      <div>
-        <div className="toolbar contest-manage-toolbar">
+        ) : null}
+        <div className="toolbar-right">
+          <FilterSelect icon={<Layers />} label="难度" value={difficulty} onChange={(v) => { setDifficulty(v); setPage(1); }} options={[
+            { value: 'all', label: '全部难度' },
+            { value: 'easy', label: '简单' },
+            { value: 'mid', label: '中等' },
+            { value: 'hard', label: '困难' },
+          ]} />
           <SearchBox
-            value={searchKeyword}
-            onChange={setSearchKeyword}
-            onSearch={(kw) => { setSearchKeyword(kw); setPage(1); }}
+            value={searchInput}
+            onChange={setSearchInput}
+            onSearch={(kw) => { commitSearchKeyword(kw); setPage(1); }}
+            live
             placeholder="搜索题目 / 题号…"
-            className="sb-wide"
           />
           <span className="muted t-sm">{logic.totalCount} 道</span>
         </div>
+      </div>
+
+      {/* ── Split / Table ── */}
+      <div>
         <Card>
+          <CardHeader title="题目列表" icon={<Layers style={{ color: 'var(--brand)' }} />} />
           <div className="problem-manage-table-wrap">
             {logic.items.length > 0 ? (
               <table className="table problem-manage-table">
                 <colgroup>
                   <col className="col-problem" />
+                  <col className="col-tags" />
                   <col className="col-owner" />
                   <col className="col-diff" />
                   <col className="col-status" />
@@ -190,18 +221,20 @@ export function ManageProblems({ config, user, toast }: Props) {
                 <thead>
                   <tr>
                     <th>题目</th>
+                    <th style={{ width: 200 }}>标签</th>
                     <th>归属用户</th>
                     <th>难度</th>
                     <th>状态</th>
                     <th>{config.domainColumnLabel}</th>
                     <th>概览</th>
-                    <th />
+                    <th className="num">操作</th>
                   </tr>
                 </thead>
                 <tbody>
                   {logic.items.map((problem) => (
                     <tr key={problem.id}>
                       <td><ProblemIdentityCell problem={problem} /></td>
+                      <td><TagList tags={problem.tags} /></td>
                       <td><ProblemOwnerCell problem={problem} /></td>
                       <td><span className={`diff ${problem.difficulty}`}>{diffName(problem.difficulty)}</span></td>
                       <td><ProblemStatus problem={problem} /></td>
@@ -218,10 +251,11 @@ export function ManageProblems({ config, user, toast }: Props) {
               <EmptyState title={emptyStateTitle} detail={emptyStateDetail} />
             )}
           </div>
-          <Pagination page={page} totalPages={Math.max(1, Math.ceil(logic.totalCount / pageSize))} total={logic.totalCount} pageSize={pageSize} onChange={setPage} />
         </Card>
+        <Pagination page={page} totalPages={Math.max(1, Math.ceil(logic.totalCount / pageSize))} total={logic.totalCount} pageSize={pageSize} onChange={setPage} />
       </div>
 
+      <TagManageModal open={tagManageOpen} onClose={() => setTagManageOpen(false)} toast={toast} />
     </div>
   );
 }

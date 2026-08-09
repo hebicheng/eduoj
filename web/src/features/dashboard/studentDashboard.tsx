@@ -2,12 +2,12 @@ import Editor from '@monaco-editor/react';
 import {
   AlignLeft,
   Award,
+  ArrowLeft,
   BadgeCheck,
   BarChart3,
   Bell,
   Braces,
   Building2,
-  Calendar,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -24,7 +24,6 @@ import {
   FileText,
   Flag,
   Flame,
-  GraduationCap,
   History,
   Info,
   Layers,
@@ -33,7 +32,7 @@ import {
   Lightbulb,
   List,
   ListChecks,
-  Loader,
+  ListTodo,
   Lock,
   Maximize2,
   Medal,
@@ -61,25 +60,17 @@ import {
   Upload,
   UserPlus,
   UserRound,
-  Users,
   X,
   Zap,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api } from '../../shared/api';
+import { api, type AnnouncementItem } from '../../shared/api';
 import { AnnouncementDetailModal, AnnouncementList, type AnnouncementListItem } from '../../shared/components/AnnouncementList';
-import { Badge, Button, Card, CardHeader, diffName, EmptyState, Modal, Switch, verdictTone } from '../../shared/ui';
-import type { Contest, Course, Homework, Problem, Submission, User, UserRecommendedProblem, UserStats, UserSubmissionActivity } from '../../shared/types';
+import { Badge, Button, Card, CardHeader, diffName, EmptyState, Modal, Pagination, RichText, Switch, verdictTone } from '../../shared/ui';
+import type { Assignment, ContestListItem, Problem, Submission, User, UserRecommendedProblem, UserStats, UserSubmissionActivity } from '../../shared/types';
+import { problemCanonicalId } from '../../shared/lib/problemIdentity';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
-
-const EMPTY_DASHBOARD_DATA = {
-  myCourses: [],
-  myHomeworks: [],
-  mySubmissions: [],
-  recommended: [],
-  activeContest: undefined,
-} satisfies Awaited<ReturnType<typeof api.dashboard>>;
 
 const EMPTY_STATS: UserStats = {
   solvedCount: 0,
@@ -102,24 +93,162 @@ function isStats(value: unknown): value is UserStats {
   return !!value && typeof value === 'object' && 'solvedCount' in value && 'monthlySubmissions' in value;
 }
 
+const ANNO_GROUP: Record<string, string> = { system: '系统公告', course: '课程公告', contest: '比赛公告' };
+
+/** 统一公告 → 工作台公告列表项：头像用图标，group 标记来源（系统/课程名/比赛名） */
+function toAnnListItem(it: AnnouncementItem): AnnouncementListItem {
+  const time = it.createdAt
+    ? new Date(it.createdAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+    : '';
+  const preview = (it.contentMd || '').replace(/[#>*_`\n]/g, ' ').trim().slice(0, 80) || '点击查看公告详情';
+  const group = `${ANNO_GROUP[it.scope] || '公告'}${it.targetName ? ` · ${it.targetName}` : ''}`;
+  return {
+    id: String(it.id),
+    avatar: <Megaphone size={14} style={{ color: 'var(--brand)' }} />,
+    tone: 'g5',
+    name: group,
+    group,
+    time,
+    title: it.title,
+    preview,
+    body: it.contentMd || '',
+  };
+}
+
+type DashboardTask = {
+  id: string;
+  title: string;
+  meta: string;
+  badge: string;
+  badgeTone: 'gray' | 'ac' | 'wa';
+  href: string;
+  icon: React.ReactNode;
+  /** 排序时间（作业=截止时间；比赛=未开始用开始时间、进行中用结束时间；越小越靠前） */
+  sortAt?: number;
+};
+
+/** 待办作业/考试：published 且未截止（未开始+进行中）；已截止仅逾期可补交（allowLate）时保留 */
+function isTodoAssignment(a: Assignment, now: number): boolean {
+  if (a.status !== 'published') return false;
+  const end = a.endsAt ? new Date(a.endsAt).getTime() : null;
+  if (end != null && Number.isFinite(end) && now >= end) return Boolean(a.allowLate);
+  return true;
+}
+
+async function loadActiveAssignments() {
+  const coursePage = await api.listCourses({ pageNo: 1, pageSize: 100 });
+  const courses = coursePage.items ?? [];
+  if (courses.length === 0) return [] as DashboardTask[];
+  const rows = await Promise.allSettled(courses.map(async (course) => ({
+    course,
+    assignments: await api.listAssignments(course.id),
+  })));
+  const now = Date.now();
+  return rows.flatMap((row) => {
+    if (row.status !== 'fulfilled') return [];
+    const { course, assignments } = row.value;
+    return assignments
+      .filter((assignment) => isTodoAssignment(assignment, now))
+      .map((assignment) => buildAssignmentTask(course.name, assignment, now));
+  }).sort((a, b) => (a.sortAt ?? Infinity) - (b.sortAt ?? Infinity));
+}
+
+function buildAssignmentTask(courseName: string, assignment: Assignment, now: number): DashboardTask {
+  const isExam = assignment.type === 'exam';
+  const start = assignment.startsAt ? new Date(assignment.startsAt).getTime() : null;
+  const end = assignment.endsAt ? new Date(assignment.endsAt).getTime() : null;
+  let badge: string;
+  let badgeTone: DashboardTask['badgeTone'];
+  if (end != null && Number.isFinite(end) && now >= end) {
+    badge = '已逾期 · 可补交';
+    badgeTone = 'wa';
+  } else if (start != null && Number.isFinite(start) && now < start) {
+    badge = '未开始';
+    badgeTone = 'gray';
+  } else {
+    badge = '进行中';
+    badgeTone = 'ac';
+  }
+  return {
+    id: assignment.id,
+    title: assignment.title,
+    meta: `${courseName} · ${isExam ? '考试' : '作业'} · ${assignment.problemCount} 题`,
+    badge,
+    badgeTone,
+    href: isExam ? `/courses/${assignment.courseId}/exam/${assignment.id}` : `/courses/${assignment.courseId}/homework/${assignment.id}`,
+    icon: isExam ? <ShieldAlert /> : <NotebookPen />,
+    sortAt: end ?? start ?? Infinity,
+  };
+}
+
+/** 已参赛比赛 → 待办任务（未开始按开始时间、进行中按结束时间排序） */
+function buildContestTask(contest: ContestListItem): DashboardTask {
+  const waiting = contest.status === 'waiting';
+  const startMs = Number.isFinite(new Date(contest.startAt).getTime()) ? new Date(contest.startAt).getTime() : null;
+  const endMs = Number.isFinite(new Date(contest.endAt).getTime()) ? new Date(contest.endAt).getTime() : null;
+  return {
+    id: contest.id,
+    title: contest.title,
+    meta: `${contest.participants} 人参赛`,
+    badge: waiting ? '未开始' : '进行中',
+    badgeTone: waiting ? 'gray' : 'ac',
+    href: `/contests/${contest.id}`,
+    icon: <Trophy />,
+    sortAt: waiting ? (startMs ?? endMs ?? Infinity) : (endMs ?? startMs ?? Infinity),
+  };
+}
+
+async function loadDailyProblem() {
+  const unsolved = await api.getRandomProblem('unsolved');
+  if (unsolved) return unsolved;
+  return api.getRandomProblem();
+}
+
+function dashboardDateLabel(now = new Date()) {
+  const weekday = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.getDay()] ?? '';
+  return `${now.getMonth() + 1} 月 ${now.getDate()} 日 · ${weekday}`;
+}
+
 export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }) {
-  const [data, setData] = useState<Awaited<ReturnType<typeof api.dashboard>> | null>(null);
+  const [tasks, setTasks] = useState<DashboardTask[] | null>(null);
+  const [runningContests, setRunningContests] = useState<ContestListItem[] | null>(null);
   const [stats, setStats] = useState<UserStats | null>(null);
   const [recommended, setRecommended] = useState<UserRecommendedProblem[] | null>(null);
   const [activity, setActivity] = useState<UserSubmissionActivity[] | null>(null);
+  const [dailyProblem, setDailyProblem] = useState<Problem | null>(null);
   const [annOpen, setAnnOpen] = useState(false);
   const [selectedAnnouncement, setSelectedAnnouncement] = useState<AnnouncementListItem | null>(null);
+  const [viewingAnn, setViewingAnn] = useState<AnnouncementListItem | null>(null);
+  const [announcements, setAnnouncements] = useState<AnnouncementListItem[]>([]);
+  const [annTotal, setAnnTotal] = useState(0);
+  const [annPage, setAnnPage] = useState(1);
+  const [annLoading, setAnnLoading] = useState(false);
   const [activityDay, setActivityDay] = useState('今天');
+  const loadAnnouncements = (page: number) => {
+    setAnnLoading(true);
+    api.listMyAnnouncements({ pageNo: page, pageSize: 10 })
+      .then((res) => { setAnnouncements((res.items ?? []).map(toAnnListItem)); setAnnTotal(res.total ?? 0); })
+      .catch(() => { setAnnouncements([]); setAnnTotal(0); })
+      .finally(() => setAnnLoading(false));
+  };
+  useEffect(() => { if (user) loadAnnouncements(1); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [user?.id]);
+  useEffect(() => { if (annOpen) loadAnnouncements(annPage); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [annOpen, annPage]);
   useEffect(() => {
     Promise.allSettled([
-      api.dashboard(),
+      loadActiveAssignments(),
+      api.listContests({ status: 'all', participated: true, pageNo: 1, pageSize: 50 }),
       api.getMyStats(),
       api.getMyRecommendedProblems(4),
       api.getMySubmissionActivity(7),
-    ]).then(([dashboard, nextStats, nextRecommended, nextActivity]) => {
-      const dashboardData = dashboard.status === 'fulfilled' && dashboard.value && typeof dashboard.value === 'object'
-        ? dashboard.value
-        : EMPTY_DASHBOARD_DATA;
+      loadDailyProblem(),
+    ]).then(([nextTasks, nextContests, nextStats, nextRecommended, nextActivity, nextDaily]) => {
+      const activeTasks = nextTasks.status === 'fulfilled' && Array.isArray(nextTasks.value)
+        ? nextTasks.value
+        : [];
+      // 已参赛的比赛：进行中 + 未开始都进待办；已结束剔除
+      const contestItems = nextContests.status === 'fulfilled' && Array.isArray(nextContests.value?.items)
+        ? nextContests.value.items.filter((c: ContestListItem) => c.status === 'running' || c.status === 'waiting')
+        : [];
       const statsData = nextStats.status === 'fulfilled' && isStats(nextStats.value)
         ? nextStats.value
         : EMPTY_STATS;
@@ -129,41 +258,30 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
       const activityItems = nextActivity.status === 'fulfilled' && Array.isArray(nextActivity.value)
         ? nextActivity.value
         : [];
-      setData(dashboardData);
+      const nextDailyProblem = nextDaily.status === 'fulfilled' ? nextDaily.value ?? null : null;
+      setTasks(activeTasks);
+      setRunningContests(contestItems);
       setStats(statsData);
       setRecommended(recommendedItems);
       setActivity(activityItems);
-      if (dashboard.status === 'rejected') {
-        console.warn('[dashboard] /api/dashboard unavailable, using fallback shell data.', dashboard.reason);
-      }
+      setDailyProblem(nextDailyProblem);
       setActivityDay(activityItems[activityItems.length - 1]?.dayLabel || '今天');
     });
   }, [user]);
-  if (!data || !stats || !recommended || !activity) return <EmptyState title="正在加载工作台" />;
-  const activeContest = data.activeContest;
-  const pendingHomeworks = data.myHomeworks.filter((item) => item.status !== 'graded');
-  // P1-7（docs/19）：移除写死作业（hw-tree/hw-graph）与演示公告，作业任务由真实数据映射，无数据时空态
-  const tasks = pendingHomeworks.map((hw) => ({
-    id: hw.id,
-    title: hw.title,
-    meta: `作业 · ${(hw.problems ?? []).length} 题`,
-    progress: hw.status === 'published' ? '进行中' : '待完成',
-    tone: 'gray' as const,
-    badge: hw.deadlineAt ? `截止 ${new Date(hw.deadlineAt).toLocaleDateString()}` : '进行中',
-    icon: <NotebookPen />,
-    href: `/courses/${hw.courseId}`,
-  }));
-  // 公告：dashboard 接口暂无公告数据源，置空（公告由课程/比赛详情承载），不再写死演示公告
-  const announcements: AnnouncementListItem[] = [];
+  if (!tasks || !runningContests || !stats || !recommended || !activity) return <EmptyState title="正在加载工作台" />;
+  // 待办统一列表：作业/考试 + 已参赛比赛，按时间升序（作业=截止；比赛=未开始用开始/进行中用结束）
+  const todoItems = [...tasks, ...runningContests.map(buildContestTask)]
+    .sort((a, b) => (a.sortAt ?? Infinity) - (b.sortAt ?? Infinity));
   const openAnnouncement = (announcement: AnnouncementListItem) => {
     setSelectedAnnouncement(announcement);
   };
+  const todayLabel = dashboardDateLabel();
   return (
     <div>
       <div className="greet">
         <div>
           <h2>下午好，{user.realName}</h2>
-          <p><Flame />7 月 1 日 · 周三 · 你已连续打卡 {stats.currentStreak} 天</p>
+          <p><Flame />{todayLabel} · 你已连续打卡 {stats.currentStreak} 天</p>
         </div>
         <div className="sp" />
         <a href="/problems" className="btn btn-primary"><Play />开始刷题</a>
@@ -178,36 +296,25 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
       <div className="dash">
         <div className="flex col gap-16">
           <Card>
-            <CardHeader title="进行中" icon={<Loader style={{ color: 'var(--brand)' }} />} action={<span className="muted t-xs">{pendingHomeworks.length} 项作业 · {activeContest ? 1 : 0} 场比赛</span>} />
-            {tasks.length === 0 && !activeContest ? (
-              <div className="card-bd"><EmptyState title="暂无进行中的任务" detail="去题库刷题，或参加比赛吧。" /></div>
+            <CardHeader title="待办" icon={<ListTodo style={{ color: 'var(--brand)' }} />} action={<span className="muted t-xs">{tasks.length} 项作业/考试 · {runningContests.length} 场比赛</span>} />
+            {todoItems.length === 0 ? (
+              <div className="card-bd"><EmptyState title="暂无待办任务" detail="已发布且未截止的作业/考试，以及你已参赛的比赛会显示在这里。" /></div>
             ) : null}
-            {tasks.map((task, index) => (
+            {todoItems.map((task) => (
               <div className="task-row" key={task.id}>
                 <span className="tico">{task.icon}</span>
                 <div className="body">
                   <b>{task.title}</b>
-                  <small><GraduationCap />{task.meta} <span className="dot-sep" /> {task.progress}</small>
+                  <small>{task.meta}</small>
                 </div>
-                <Badge tone={task.tone}>{index === 0 ? <Clock /> : <Calendar />}{task.badge}</Badge>
-                <a className="btn btn-sm btn-soft" href={task.href}>继续</a>
+                <Badge tone={task.badgeTone}>{task.badge}</Badge>
+                <a className="btn btn-sm btn-primary" href={task.href}>{task.badge === '未开始' ? '查看' : '继续'}</a>
               </div>
             ))}
-            {activeContest ? (
-              <div className="task-row">
-                <span className="tico c"><Trophy /></span>
-                <div className="body">
-                  <b>{activeContest.title}</b>
-                  <small><Users />{activeContest.participants} 人参赛 <span className="dot-sep" /> <a href={`/contests/${activeContest.id}`}>查看榜单</a></small>
-                </div>
-                <Badge tone="live">进行中</Badge>
-                <a className="btn btn-sm btn-primary" href={`/contests/${activeContest.id}`}>继续</a>
-              </div>
-            ) : null}
           </Card>
 
           <Card>
-            <CardHeader title="推荐练习" icon={<Target style={{ color: 'var(--brand)' }} />} action={<span className="muted t-xs">根据你的薄弱知识点</span>} />
+            <CardHeader title="推荐练习" icon={<Target style={{ color: 'var(--brand)' }} />} action={<span className="muted t-xs">基于最近练习与公开题热度</span>} />
             {recommended.length > 0
               ? recommended.map((problem) => <RecommendedProblem key={problem.id} problem={problem} />)
               : <div className="card-bd"><EmptyState title="暂无推荐练习" detail="先去题库做几道题，系统会逐步给出更合适的推荐。" /></div>}
@@ -217,8 +324,28 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
         <div className="flex col gap-16">
           <Card className="card-pad daily">
             <div className="lbl"><ZapIcon />每日一题</div>
-            {/* P1-7（docs/19）：移除写死的"最长回文子串"演示题，改为空态（每日一题数据源后续接入） */}
-            <EmptyState title="今日题目待开放" detail="每日一题数据接入后展示。" />
+            {dailyProblem ? (
+              <>
+                <h3>{dailyProblem.title}</h3>
+                <div className="dchips">
+                  <span>{diffName(dailyProblem.difficulty ?? 'mid')}</span>
+                  {(dailyProblem.tags ?? []).slice(0, 2).map((tag) => <span key={tag}>{tag}</span>)}
+                </div>
+                <a href={`/problems/${problemCanonicalId(dailyProblem)}`} className="btn btn-white"><Play />去挑战</a>
+              </>
+            ) : (
+              <EmptyState title="今日暂无推荐" detail="每日一题稍后更新，可以先做推荐练习。" />
+            )}
+          </Card>
+
+          <Card className="card-pad">
+            <div className="flex items-center gap-10 mb-12">
+              <PrototypeMegaphone />
+              <b className="t-sm">公告</b>
+              <div className="sp" />
+              <button className="filter-pill" onClick={() => { setAnnPage(1); setAnnOpen(true); }}>查看全部</button>
+            </div>
+            <AnnouncementList announcements={announcements.slice(0, 3)} onOpen={openAnnouncement} />
           </Card>
 
           <Card>
@@ -238,20 +365,40 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
               </div>
             </div>
           </Card>
-
-          <Card className="card-pad">
-            <div className="flex items-center gap-10 mb-12">
-              <PrototypeMegaphone />
-              <b className="t-sm">公告</b>
-              <div className="sp" />
-              <button className="filter-pill" onClick={() => setAnnOpen(true)}>查看全部</button>
-            </div>
-            <AnnouncementList announcements={announcements.slice(0, 2)} onOpen={openAnnouncement} />
-          </Card>
         </div>
       </div>
-      <Modal title="全部公告" open={annOpen} onClose={() => setAnnOpen(false)} wide>
-        <AnnouncementList announcements={announcements} onOpen={openAnnouncement} showTitle />
+      <Modal
+        title="全部公告"
+        open={annOpen}
+        onClose={() => { setAnnOpen(false); setViewingAnn(null); }}
+        wide
+        headerExtra={viewingAnn ? (
+          <Button className="btn-ghost btn-sm" icon={<ArrowLeft />} onClick={() => setViewingAnn(null)}>返回列表</Button>
+        ) : undefined}
+      >
+        {viewingAnn ? (
+          <article className="ann-detail">
+            <div className="ann-detail-meta">
+              <span className="ann-avatar">{viewingAnn.avatar}</span>
+              <span className="ann-detail-author">{viewingAnn.name}</span>
+              <small><Clock />{viewingAnn.time} · {viewingAnn.group}</small>
+            </div>
+            <RichText text={viewingAnn.body || viewingAnn.preview} />
+          </article>
+        ) : annLoading && !announcements.length ? (
+          <div className="py-24 center muted t-sm">加载中…</div>
+        ) : !announcements.length ? (
+          <EmptyState title="暂无公告" detail="系统公告与您参与的课程/比赛公告会汇总显示在这里。" />
+        ) : (
+          <>
+            <AnnouncementList announcements={announcements} onOpen={setViewingAnn} showTitle />
+            {annTotal > 0 ? (
+              <div className="mt-16">
+                <Pagination page={annPage} totalPages={Math.max(1, Math.ceil(annTotal / 10))} total={annTotal} pageSize={10} onChange={setAnnPage} />
+              </div>
+            ) : null}
+          </>
+        )}
       </Modal>
       <AnnouncementDetailModal announcement={selectedAnnouncement} onClose={() => setSelectedAnnouncement(null)} />
     </div>

@@ -18,10 +18,12 @@ export function ProblemStatement({ problem, problemNo }: { problem: Problem; pro
   const isBlank = problem.type === 'blank';
   const samples = problem.samples;
   const hints = problem.hints;
-  const constraintsLines = (problem.constraints ?? '')
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean);
+  // 约束按富文本解析（同题面 statement）：把"一行一条"的存量数据转成 Markdown 硬换行，
+  // 保留换行展示的同时支持加粗/公式/列表等 Markdown 语法。
+  const constraintsMarkdown = (problem.constraints ?? '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/([^\n])\n(?!\n)/g, '$1  \n');
 
   return (
     <>
@@ -55,9 +57,11 @@ export function ProblemStatement({ problem, problemNo }: { problem: Problem; pro
             <div className="eg" key={i}>
               <div className="lbl"><Terminal />示例 {i + 1}</div>
               <pre>
-                <span className="k">输入：</span>{sample.input || problem.sampleInput}
-                {'\n'}<span className="k">输出：</span>{sample.output || problem.sampleOutput}
-                {sample.explanation ? <>{'\n'}<span className="k">解释：</span>{sample.explanation}</> : null}
+                <span className="k">输入：</span>{'\n'}
+                {sample.input || problem.sampleInput}
+                {'\n'}<span className="k">输出：</span>{'\n'}
+                {sample.output || problem.sampleOutput}
+                {sample.explanation ? <>{'\n'}<span className="k">解释：</span>{'\n'}{sample.explanation}</> : null}
               </pre>
             </div>
           ))
@@ -65,26 +69,24 @@ export function ProblemStatement({ problem, problemNo }: { problem: Problem; pro
           <div className="eg">
             <div className="lbl"><Terminal />示例</div>
             <pre>
-              {problem.sampleInput ? <><span className="k">输入：</span>{problem.sampleInput}{'\n'}</> : null}
-              {problem.sampleOutput ? <><span className="k">输出：</span>{problem.sampleOutput}</> : null}
+              {problem.sampleInput ? <><span className="k">输入：</span>{'\n'}{problem.sampleInput}{'\n'}</> : null}
+              {problem.sampleOutput ? <><span className="k">输出：</span>{'\n'}{problem.sampleOutput}</> : null}
             </pre>
           </div>
         ) : null}
 
-        {constraintsLines.length > 0 ? (
-          <>
+        {constraintsMarkdown.trim() ? (
+          <div className="constraints">
             <div className="sec-title">约束</div>
-            <ul className="constraints">
-              {constraintsLines.map((line, i) => <li key={i}>{line}</li>)}
-            </ul>
-          </>
+            <RichText text={constraintsMarkdown} />
+          </div>
         ) : null}
 
         {hints && hints.length > 0 ? (
           <>
             <div className="sec-title">分级提示</div>
             {hints.map((hint, i) => (
-              <details className="hint" key={i}>
+              <details className="hint" key={i} open>
                 <summary><Lightbulb />提示 {i + 1}{hint.title ? ` · ${hint.title}` : ''}<ChevronRight className="arw" /></summary>
                 <div className="body"><RichText text={hint.body || ''} /></div>
               </details>

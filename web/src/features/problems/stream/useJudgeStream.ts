@@ -259,15 +259,15 @@ export function useJudgeStreamView(opts: Omit<UseJudgeStreamOpts, 'onEvent' | 'o
 
   const onEvent = useCallback((e: JudgeStreamEvent) => {
     if (e.kind === 'status') {
-      setJudgeStatus(e.data.judgeStatus);
+      setJudgeStatus(e.data.judgeStatus as JudgeStreamViewState["judgeStatus"]);
       setDone(e.data.done ?? 0);
       setTotal(e.data.total ?? 0);
     }
     else if (e.kind === 'testcase') {
-      const existing = testcaseMap.current.get(e.data.tcIndex);
+      const existing = testcaseMap.current.get(e.data.tcIndex!);
       // 后到的事件覆盖（判题机的同一 testcase 帧不会重复，防重播保护）
-      const merged: TestcaseResultEventEx = { ...existing, ...e.data };
-      testcaseMap.current.set(e.data.tcIndex, merged);
+      const merged = { ...existing, ...e.data } as TestcaseResultEventEx;
+      testcaseMap.current.set(e.data.tcIndex!, merged);
       setTestcaseEvents(Array.from(testcaseMap.current.values()).sort((a, b) => a.tcIndex - b.tcIndex));
     } else if (e.kind === 'final') {
       setFinalEvent(e.data);

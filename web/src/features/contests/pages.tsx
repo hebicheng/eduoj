@@ -1,9 +1,11 @@
 import {
   BarChart3,
-  BookmarkPlus,
   Calendar,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Flag,
+  GraduationCap,
   History,
   Info,
   Layers,
@@ -17,14 +19,15 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
-import { navigate } from '../../shared/lib/router';
-import type { Contest, User } from '../../shared/types';
-import { Button, Modal, Pagination, SearchBox } from '../../shared/ui';
+import type { ContestListItem, User } from '../../shared/types';
+import { Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
+import { FavoriteButton } from '../../shared/components/FavoriteButton';
+import { FilterSelect } from '../../shared/components/FilterSelect';
 import { contestDuration, formatContestPeriod, formatCountdown } from './utils/contest';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
 
-function statusBadge(status: Contest['status']) {
+function statusBadge(status: ContestListItem['status']) {
   switch (status) {
     case 'running':
       return <span className="badge live"><Play />进行中</span>;
@@ -42,13 +45,45 @@ function statusBadge(status: Contest['status']) {
 const FMT_LABEL: Record<string, string> = { ACM: 'ACM', OI: 'OI' };
 
 export function ContestsPage({ user, toast }: { user: User | null; toast: ToastFn }) {
-  // 服务端分页 + 状态/我的筛选 + 搜索（docs/19）：items/total
-  const [contests, setContests] = useState<Contest[]>([]);
+  // 服务端分页 + 状态/我的筛选 + 搜索（docs/19）：items/total；支持 ?keyword= 从全局搜索进入
+  const urlKeyword = (() => {
+    const k = new URLSearchParams(window.location.search).get('keyword');
+    return k ? decodeURIComponent(k) : '';
+  })();
+  const [contests, setContests] = useState<ContestListItem[]>([]);
   const [total, setTotal] = useState(0);
   const [filter, setFilter] = useState('all');
-  const [keyword, setKeyword] = useState('');
+  const [format, setFormat] = useState('all');
+  const { inputValue: keywordInput, keyword, setInputValue: setKeywordInput, commitKeyword } = useSearchKeywordState(urlKeyword);
   const [page, setPage] = useState(1);
   const [pageSize] = useState(6);
+  // Hero 轮播数据：置顶的比赛（任意状态）+ 进行中的比赛（不受分页/筛选影响）
+  const [heroContests, setHeroContests] = useState<ContestListItem[]>([]);
+
+  useEffect(() => {
+    Promise.all([
+      api.listContests({ status: 'running', pageNo: 1, pageSize: 50 }),
+      api.listContests({ status: 'all', pageNo: 1, pageSize: 200 }),
+    ]).then(([runningRes, allRes]) => {
+      const running = runningRes.items ?? [];
+      const pinned = (allRes.items ?? []).filter((c) => c.pinned);
+      const pinnedIds = new Set(pinned.map((c) => c.id));
+      const seen = new Set<string>();
+      const merged = [...pinned, ...running].filter((c) => {
+        if (seen.has(c.id)) return false;
+        seen.add(c.id);
+        return true;
+      });
+      // 置顶比赛排最前，其余（进行中）按开始时间倒序
+      merged.sort((a, b) => {
+        const ap = pinnedIds.has(a.id) ? 0 : 1;
+        const bp = pinnedIds.has(b.id) ? 0 : 1;
+        if (ap !== bp) return ap - bp;
+        return ((b.startAt ?? '') as string).localeCompare(a.startAt ?? '');
+      });
+      setHeroContests(merged);
+    }).catch(() => {});
+  }, [user?.id]);
 
   useEffect(() => {
     const status = filter === 'mine' || filter === 'all' ? ('all' as const) : (filter as 'running' | 'waiting' | 'ended');
@@ -56,15 +91,16 @@ export function ContestsPage({ user, toast }: { user: User | null; toast: ToastF
       status,
       participated: filter === 'mine' ? true : undefined,
       keyword: keyword || undefined,
+      format: format === 'all' ? undefined : (format as 'ACM' | 'OI'),
       pageNo: page,
       pageSize,
     }).then((result) => {
       setContests(result.items);
       setTotal(result.total);
     }).catch(() => toast('error', '比赛加载失败'));
-  }, [user?.id, filter, keyword, page]);
+  }, [user?.id, filter, keyword, format, page]);
 
-  useEffect(() => { setPage(1); }, [filter, keyword]);
+  useEffect(() => { setPage(1); }, [filter, keyword, format]);
 
   const running = contests.filter((c) => c.status === 'running');
   const pageItems = contests;
@@ -80,12 +116,6 @@ export function ContestsPage({ user, toast }: { user: User | null; toast: ToastF
           <h2>比赛</h2>
           <p>共 {total} 场比赛 · 进行中 {runningCount} · 未开始 {waitingCount} · 已参赛 {myCount} 场</p>
         </div>
-        <SearchBox
-          value={keyword}
-          onChange={setKeyword}
-          onSearch={(kw) => { setKeyword(kw); setPage(1); }}
-          placeholder="搜索比赛…"
-        />
         <div className="sp" />
         <div className="segmented">
           {(['all', 'running', 'waiting', 'ended', 'mine'] as const).map((key) => {
@@ -95,18 +125,37 @@ export function ContestsPage({ user, toast }: { user: User | null; toast: ToastF
         </div>
       </div>
 
-      {running[0] ? <ContestHero contest={running[0]} /> : null}
+      {heroContests.length ? <ContestHeroCarousel contests={heroContests} /> : null}
 
-      <div className="sec-h mb-16">全部比赛</div>
+      <div className="sec-h mb-16">
+        <span>全部比赛</span>
+        <span className="sp" />
+        <SearchBox
+          value={keywordInput}
+          onChange={setKeywordInput}
+          onSearch={(kw) => { commitKeyword(kw); setPage(1); }}
+          live
+          placeholder="搜索比赛…"
+        />
+        <FilterSelect
+          icon={<Trophy />}
+          label="赛制"
+          value={format}
+          onChange={setFormat}
+          options={[
+            { value: 'all', label: '全部赛制' },
+            { value: 'ACM', label: 'ACM' },
+            { value: 'OI', label: 'OI' },
+          ]}
+        />
+      </div>
       <div className="clist">
         {pageItems.map((contest) => (
           <ContestCard
             key={contest.id}
             contest={contest}
             fmtLabel={FMT_LABEL[contest.format] || contest.format}
-            user={user}
             toast={toast}
-            setContests={setContests}
           />
         ))}
       </div>
@@ -117,25 +166,29 @@ export function ContestsPage({ user, toast }: { user: User | null; toast: ToastF
   );
 }
 
-function ContestHero({ contest }: { contest: Contest }) {
+function ContestHero({ contest }: { contest: ContestListItem }) {
   // P1-2（docs/19）：倒计时每秒刷新（原只在 render 时算一次，页面停留会一直显示初始剩余时间）
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  const remain = Math.max(0, new Date(contest.endAt).getTime() - now);
+  const isRunning = contest.status === 'running';
+  const isWaiting = contest.status === 'waiting';
+  const remain = Math.max(0, new Date(isRunning ? contest.endAt : contest.startAt).getTime() - now);
   const cd = formatCountdown(remain);
   return (
-    <div className="hero mb-24">
+    <div className="hero">
       <div className="hero-in">
         <div>
-          <div className="eyebrow"><Zap />正在进行</div>
+          <div className="eyebrow">
+            {isRunning ? <><Zap />正在进行</> : isWaiting ? <><Clock />即将开始</> : <><Flag />已结束</>}
+          </div>
           <h3>{contest.title}</h3>
           <div className="flex items-center gap-8 wrap mb-16">
-            <span className="badge live onbrand">进行中</span>
+            {statusBadge(contest.status)}
             <span className="badge ghost"><Trophy />{contest.format} 赛制</span>
-            <span className="badge ghost"><ListChecks />{contest.problems.length} 题</span>
+            <span className="badge ghost"><ListChecks />{contest.problemCount ?? 0} 题</span>
           </div>
           <div className="meta-row">
             <span className="m"><Users /><b>{contest.participants}</b> 人参赛</span>
@@ -143,57 +196,74 @@ function ContestHero({ contest }: { contest: Contest }) {
           </div>
         </div>
         <div className="cd-box">
-          <div className="lbl"><Timer style={{ width: 13, height: 13, verticalAlign: -2 }} /> 距结束剩余</div>
-          <div className="cd mono">{cd}</div>
-          <a href={`/contests/${contest.id}`} className="btn btn-lg btn-enter"><Play />进入比赛</a>
+          {isRunning ? (
+            <>
+              <div className="lbl"><Timer style={{ width: 13, height: 13, verticalAlign: -2 }} /> 距结束剩余</div>
+              <div className="cd mono">{cd}</div>
+            </>
+          ) : isWaiting ? (
+            <>
+              <div className="lbl"><Timer style={{ width: 13, height: 13, verticalAlign: -2 }} /> 距开始剩余</div>
+              <div className="cd mono">{cd}</div>
+            </>
+          ) : (
+            <>
+              <div className="lbl"><Flag style={{ width: 13, height: 13, verticalAlign: -2 }} /> 比赛时长</div>
+              <DurationText startAt={contest.startAt} endAt={contest.endAt} />
+            </>
+          )}
+          <a href={`/contests/${contest.id}`} className="btn btn-lg btn-enter"><Play />进入详情</a>
         </div>
       </div>
     </div>
   );
 }
 
-function ContestCard({ contest, fmtLabel, user, toast, setContests }: { contest: Contest; fmtLabel: string; user: User | null; toast: ToastFn; setContests: (fn: (items: Contest[]) => Contest[]) => void }) {
-  const [pwdOpen, setPwdOpen] = useState(false);
-  const [password, setPassword] = useState('');
-  const [busy, setBusy] = useState(false);
-  // v2: 无报名,进入即参赛
-  const needsPassword = contest.visibility === 'password' || Boolean(contest.hasPassword);
+/** 比赛时长文本：按长度分级字号，避免超长（天/月/年）溢出 */
+function DurationText({ startAt, endAt }: { startAt: string; endAt: string }) {
+  const text = contestDuration(startAt, endAt);
+  const fontSize = text.length > 12 ? 15 : text.length > 9 ? 18 : text.length > 6 ? 24 : 34;
+  return <div className="cd mono" style={{ fontSize }}>{text}</div>;
+}
 
-  const applyContest = (saved: Contest) => {
-    setContests((items) => items.map((c) => (c.id === contest.id ? saved : c)));
-  };
+/** Hero 轮播：置顶 + 进行中的比赛全部展示，自动播放 + 手动切换；单张不轮播 */
+function ContestHeroCarousel({ contests }: { contests: ContestListItem[] }) {
+  const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  useEffect(() => { setIndex(0); }, [contests.length]);
+  useEffect(() => {
+    if (contests.length <= 1) return;
+    const timer = setInterval(() => {
+      if (!paused) setIndex((i) => (i + 1) % contests.length);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [contests.length, paused]);
+  if (!contests.length) return null;
+  const single = contests.length === 1;
+  const go = (next: number) => setIndex((next + contests.length) % contests.length);
+  return (
+    <div className="hero-carousel mb-24" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
+      <div className="hero-track" style={{ transform: `translateX(-${index * 100}%)` }}>
+        {contests.map((c) => (
+          <div className="hero-slide" key={c.id}><ContestHero contest={c} /></div>
+        ))}
+      </div>
+      {!single ? (
+        <>
+          <div className="hero-dots">
+            {contests.map((c, i) => (
+              <button key={c.id} type="button" className={i === index ? 'active' : ''} aria-label={`第 ${i + 1} 个`} onClick={() => setIndex(i)} />
+            ))}
+          </div>
+          <button type="button" className="hero-nav prev" aria-label="上一个" onClick={() => go(index - 1)}><ChevronLeft /></button>
+          <button type="button" className="hero-nav next" aria-label="下一个" onClick={() => go(index + 1)}><ChevronRight /></button>
+        </>
+      ) : null}
+    </div>
+  );
+}
 
-  const runEnter = async (pwd?: string) => {
-    if (!user) {
-      navigate('/login');
-      return;
-    }
-    setBusy(true);
-    try {
-      const saved = await api.enterContest(contest.id, pwd ? { password: pwd } : {});
-      applyContest(saved);
-      toast('success', `已进入：${contest.title}`);
-      setPwdOpen(false);
-      setPassword('');
-    } catch (e) {
-      toast('error', e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const onEnterClick = () => {
-    if (!user) {
-      navigate('/login');
-      return;
-    }
-    if (needsPassword) {
-      setPwdOpen(true);
-      return;
-    }
-    void runEnter();
-  };
-
+function ContestCard({ contest, fmtLabel, toast }: { contest: ContestListItem; fmtLabel: string; toast: ToastFn }) {
   return (
     <div className="card card-hover ccard">
       <div className="cc-top">
@@ -203,6 +273,7 @@ function ContestCard({ contest, fmtLabel, user, toast, setContests }: { contest:
             <div className="flex items-center gap-8 mt-8">
               <span className={`fmt ${contest.format.toLowerCase()}`}>{fmtLabel} 赛制</span>
               {statusBadge(contest.status)}
+              {contest.examMode ? <span className="badge exam"><GraduationCap size={11} />考试</span> : null}
               <span className="badge ghost">免报名</span>
             </div>
           </div>
@@ -210,34 +281,18 @@ function ContestCard({ contest, fmtLabel, user, toast, setContests }: { contest:
         </div>
         <div className="cc-info">
           <div className="li"><Calendar />{formatContestPeriod(contest.startAt, contest.endAt)} <span className="muted">· {contestDuration(contest.startAt, contest.endAt)}</span></div>
-          <div className="li"><ListChecks /><b>{contest.problems.length}</b> 道题目<span className="dot-sep" /><Users style={{ marginLeft: 0 }} /><b>{contest.participants}</b> 人参赛</div>
+          <div className="li"><ListChecks /><b>{contest.problemCount ?? 0}</b> 道题目<span className="dot-sep" /><Users style={{ marginLeft: 0 }} /><b>{contest.participants}</b> 人参赛</div>
         </div>
       </div>
       <div className="cc-foot">
-        {/* v2: 无报名,按状态显示进入/详情 */}
         {contest.status === 'running'
-          ? <a className="btn btn-sm btn-primary" href={`/contests/${contest.id}`}><Play />进入比赛</a>
+          ? <a className="btn btn-sm btn-primary" href={`/contests/${contest.id}`}><Play />进入详情</a>
           : <a className="btn btn-sm btn-ghost" href={`/contests/${contest.id}`}><Info />详情</a>}
         {contest.status === 'ended' ? <a className="btn btn-sm btn-soft" href={`/contests/${contest.id}`}><BarChart3 />查看榜单</a> : null}
         {contest.status === 'ended' && contest.allowVirtual ? <a className="btn btn-sm btn-ghost" href={`/contests/${contest.id}`}><History />虚拟参赛</a> : null}
         <span className="sp" />
-        <span className="muted t-xs" style={{ cursor: 'pointer' }} onClick={() => toast('info', '已收藏比赛')}><BookmarkPlus style={{ width: 15, height: 15 }} /></span>
+        <FavoriteButton type="contest" targetId={contest.id} favorited={contest.favorited} toast={toast} />
       </div>
-
-      <Modal
-        title="输入比赛口令"
-        open={pwdOpen}
-        onClose={() => { if (!busy) { setPwdOpen(false); setPassword(''); } }}
-        footer={(
-          <>
-            <Button className="btn-ghost btn-sm" disabled={busy} onClick={() => { setPwdOpen(false); setPassword(''); }}>取消</Button>
-            <Button className="btn-primary btn-sm" disabled={busy || !password.trim()} onClick={() => void runEnter(password.trim())}>{busy ? '提交中' : '确认进入'}</Button>
-          </>
-        )}
-      >
-        <p className="muted mb-12">该比赛需要口令才能进入。</p>
-        <input className="input" type="password" value={password} placeholder="请输入比赛口令" onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && password.trim()) void runEnter(password.trim()); }} />
-      </Modal>
     </div>
   );
 }

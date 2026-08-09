@@ -41,7 +41,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
 import { api, ApiError } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
-import { Badge, Button, EmptyState, Modal, verdictTone } from '../../shared/ui';
+import { Avatar, Badge, Button, EmptyState, Modal, verdictTone } from '../../shared/ui';
 import type { ContestProblemListItem, Problem, ProblemSolveEnvelope, Submission, User } from '../../shared/types';
 import { problemPublicCode } from '../../shared/lib/problemIdentity';
 
@@ -137,6 +137,15 @@ export function ProblemSolvePage({
   const [envelope, setEnvelope] = useState<ProblemSolveEnvelope | null>(null);
   const [examProblems, setExamProblems] = useState<ContestProblemListItem[]>([]);
   const [examSessionEnded, setExamSessionEnded] = useState(false);
+  const examSessionEndedNotified = useRef(false);
+  // 考试自动收卷提示：会话被服务端结束（时间到自动交卷/被踢）时提示一次；
+  // 手动交卷已单独提示，置 notified 跳过
+  useEffect(() => {
+    if (examSessionEnded && !examSessionEndedNotified.current) {
+      examSessionEndedNotified.current = true;
+      toast('info', '考试已结束，已自动交卷。');
+    }
+  }, [examSessionEnded, toast]);
   const [handInOpen, setHandInOpen] = useState(false);
   const [handInBusy, setHandInBusy] = useState(false);
   const envelopeRef = useRef<ProblemSolveEnvelope | null>(null);
@@ -204,6 +213,12 @@ export function ProblemSolvePage({
   }, [apiMode, contextNow, envelope?.context, solveMode]);
   const examMode = Boolean(envelope?.context?.examMode) && !envelope?.context?.virtual
     && (apiMode === 'contest' || solveMode === 'exam' || envelope?.context?.contextType === 'contest');
+  // 考试会话（心跳/事件/交卷）与题目列表都按活动 id 调比赛引擎；课程考试的 contextId 是
+  // assignment id（非比赛 id），直接用会 404，必须先经 envelope.context.activityId 换算
+  const examContextId = envelope?.context?.activityId ?? contextId;
+  // 管理员/课程负责人验题模式（contestRunKind=admin_test）：可看题可提交验题，
+  // 但不参与考试会话——不发心跳/事件、不显示交卷（后端也会拒绝管理员入场/交卷）
+  const isAdminTest = envelope?.policy?.contestRunKind === 'admin_test';
   const examRemaining = useMemo(() => {
     const endAt = envelope?.context?.timeWindowEnd ? new Date(envelope.context.timeWindowEnd).getTime() : Number.NaN;
     if (!Number.isFinite(endAt)) return '--:--:--';
@@ -224,12 +239,14 @@ export function ProblemSolvePage({
       setExamProblems([]);
       return Promise.resolve();
     }
-    return api.listContestProblems(contextId)
+    // 课程作业/考试的 contextId 是 assignment id，题目列表需用活动 id 查询（与比赛一致，带状态）
+    const listContextId = envelope?.context?.activityId ?? contextId;
+    return api.listContestProblems(listContextId)
       .then(setExamProblems)
       .catch(() => {
         // 保留旧列表，避免短暂失败把侧栏清空
       });
-  }, [contextId, examMode]);
+  }, [contextId, examMode, envelope?.context?.activityId]);
 
   useEffect(() => {
     if (!examMode || !contextId) {
@@ -280,6 +297,8 @@ export function ProblemSolvePage({
 
   useEffect(() => {
     if (!examMode || !contextId || !problem || examSessionEnded) return;
+    // 管理员验题模式不参与考试会话（后端拒绝管理员入场，心跳/事件必然 403），静默跳过
+    if (isAdminTest) return;
     const storageKey = `contest-exam-client:${contextId}`;
     const clientInstanceId = localStorage.getItem(storageKey) || crypto.randomUUID();
     localStorage.setItem(storageKey, clientInstanceId);
@@ -302,7 +321,7 @@ export function ProblemSolvePage({
     const pulse = () => {
       void enqueue(async () => {
         try {
-          await api.heartbeatContestExam(contextId, base());
+          await api.heartbeatContestExam(examContextId!, base());
           heartbeatFails = 0;
         } catch (error) {
           heartbeatFails += 1;
@@ -314,7 +333,7 @@ export function ProblemSolvePage({
             window.setTimeout(() => {
               if (!disposed) {
                 void enqueue(async () => {
-                  try { await api.heartbeatContestExam(contextId, base()); heartbeatFails = 0; }
+                  try { await api.heartbeatContestExam(examContextId!, base()); heartbeatFails = 0; }
                   catch { /* ignore */ }
                 });
               }
@@ -331,7 +350,7 @@ export function ProblemSolvePage({
       lastSent.set(type, now);
       void enqueue(async () => {
         try {
-          await api.recordContestExamEvents(contextId, {
+          await api.recordContestExamEvents(examContextId!, {
             clientInstanceId,
             events: [{ eventId: crypto.randomUUID(), type, problemId: problemKey }],
           });
@@ -371,7 +390,7 @@ export function ProblemSolvePage({
       window.removeEventListener('online', onOnline);
       window.removeEventListener('pagehide', onPageHide);
     };
-  }, [contextId, examMode, examSessionEnded, problem]);
+  }, [contextId, examContextId, examMode, examSessionEnded, isAdminTest, problem]);
 
   useEffect(() => {
     if ((apiMode !== 'contest' && solveMode !== 'exam') || !envelope?.context?.timeWindowEnd || contestPhase === 'ended') return;
@@ -850,7 +869,6 @@ export function ProblemSolvePage({
   // Streaming 过程中用 streamingResult，落定后用 lastRun
   const runSummary: { timeMs?: number; memoryKb?: number; passed: number; total: number } | null =
     displayRun ? resultSummary(displayRun) : null;
-  const isAdminTest = envelope?.policy?.contestRunKind === 'admin_test';
   const contestEndedForParticipant = contestPhase === 'ended' && !isAdminTest;
   const canSubmitInContext = (envelope?.policy?.canSubmit ?? true) && !contestEndedForParticipant && !examSessionEnded;
   const submitRejectReason = examSessionEnded
@@ -883,7 +901,7 @@ export function ProblemSolvePage({
             </button>
           ) : null}
           <span className="identity-pill" title="考试模式下身份仅用于监考记录">
-            <span className="avatar sm">{user.avatarText}</span>
+            <Avatar size="sm" name={user.realName || user.username} avatarText={user.avatarText} avatarUrl={user.avatarUrl} />
             <span>{user.realName}</span>
           </span>
         </nav>
@@ -903,6 +921,7 @@ export function ProblemSolvePage({
           contextNow={contextNow}
           contestPhase={contestPhase ?? undefined}
           examMode={examMode}
+          toast={toast}
         />
       )}
 
@@ -922,17 +941,18 @@ export function ProblemSolvePage({
                 : status.tried ? '尝试过'
                 : '未开始';
               const title = item.aliasTitle || item.title || item.problemId;
+              const scoreText = typeof item.score === 'number' ? ` · ${item.score}分` : '';
               return (
                 <button
                   key={item.problemId}
                   type="button"
                   className={`exam-rail-item ${active ? 'active' : ''}`}
-                  title={`${item.label}. ${title} · ${statusText}${status.hasHiddenSubmission && !status.submitted ? ' · 封榜后已提交' : ''}`}
+                  title={`${item.label}. ${title}${scoreText} · ${statusText}${status.hasHiddenSubmission && !status.submitted ? ' · 封榜后已提交' : ''}`}
                   onClick={() => navigate(problemHref(solveMode, item.problemId, contextId, courseId))}
                 >
                   <span className="exam-rail-label">{item.label}</span>
                   <span className="exam-rail-meta">
-                    <span className="exam-rail-title">{title}</span>
+                    <span className="exam-rail-title">{title}{typeof item.score === 'number' ? <span className="muted"> · {item.score}分</span> : null}</span>
                     <span className="exam-rail-status-row">
                       <ProblemContextStatusBadge compact {...status} />
                     </span>
@@ -1354,13 +1374,14 @@ export function ProblemSolvePage({
               const clientInstanceId = localStorage.getItem(storageKey) || crypto.randomUUID();
               localStorage.setItem(storageKey, clientInstanceId);
               setHandInBusy(true);
-              api.handInContestExam(contextId, {
+              api.handInContestExam(examContextId!, {
                 clientInstanceId,
                 currentProblemId: String(problem.id).replace(/^P/i, ''),
                 timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
                 language: navigator.language,
                 screen: { width: window.screen.width, height: window.screen.height },
               }).then(() => {
+                examSessionEndedNotified.current = true; // 手动交卷已提示，跳过自动收卷提示
                 setExamSessionEnded(true);
                 setHandInOpen(false);
                 toast('success', '已交卷，考试会话已结束');

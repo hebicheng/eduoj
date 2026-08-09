@@ -2,7 +2,7 @@ import { Archive, BookOpen, GraduationCap, Plus, Send, Users } from 'lucide-reac
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
-import { Badge, Button, Card, ConfirmDialog, EmptyState, Pagination, SearchBox } from '../../shared/ui';
+import { Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
 import { courseStatusMeta, courseVisibilityMeta } from './components/courseManageCells';
 import type { Course, User } from '../../shared/types';
 
@@ -27,7 +27,7 @@ export function TeacherCoursesPage({ user, toast }: { user: User; toast: ToastFn
   const [counts, setCounts] = useState<Record<string, number>>({ all: 0, draft: 0, published: 0, archived: 0 });
   const [memberTotal, setMemberTotal] = useState(0);
   const [filter, setFilter] = useState<StatusFilter>('all');
-  const [keyword, setKeyword] = useState('');
+  const { inputValue: keywordInput, keyword, setInputValue: setKeywordInput, commitKeyword } = useSearchKeywordState();
   const [confirm, setConfirm] = useState<{ title: string; detail: string; action: () => void } | null>(null);
 
   const load = () => {
@@ -85,21 +85,24 @@ export function TeacherCoursesPage({ user, toast }: { user: User; toast: ToastFn
             </button>
           ))}
         </div>
-        <SearchBox
-          value={keyword}
-          onChange={setKeyword}
-          onSearch={(kw) => { setKeyword(kw); setPage(1); }}
-          onSelectOption={(option) => navigate(`/teacher/courses/${option.id}/edit`)}
-          suggest={suggestCourses}
-          placeholder="搜索课程名/教师/加课码…"
-          className="sb-wide"
-        />
+        <div className="toolbar-right">
+          <SearchBox
+            value={keywordInput}
+            onChange={setKeywordInput}
+            onSearch={(kw) => { commitKeyword(kw); setPage(1); }}
+            onSelectOption={(option) => navigate(`/teacher/courses/${option.id}/edit`)}
+            suggest={suggestCourses}
+            live
+            placeholder="搜索课程名/教师/加课码…"
+          />
+        </div>
       </div>
 
       <Card>
+        <CardHeader title="课程列表" icon={<BookOpen style={{ color: 'var(--brand)' }} />} />
         {visible.length ? (
           <table className="table">
-            <thead><tr><th>课程</th><th>加课码</th><th>成员</th><th>状态</th><th>可见性</th><th /></tr></thead>
+            <thead><tr><th>课程</th><th>加课码</th><th>成员</th><th>状态</th><th>可见性</th><th className="num">操作</th></tr></thead>
             <tbody>
               {visible.map((course) => {
                 const status = courseStatusMeta(course.status);
@@ -138,12 +141,12 @@ export function TeacherCoursesPage({ user, toast }: { user: User; toast: ToastFn
             {!courses.length ? <Button className="btn-primary btn-sm" icon={<Plus />} onClick={() => navigate('/teacher/courses/new')}>创建课程</Button> : null}
           </div>
         )}
-        <Pagination page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} total={total} pageSize={pageSize} onChange={setPage} />
       </Card>
+      <Pagination page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} total={total} pageSize={pageSize} onChange={setPage} />
 
       {confirm ? (
         <ConfirmDialog open title={confirm.title} detail={confirm.detail} onCancel={() => setConfirm(null)}
-          onConfirm={async () => { try { await confirm.action(); } finally { setConfirm(null); } }} />
+          onConfirm={async () => { await confirm.action(); setConfirm(null); }} />
       ) : null}
     </div>
   );

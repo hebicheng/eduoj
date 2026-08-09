@@ -2,7 +2,7 @@ import { ChevronLeft, ChevronRight, FilePlus2, GripVertical, LibraryBig, ListPlu
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../../../shared/api';
 import { navigate } from '../../../../shared/lib/router';
-import { Badge, Button, Card, Drawer, EmptyState, Switch, diffName } from '../../../../shared/ui';
+import { Badge, Button, Card, CardHeader, Drawer, EmptyState, Switch, diffName } from '../../../../shared/ui';
 import type { Contest, ContextProblemRef, Problem } from '../../../../shared/types';
 import { buildContestProblemCreatePath, buildContestProblemEditPath } from '../../../problems/editorRoutes';
 import type { ToastFn } from '../types';
@@ -114,7 +114,7 @@ export function ContestProblemsEditor({
   }, [libraryOpen, libraryPages, libraryTab, superMode, toast]);
 
   const refreshContest = async () => {
-    const fresh = await api.getContest(contest.id);
+    const fresh = await api.getContestManage(contest.id);
     setContest(fresh);
     return fresh;
   };
@@ -168,26 +168,29 @@ export function ContestProblemsEditor({
     <>
       <div className="flex col gap-16">
         <Card>
-          <div className="card-hd">
-            <ListPlus />
-            <h3>当前赛题</h3>
-            <div className="sp" />
-            <span className="muted t-sm">{contest.problems.length} 道题</span>
-            <Button
-              className="btn-ghost btn-sm"
-              icon={<LibraryBig />}
-              onClick={() => setLibraryOpen(true)}
-            >
-              题库导入
-            </Button>
-            <Button
-              className="btn-primary btn-sm"
-              icon={<Plus />}
-              onClick={() => navigate(buildContestProblemCreatePath(contestScope, contest.id, nextProblemLabel(contest.problems.length), expectedPracticeMode))}
-            >
-              新建赛题
-            </Button>
-          </div>
+          <CardHeader
+            title="当前赛题"
+            icon={<ListPlus style={{ color: 'var(--brand)' }} />}
+            action={(
+              <>
+                <span className="muted t-sm">{contest.problems.length} 道题</span>
+                <Button
+                  className="btn-ghost btn-sm"
+                  icon={<LibraryBig />}
+                  onClick={() => setLibraryOpen(true)}
+                >
+                  题库导入
+                </Button>
+                <Button
+                  className="btn-primary btn-sm"
+                  icon={<Plus />}
+                  onClick={() => navigate(buildContestProblemCreatePath(contestScope, contest.id, nextProblemLabel(contest.problems.length), expectedPracticeMode))}
+                >
+                  新建赛题
+                </Button>
+              </>
+            )}
+          />
           <div className="contest-problem-table-wrap">
             {contest.problems.length > 0 ? (
               <table className="table contest-problem-table">

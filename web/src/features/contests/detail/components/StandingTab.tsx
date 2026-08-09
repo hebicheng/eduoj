@@ -1,5 +1,5 @@
 import { Expand, Info, Lock, Medal, RefreshCw, Trophy, UserRound } from 'lucide-react';
-import { Button, Card, CardHeader, EmptyState } from '../../../../shared/ui';
+import { Button, Card, CardHeader, EmptyState, Switch } from '../../../../shared/ui';
 import type { Contest } from '../../../../shared/types';
 import { BOARD_COL, fmtMin } from '../../utils/contest';
 import type { StandingRow } from '../../utils/standings';
@@ -40,12 +40,12 @@ export function StandingTab({
           icon={<Trophy style={{ color: 'var(--brand)' }} />}
           action={(
             <div className="flex items-center gap-8">
-              {contest.allowVirtual ? (
+              {/* 含虚拟仅对允许虚拟参赛且已结束的比赛有意义（虚拟参赛只能在赛后发起） */}
+              {contest.allowVirtual && contest.status === 'ended' ? (
                 <label className="flex items-center gap-6 muted t-xs" style={{ cursor: 'pointer', userSelect: 'none' }}>
-                  <input
-                    type="checkbox"
+                  <Switch
                     checked={includeVirtual}
-                    onChange={(e) => onIncludeVirtualChange?.(e.target.checked)}
+                    onChange={(checked) => onIncludeVirtualChange?.(checked)}
                   />
                   含虚拟
                 </label>
@@ -147,7 +147,7 @@ export function StandingTab({
                         );
                       }
                       if (c.state === 'wa') return <td key={ci}><span className="pcell wa"><span className="tm">-{c.tries}</span></span></td>;
-                      if (c.state === 'pend') return <td key={ci}><span className="pcell pend"><Lock style={{ width: 13, height: 13 }} /><span className="tries">封榜</span></span></td>;
+                      if (c.state === 'pend') return <td key={ci}><span className="pcell pend"><Lock style={{ width: 13, height: 13 }} /><span className="tries">待出结果</span></span></td>;
                       return <td key={ci}><span className="pcell empty">·</span></td>;
                     })}
                   </tr>

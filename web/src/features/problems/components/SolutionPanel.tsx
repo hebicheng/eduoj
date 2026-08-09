@@ -1,7 +1,7 @@
 import { Award, MessageSquare, Pencil, Share2, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import type { Solution, User } from '../../../shared/types';
-import { Badge, Button, ConfirmDialog, MarkdownToolbarEditor, RichText } from '../../../shared/ui';
+import { Avatar, Badge, Button, ConfirmDialog, MarkdownToolbarEditor, RichText } from '../../../shared/ui';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
 
@@ -104,7 +104,7 @@ export function SolutionPanel(props: {
       ) : editing ? (
         <div className="lc-card solution-card">
           <div className="lc-card-hd">
-            <span className={`avatar sm g${hashTone(user.realName || user.username)}`}>{user.avatarText || (user.realName || user.username).slice(0, 1)}</span>
+            <Avatar size="sm" name={user.realName || user.username} avatarText={user.avatarText || (user.realName || user.username).slice(0, 1)} avatarUrl={user.avatarUrl} />
             <div>
               <b>{user.realName || user.username}</b>
               <small>正在编辑题解</small>

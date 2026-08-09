@@ -1,8 +1,9 @@
-import { ArrowLeft, BookOpen, GraduationCap, KeyRound, Plus, Users } from 'lucide-react';
+import { BookOpen, GraduationCap, KeyRound, Plus, Users } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
-import { Badge, Button, Card, EmptyState, Modal, Pagination, SearchBox } from '../../shared/ui';
+import { Badge, Button, Card, EmptyState, Modal, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
+import { FavoriteButton } from '../../shared/components/FavoriteButton';
 import { courseStatusMeta, courseVisibilityMeta } from './components/courseManageCells';
 import type { Course, User } from '../../shared/types';
 
@@ -10,12 +11,16 @@ type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
 
 /** 学生端：全部课程浏览（公开课一键加入；加课码课弹码加入；已加入内联展示，点击卡片进详情） */
 export function CourseBrowsePage({ user, toast }: { user: User; toast: ToastFn }) {
-  // 服务端分页 + 搜索（docs/19）：items/total
+  // 服务端分页 + 搜索（docs/19）：items/total；支持 ?keyword= 从全局搜索/其他入口带词进入
+  const urlKeyword = (() => {
+    const k = new URLSearchParams(window.location.search).get('keyword');
+    return k ? decodeURIComponent(k) : '';
+  })();
   const [courses, setCourses] = useState<Course[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize] = useState(12);
-  const [keyword, setKeyword] = useState('');
+  const { inputValue: keywordInput, keyword, setInputValue: setKeywordInput, commitKeyword } = useSearchKeywordState(urlKeyword);
   const [loaded, setLoaded] = useState(false);
   const [joiningId, setJoiningId] = useState<string | null>(null);
   const [codeFor, setCodeFor] = useState<Course | null>(null);
@@ -53,17 +58,17 @@ export function CourseBrowsePage({ user, toast }: { user: User; toast: ToastFn }
   return (
     <div>
       <div className="page-head contest-edit-head">
-        <Button className="btn-icon btn-sm btn-ghost" icon={<ArrowLeft />} title="返回我的课程" onClick={() => navigate('/courses')} />
         <div className="copy">
           <h2>全部课程</h2>
           <p>浏览已发布的课程并加入学习。公开课程可直接加入，加课码课程需输入教师提供的加课码。</p>
         </div>
         <SearchBox
-          value={keyword}
-          onChange={setKeyword}
-          onSearch={(kw) => { setKeyword(kw); setPage(1); }}
+          value={keywordInput}
+          onChange={setKeywordInput}
+          onSearch={(kw) => { commitKeyword(kw); setPage(1); }}
           onSelectOption={(option) => navigate(`/course/${option.id}`)}
           suggest={suggestCourses}
+          live
           placeholder="搜索课程名 / 教师…"
           className="sb-wide"
         />
@@ -82,6 +87,14 @@ export function CourseBrowsePage({ user, toast }: { user: User; toast: ToastFn }
             const visibility = courseVisibilityMeta(course.visibility);
             return (
               <div key={course.id} className="course-card" style={{ cursor: 'pointer' }} onClick={() => navigate(`/course/${course.id}`)}>
+                {course.coverUrl ? (
+                  <img className="cover" src={course.coverUrl} alt={course.name} loading="lazy" />
+                ) : (
+                  <div className="cover placeholder">
+                    <span className="ph-dot" aria-hidden="true" />
+                    <span className="ph-text">{course.name || '未命名课程'}</span>
+                  </div>
+                )}
                 <div className="body">
                   <div className="title-row"><h3>{course.name}</h3></div>
                   <div className="meta-row">{course.ownerName || '教师'} · {course.memberCount} 人</div>
@@ -91,6 +104,7 @@ export function CourseBrowsePage({ user, toast }: { user: User; toast: ToastFn }
                       <Badge tone={visibility.tone}>{visibility.label}</Badge>
                       <Badge tone={status.tone}>{status.label}</Badge>
                     </div>
+                    <FavoriteButton type="course" targetId={course.id} favorited={course.favorited} toast={toast} className="fav-in-card" />
                     <div className="sp" />
                     {joined ? (
                       <Button className="btn-soft btn-sm grow" icon={<GraduationCap />} onClick={(e) => { e.stopPropagation(); navigate(`/course/${course.id}`); }}>

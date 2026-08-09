@@ -13,7 +13,7 @@ import type { ChangeEvent, ForwardedRef } from 'react';
 import { api } from '../../shared/api';
 import { Button, Badge, diffName } from '../../shared/ui';
 import type { Difficulty, Problem, Testcase, TestcaseEntry } from '../../shared/types';
-import { MarkdownToolbarEditor, CodeEditor } from '../../shared/ui';
+import { MarkdownToolbarEditor, CodeEditor, TagInput } from '../../shared/ui';
 import { DEFAULT_FUNCTION_TEMPLATES, FUNCTION_LANG_LABELS, ALL_JUDGER_LANGS } from './functionTemplates';
 import { FormField } from './components/problemManageCells';
 
@@ -29,7 +29,7 @@ interface EditForm {
   type: 'program' | 'function' | 'blank';
   difficulty: Difficulty;
   practiceMode: 'acm' | 'oi';
-  tags: string;
+  tags: string[];
   source: string;
   statement: string;
   inputDescription: string;
@@ -67,7 +67,7 @@ const EMPTY_FORM: EditForm = {
   type: 'program',
   difficulty: 'easy',
   practiceMode: 'acm',
-  tags: '',
+  tags: [],
   source: '自建',
   statement: '',
   inputDescription: '',
@@ -137,7 +137,11 @@ const ProblemEditorImpl = ({
     displayIndex: createContext?.displayIndex ?? '',
     title: createContext?.title ?? '',
     practiceMode: createContext?.practiceMode ?? EMPTY_FORM.practiceMode,
-    source: createContext?.kind === 'context' ? '比赛内创建' : EMPTY_FORM.source,
+    source: createContext?.kind === 'context'
+      ? (createContext.sourceContextType === 'contest' ? '比赛内创建'
+        : createContext.sourceContextType === 'exam' ? '考试内创建'
+          : createContext.sourceContextType === 'homework' ? '作业内创建' : '活动内创建')
+      : EMPTY_FORM.source,
     samples: [{ input: '', output: '' }],
     allowedLanguages: [...ALL_LANGS],
     hints: [],
@@ -174,8 +178,8 @@ const ProblemEditorImpl = ({
           title: p.title ?? '',
           type: p.type as 'program' | 'function' | 'blank',
           difficulty: p.difficulty,
-          practiceMode: (p.practiceMode === 'ioi' ? 'oi' : p.practiceMode as 'acm' | 'oi') || 'acm',
-          tags: (p.tags ?? []).join(', '),
+          practiceMode: ((p.practiceMode as string) === 'ioi' ? 'oi' : p.practiceMode as 'acm' | 'oi') || 'acm',
+          tags: p.tags ?? [],
           source: p.source ?? '自建',
           statement: p.statement ?? '',
           inputDescription: p.inputDescription ?? '',
@@ -208,7 +212,7 @@ const ProblemEditorImpl = ({
         };
         setForm(nextForm);
         if (createContext?.sourceContextType === 'contest' && createContext.sourceContextId && !nextForm.displayIndex) {
-          api.getContest(createContext.sourceContextId).then((contest) => {
+          api.getContestManage(createContext.sourceContextId).then((contest) => {
             const ref = contest.problems.find((item) => item.problemId === p.id);
             if (ref?.label) {
               setForm((current) => current.id === p.id ? { ...current, displayIndex: ref.label } : current);
@@ -284,7 +288,7 @@ const ProblemEditorImpl = ({
         });
       }
 
-      const tags = form.tags.split(',').map((s) => s.trim()).filter(Boolean);
+      const tags = form.tags;
       const payload: Record<string, unknown> = {
         displayIndex: form.displayIndex.trim(),
         title: form.title.trim() || '未命名题目',
@@ -318,7 +322,18 @@ const ProblemEditorImpl = ({
       };
       let id = problemId;
       if (!id) {
-        if (createContext?.kind === 'context' && createContext.sourceContextType === 'contest' && createContext.sourceContextId) {
+        if (createContext?.kind === 'context' && (createContext.sourceContextType === 'homework' || createContext.sourceContextType === 'exam') && createContext.sourceContextId) {
+          // 作业/考试内新建（复用活动引擎，对齐比赛 createContestProblem）
+          const problemIdCreated = await api.createAssignmentProblem(createContext.sourceContextId, {
+            title: payload.title as string,
+            type: form.type,
+            difficulty: form.difficulty,
+            label: form.displayIndex.trim() || createContext.displayIndex,
+            aliasTitle: createContext.aliasTitle,
+            weight: createContext.weight,
+          });
+          id = problemIdCreated;
+        } else if (createContext?.kind === 'context' && createContext.sourceContextType === 'contest' && createContext.sourceContextId) {
           const savedContest = await api.createContestProblem(createContext.sourceContextId, {
             title: payload.title as string,
             type: form.type,
@@ -352,6 +367,18 @@ const ProblemEditorImpl = ({
         });
       }
       toast('success', problemId ? '题目已更新' : '题目已创建');
+      // 新标签提示：不在标签库（待审核）的标签将在审核通过后生效
+      if (tags.length) {
+        api.listTagCandidates()
+          .then((list) => {
+            const approved = new Set(list.map((t) => t.name));
+            const pending = tags.filter((t) => !approved.has(t));
+            if (pending.length) {
+              toast('info', `标签「${pending.join('、')}」将在审核通过后生效`);
+            }
+          })
+          .catch(() => {});
+      }
       onSaved(id);
     } catch (e) {
       toast('error', `保存失败：${e instanceof Error ? e.message : String(e)}`);
@@ -418,10 +445,12 @@ const ProblemEditorImpl = ({
             </div>
           )}
         </FormField>
-        <FormField label="标签（逗号分隔）">
-          <input className="input" value={form.tags}
-            onChange={(e) => setForm((f) => ({ ...f, tags: e.target.value }))}
-            placeholder="数组, 哈希表, 双指针" />
+        <FormField label="标签（回车添加，支持标签库联想）">
+          <TagInput
+            value={form.tags}
+            onChange={(tags) => setForm((f) => ({ ...f, tags }))}
+            placeholder="输入标签后回车添加，如：数组、哈希表"
+          />
         </FormField>
         <FormField label="来源">
           <input className="input" value={form.source}

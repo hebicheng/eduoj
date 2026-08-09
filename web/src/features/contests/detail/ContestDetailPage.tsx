@@ -7,6 +7,7 @@ import {
   Megaphone,
   MessageSquareText,
   Minimize2,
+  Play,
   Timer,
   Trophy,
   UserPlus,
@@ -153,7 +154,11 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
     if (contestRef.current?.access?.canViewContent) api.listContestAnnouncements(contestId).then(setAnnouncements).catch(() => setAnnouncements([]));
   }, [contestId]);
   const refreshClarifications = useCallback(() => {
-    if (contestRef.current?.access?.canViewContent) api.listContestClarifications(contestId).then(setClarifications).catch(() => setClarifications([]));
+    // 只在实际可用时调用：考试模式（考生不可答疑，后端 403）与「开启答疑区」开关关闭（后端拒绝）都不发请求
+    const c = contestRef.current;
+    if (c?.access?.canViewContent && !c.examMode && c.competitive?.interaction?.clarificationEnabled !== false) {
+      api.listContestClarifications(contestId).then(setClarifications).catch(() => setClarifications([]));
+    }
   }, [contestId]);
   const refreshContest = useCallback(() => {
     return api.getContest(contestId).then((target) => {
@@ -207,19 +212,6 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
     api.getContest(contestId).then((target) => {
       setContest(target);
       if (target.access?.canJoinVirtual) setIncludeVirtual(false);
-      // 直接进入:未参赛且可进入时自动 enter,创建报名记录(无需用户手动点按钮)
-      if (user && target.access?.canEnter && !target.access?.hasEntered && !target.access?.canManage) {
-        const doEnter = (pwd?: string) => api.enterContest(contestId, pwd ? { password: pwd } : {}).then((saved) => {
-          setContest(saved);
-        }).catch(() => { /* 静默失败:用户仍可浏览基础信息 */ });
-        // 口令比赛需要先弹出口令输入框
-        if (target.visibility === 'password' || target.hasPassword) {
-          setPendingEnter(true);
-          setPwdOpen(true);
-        } else {
-          doEnter();
-        }
-      }
     }).catch((e) => toast('error', e instanceof Error ? e.message : String(e)));
   }, [user, contestId]);
 
@@ -278,8 +270,16 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
   const activateTab = (nextTab: Tab) => {
     const examMode = Boolean(contest?.examMode);
     const canManage = Boolean(effectiveAccessRef.current?.canManage);
-    // 考试模式：提交/榜单/监考仅管理员；考生 URL 深链也拦掉
-    if (examMode && !canManage && (nextTab === 'standing' || nextTab === 'submissions' || nextTab === 'proctor')) {
+    const frozen = Boolean(contest?.competitive?.freeze?.active);
+    // 考试模式：提交记录/监考仅管理员；排行榜在「成绩发布 或 未封榜」时可看（封榜=不放榜给考生）
+    if (examMode && !canManage && nextTab === 'standing' && !scoresPublished && frozen) {
+      nextTab = 'overview';
+    }
+    if (examMode && !canManage && (nextTab === 'submissions' || nextTab === 'proctor')) {
+      nextTab = 'overview';
+    }
+    // 考试模式：答疑对考生不可用（后端 denyExamCandidateResource），URL 直连也拦回总览；公告始终可看
+    if (examMode && !canManage && nextTab === 'clarifications') {
       nextTab = 'overview';
     }
     setTab(nextTab);
@@ -320,14 +320,16 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
     return { status, effectiveAccess };
   }, [contest, now]);
 
-  // 考试模式：非管理员若从 URL 落到提交/榜单/监考，回落到总览（成绩发布后榜单即成绩单，允许访问）
+  // 考试模式：非管理员从 URL 落到 答疑/提交/监考 一律回总览；公告始终可看；
+  // 排行榜在「成绩发布 或 未封榜」时允许（封榜=不放榜给考生，与后端门禁一致）
   useEffect(() => {
     if (!contest?.examMode || effectiveAccess?.canManage) return;
-    if (scoresPublished && tab === 'standing') return;
-    if (tab === 'standing' || tab === 'submissions' || tab === 'proctor') {
+    const frozen = Boolean(contest?.competitive?.freeze?.active);
+    if (tab === 'standing' && (scoresPublished || !frozen)) return;
+    if (tab === 'standing' || tab === 'submissions' || tab === 'proctor' || tab === 'clarifications') {
       setTab('overview');
     }
-  }, [contest?.examMode, effectiveAccess?.canManage, scoresPublished, tab]);
+  }, [contest?.examMode, effectiveAccess?.canManage, scoresPublished, tab, contest?.competitive?.freeze?.active]);
 
 
   // 倒计时跨越开始/结束边界时，立即从后端重取权威 access，不能等待下一轮轮询。
@@ -378,12 +380,16 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
         ? '距结束剩余'
         : '比赛状态';
   const frozen = contestIsFrozen(contest);
-  const boardMe = standingBoard?.me;
+  // 后端 standings.me 恒为 null（me 由前端按行标记识别），从 rows 里找自己的行
+  const boardMe = standingBoard?.rows?.find((row) => row.me) ?? null;
   const myRank = boardMe?.rank ?? null;
   const mySolved = boardMe?.solved ?? 0;
   const myPenalty = contest.format === 'OI' ? (boardMe?.totalScore ?? 0) : (boardMe?.penalty ?? 0);
-  const needsPassword = contest.visibility === 'password' || Boolean(contest.hasPassword);
+  const needsPassword = contest.visibility === 'password' || Boolean(contest.passwordRequired);
   const contentLocked = !effectiveAccess?.canViewContent;
+  // 课程考试（courseMode）不显示参赛按钮：权限只看是否加入课程
+  const showEnterAction = !courseMode && Boolean(user && effectiveAccess?.canEnter && !effectiveAccess?.hasEntered && !effectiveAccess?.canManage);
+  const showLockedInternalTab = contentLocked && tab !== 'overview';
 
   const runVirtualAction = async (pwd?: string) => {
     setBusy(true);
@@ -458,6 +464,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
             <div style={{ flex: 1, minWidth: 0 }}>
               <div className="flex items-center gap-8 wrap">
                 <h2>{contest.title}</h2>
+                {contest.examMode ? <span className="badge exam">考试</span> : null}
                 {contestStatusBadge(status)}
               </div>
               <div className="sub">
@@ -500,34 +507,55 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
           </div>
         </div>
 
-        {contentLocked ? (
-          <div className="card card-pad mt-20">
-            <h3>比赛内容已锁定</h3>
-            <p className="muted mt-8">输入正确口令并成功进入比赛后，题目、榜单、提交记录、公告和答疑才会开放。</p>
-            {user && effectiveAccess?.canEnter ? (
-              <Button className="btn-primary mt-16" onClick={() => { setPendingEnter(true); setPwdOpen(true); }}>输入口令进入比赛</Button>
-            ) : null}
-          </div>
-        ) : null}
-
-        {!contentLocked && pageFull ? null : !contentLocked ? (
+        {pageFull ? null : (
           <div className="tabs mt-20">
             <button className={tab === 'overview' ? 'active' : ''} onClick={() => activateTab('overview')}><BarChart3 />总览</button>
             <button className={tab === 'problems' ? 'active' : ''} onClick={() => activateTab('problems')}><ListChecks />题目</button>
-            {(!contest.examMode || effectiveAccess?.canManage || scoresPublished) ? <button className={tab === 'standing' ? 'active' : ''} onClick={() => activateTab('standing')}><Trophy />排行榜</button> : null}
+            {(!contest.examMode || effectiveAccess?.canManage || scoresPublished || (contest.examMode && !contest.competitive?.freeze?.active)) ? <button className={tab === 'standing' ? 'active' : ''} onClick={() => activateTab('standing')}><Trophy />排行榜</button> : null}
             {(!contest.examMode || effectiveAccess?.canManage) ? <button className={tab === 'submissions' ? 'active' : ''} onClick={() => activateTab('submissions')}><History />提交记录</button> : null}
-            {!contest.examMode ? <button className={tab === 'announcements' ? 'active' : ''} onClick={() => activateTab('announcements')}>
+            <button className={tab === 'announcements' ? 'active' : ''} onClick={() => activateTab('announcements')}>
               <Megaphone />公告{announcements.length ? ` · ${announcements.length}` : ''}
-            </button> : null}
+            </button>
             {!contest.examMode ? <button className={tab === 'clarifications' ? 'active' : ''} onClick={() => activateTab('clarifications')}>
               <MessageSquareText />答疑{clarifications.length ? ` · ${clarifications.length}` : ''}
             </button> : null}
             {contest.examMode && effectiveAccess?.canManage ? <button className={tab === 'proctor' ? 'active' : ''} onClick={() => activateTab('proctor')}><Users />考试台</button> : null}
           </div>
+        )}
+
+        {tab === 'overview' ? (
+          <OverviewTab
+            contest={contest}
+            action={showEnterAction ? (
+              <Button
+                className="btn-primary"
+                disabled={busy}
+                onClick={() => {
+                  if (needsPassword) {
+                    setPendingEnter(true);
+                    setPwdOpen(true);
+                    return;
+                  }
+                  setBusy(true);
+                  api.enterContest(contest.id)
+                    .then((saved) => {
+                      setContest(saved);
+                      toast('success', '已参加比赛');
+                    })
+                    .catch((error) => toast('error', error instanceof Error ? error.message : '参赛失败'))
+                    .finally(() => setBusy(false));
+                }}
+              >
+                <Play />{needsPassword ? '输入口令参赛' : '参加比赛'}
+              </Button>
+            ) : null}
+          />
         ) : null}
 
-        {!contentLocked && tab === 'overview' ? (
-          <OverviewTab contest={contest} />
+        {showLockedInternalTab ? (
+          <div className="mt-16">
+            <EmptyState title="该区域需参赛后查看" detail="请先回到总览页参赛，验证通过后即可查看当前内容。" />
+          </div>
         ) : null}
 
         {!contentLocked && tab === 'problems' ? (
@@ -602,7 +630,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
           </div>
         ) : null}
 
-        {!contentLocked && tab === 'standing' && (!contest.examMode || effectiveAccess?.canManage) ? (
+        {!contentLocked && tab === 'standing' && (!contest.examMode || effectiveAccess?.canManage || scoresPublished || (contest.examMode && !contest.competitive?.freeze?.active)) ? (
           status === 'waiting' && !effectiveAccess?.canManage ? (
             <EmptyState title="比赛尚未开始" detail="排行榜将在比赛开始后开放。" />
           ) : standingError ? (
@@ -665,7 +693,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
           <AnnouncementsTab contest={contest} announcements={announcements} user={user} toast={toast} onChange={setAnnouncements} />
         ) : null}
 
-        {!contentLocked && tab === 'clarifications' ? (
+        {!contentLocked && !contest.examMode && tab === 'clarifications' ? (
           <div style={{ marginTop: '16px' }}>
             <ClarificationsTab contest={contest} problemLabels={probLabels} items={clarifications} user={user} toast={toast} onChange={setClarifications} onPromoted={refreshAnnouncements} effectiveAccess={effectiveAccess} />
           </div>
@@ -725,7 +753,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
                 api.enterContest(contestId, { password: pwd })
                   .then((saved) => {
                     setContest(saved);
-                    toast('success', '已验证口令并进入比赛');
+                    toast('success', '已验证口令并参加比赛');
                   })
                   .catch((error) => toast('error', error instanceof Error ? error.message : '比赛口令错误'))
                   .finally(() => setBusy(false));

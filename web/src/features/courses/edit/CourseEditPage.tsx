@@ -1,9 +1,11 @@
-import { Archive, ArrowLeft, KeyRound, Save, Send } from 'lucide-react';
+import { ArrowLeft, Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../../shared/api';
 import { currentAppRoute, navigate } from '../../../shared/lib/router';
-import { Badge, Button, ConfirmDialog, EmptyState } from '../../../shared/ui';
-import type { Assignment, Course, CourseMember, User } from '../../../shared/types';
+import { Badge, Button, EmptyState } from '../../../shared/ui';
+import type { Assignment, Course, CourseAnnouncement, CourseMember, User } from '../../../shared/types';
+import { courseStatusMeta } from '../components/courseManageCells';
+import { AnnouncementManagePanel } from '../../../shared/components/AnnouncementManagePanel';
 import { AssignmentListPanel } from './components/AssignmentListPanel';
 import { BasicCourseForm } from './components/BasicCourseForm';
 import { CourseEditTabs } from './components/CourseEditTabs';
@@ -11,13 +13,7 @@ import { MemberListPanel } from './components/MemberListPanel';
 import type { CourseDraft, CourseEditTab, ToastFn } from './types';
 import { defaultCourseDraft, normalizeDraftPatch, toDraft } from './utils/draft';
 
-const STATUS_META: Record<string, { label: string; tone: string }> = {
-  draft: { label: '草稿', tone: 'gray' },
-  published: { label: '已发布', tone: 'ac' },
-  archived: { label: '已归档', tone: 'muted' },
-};
-
-/** 课程编辑页（对齐比赛 ContestEditPage：全页编辑 + Tab + URL 驱动） */
+/** 课程编辑页（对齐比赛 ContestEditPage：全页编辑 + Tab + URL 驱动；发布/归档等状态操作收敛到「我的课程」列表页） */
 export function CourseEditPage({ courseId, user, toast, superMode = false }: {
   courseId: string; user: User; toast: ToastFn; superMode?: boolean;
 }) {
@@ -25,7 +21,7 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
   const routeTab = (() => {
     const search = currentAppRoute().split('?')[1] ?? '';
     const tab = new URLSearchParams(search).get('tab');
-    return tab === 'assignments' || tab === 'members' ? tab : 'basic';
+    return tab === 'assignments' || tab === 'members' || tab === 'announcements' ? tab : 'basic';
   })();
   const [course, setCourse] = useState<Course | null>(null);
   const [draft, setDraft] = useState<CourseDraft | null>(null);
@@ -33,10 +29,9 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
   const [assignType, setAssignType] = useState<'all' | 'homework' | 'exam'>('all');
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [members, setMembers] = useState<CourseMember[]>([]);
+  const [announcements, setAnnouncements] = useState<CourseAnnouncement[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [confirm, setConfirm] = useState<{ title: string; detail: string; action: () => void } | null>(null);
-  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     setTab(routeTab);
@@ -47,6 +42,7 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
     api.getCourse(courseId).then(setCourse).catch(() => {});
     api.listAssignments(courseId).then(setAssignments).catch(() => {});
     api.listCourseMembers(courseId).then(setMembers).catch(() => {});
+    api.listCourseAnnouncements(courseId).then(setAnnouncements).catch(() => {});
   };
 
   useEffect(() => {
@@ -59,6 +55,7 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
           setDraft(defaultCourseDraft());
           setAssignments([]);
           setMembers([]);
+          setAnnouncements([]);
           return null;
         }
         return api.getCourse(courseId).then((loaded) => {
@@ -66,6 +63,7 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
           setDraft(toDraft(loaded));
           api.listAssignments(courseId).then(setAssignments).catch(() => {});
           api.listCourseMembers(courseId).then(setMembers).catch(() => {});
+          api.listCourseAnnouncements(courseId).then(setAnnouncements).catch(() => {});
           return null;
         });
       })
@@ -75,18 +73,8 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
 
   const canSave = Boolean(draft?.name.trim());
   const canManage = superMode || course?.myRole === 'owner' || course?.myRole === 'teacher';
-  const published = course?.status === 'published' || course?.status === 'archived';
   const homeworkList = assignments.filter((a) => a.type === 'homework');
   const examList = assignments.filter((a) => a.type === 'exam');
-
-  const copyCode = async () => {
-    if (!course) return;
-    try {
-      await navigator.clipboard.writeText(course.joinCode);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch { toast('error', '复制失败'); }
-  };
 
   const save = async () => {
     if (!draft || !canSave) return;
@@ -99,7 +87,8 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
       setDraft(toDraft(saved));
       if (isNew) {
         toast('success', '课程已创建，去配置作业吧');
-        navigate(`/teacher/courses/${saved.id}/edit`, { replace: true });
+        // 新建后回到当前操作域（超管→/super，教师→/teacher），避免跨域跳转
+        navigate(`${superMode ? '/super' : '/teacher'}/courses/${saved.id}/edit`, { replace: true });
       } else {
         toast('success', '课程信息已保存');
       }
@@ -113,7 +102,7 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
   if (loading) return <EmptyState title="正在加载课程" detail="正在读取课程信息。" />;
   if (!draft) return <EmptyState title="课程不存在" detail="请返回课程列表检查链接是否正确。" />;
 
-  const status = STATUS_META[course?.status ?? 'draft'] ?? STATUS_META.draft;
+  const status = courseStatusMeta(course?.status ?? 'draft');
   const backPath = superMode ? '/super/courses' : '/teacher/courses';
 
   return (
@@ -137,13 +126,13 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
 
       <CourseEditTabs
         active={tab}
-        counts={{ assignments: assignments.length, members: members.length }}
-        disabledKeys={isNew ? ['assignments', 'members'] : []}
+        counts={{ assignments: assignments.length, members: members.length, announcements: announcements.length }}
+        disabledKeys={isNew ? ['assignments', 'members', 'announcements'] : []}
         onChange={setTab}
       />
 
       {tab === 'basic' ? (
-        <BasicCourseForm draft={draft} setDraft={setDraft} joinCode={course?.joinCode} published={published} />
+        <BasicCourseForm draft={draft} setDraft={setDraft} joinCode={course?.joinCode} toast={toast} />
       ) : null}
 
       {tab === 'assignments' ? (
@@ -180,33 +169,22 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
         )
       ) : null}
 
-      {course ? (
-        <div className="flex gap-6" style={{ marginTop: 16 }}>
-          {canManage ? (
-            <>
-              <button className="filter-pill" onClick={copyCode} title="复制加课码">
-                <KeyRound size={14} /> {copied ? '已复制 ✓' : course.joinCode}
-              </button>
-              {course.status === 'draft' ? (
-                <Button className="btn-primary btn-sm" icon={<Send />}
-                  onClick={() => setConfirm({ title: '发布课程', detail: '发布后学生即可通过加课码/公开加入进入课程。', action: async () => { await api.publishCourse(courseId); toast('success', '课程已发布'); reload(); } })}>
-                  发布课程
-                </Button>
-              ) : null}
-              {course.status === 'published' ? (
-                <Button className="btn-ghost btn-sm" icon={<Archive />}
-                  onClick={() => setConfirm({ title: '归档课程', detail: '归档后课程进入只读状态，学生仍可查看历史作业与成绩。', action: async () => { await api.archiveCourse(courseId); toast('success', '课程已归档'); reload(); } })}>
-                  归档
-                </Button>
-              ) : null}
-            </>
-          ) : null}
-        </div>
-      ) : null}
-
-      {confirm ? (
-        <ConfirmDialog open title={confirm.title} detail={confirm.detail}
-          onCancel={() => setConfirm(null)} onConfirm={async () => { try { await confirm.action(); } finally { setConfirm(null); } }} />
+      {tab === 'announcements' ? (
+        isNew ? (
+          <EmptyState title="先保存课程，再发布公告" detail="新建课程还没有正式记录，保存基本信息后才可以发布课程公告。" />
+        ) : (
+          <AnnouncementManagePanel
+            title="课程公告"
+            canManage={canManage}
+            toast={toast}
+            adapter={{
+              list: () => api.listCourseAnnouncements(courseId),
+              create: (payload) => api.createCourseAnnouncement(courseId, payload),
+              update: (id, patch) => api.updateCourseAnnouncement(courseId, id, patch),
+              remove: (id) => api.deleteCourseAnnouncement(courseId, id),
+            }}
+          />
+        )
       ) : null}
     </div>
   );

@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   BarChart3,
   Bell,
+  Bookmark,
   BookOpen,
   Braces,
   Building2,
@@ -9,7 +10,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  ChevronsUpDown,
   ChevronUp,
   FileText,
   Gauge,
@@ -20,7 +20,6 @@ import {
   Megaphone,
   NotebookPen,
   Send,
-  Search,
   Settings,
   Shield,
   ShieldCheck,
@@ -29,15 +28,20 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
-import type { Capability, NavItem, Role, Toast, User } from '../types';
+import type { Capability, NavItem, PublicSiteInfo, Role, Toast, User } from '../types';
 import { hasCapability } from '../auth';
 import { navigate } from '../lib/router';
+import { fitBrandFontSize, SITE_CHANGED_EVENT, splitBrand } from '../lib/siteBrand';
+import { api, type AppNotification } from '../api';
+import { AnnouncementDetailModal, type AnnouncementListItem } from '../components/AnnouncementList';
 import { RichText } from './RichText';
+import { Avatar } from './Avatar';
+import { GlobalSearch } from '../components/GlobalSearch';
 
-export function Badge({ children, tone = 'gray' }: { children: ReactNode; tone?: string }) {
-  return <span className={`badge ${tone}`}>{children}</span>;
+export function Badge({ children, tone = 'gray', tip }: { children: ReactNode; tone?: string; tip?: string }) {
+  return <span className={`badge ${tone}${tip ? ' has-tip' : ''}`} data-tip={tip}>{children}</span>;
 }
 
 export function Button({ children, className = '', icon, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { icon?: ReactNode }) {
@@ -81,6 +85,11 @@ export { Tag, TagLabel } from './Tag';
 export { ErrorBoundary } from './ErrorBoundary';
 export { Pagination } from './Pagination';
 export { SearchBox, type SearchOption } from './SearchBox';
+export { useSearchKeywordState } from './useSearchKeywordState';
+export { Avatar } from './Avatar';
+export { useUpload } from './useUpload';
+export { TagInput } from './TagInput';
+export { TagList } from './TagList';
 
 export function Modal({
   title,
@@ -89,6 +98,7 @@ export function Modal({
   children,
   footer,
   wide = false,
+  headerExtra,
 }: {
   title: string;
   open: boolean;
@@ -96,13 +106,22 @@ export function Modal({
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  /** 标题栏内容（渲染在标题与关闭按钮之间） */
+  headerExtra?: ReactNode;
 }) {
+  // 弹窗打开时给 body 加标记，抑制底层列表 hover 高亮（见 styles.css body.has-modal 规则）
+  useEffect(() => {
+    if (!open) return;
+    document.body.classList.add('has-modal');
+    return () => document.body.classList.remove('has-modal');
+  }, [open]);
   if (!open) return null;
   return (
     <div className="overlay" role="presentation" onMouseDown={onClose}>
       <section className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} onMouseDown={(event) => event.stopPropagation()}>
         <div className="modal-hd">
           <h3>{title}</h3>
+          {headerExtra ? <div className="modal-hd-extra">{headerExtra}</div> : null}
           <Button className="btn-icon btn-sm btn-ghost" icon={<X />} aria-label="关闭" onClick={onClose} />
         </div>
         <div className="modal-bd">{children}</div>
@@ -130,6 +149,12 @@ export function Drawer({
   /** 半屏宽度（约 50% 视口），默认全宽约 520px */
   half?: boolean;
 }) {
+  // 与 Modal 同：弹层打开时抑制底层列表 hover 高亮
+  useEffect(() => {
+    if (!open) return;
+    document.body.classList.add('has-modal');
+    return () => document.body.classList.remove('has-modal');
+  }, [open]);
   if (!open) return null;
   return (
     <div className="overlay drawer-overlay" role="presentation" onMouseDown={onClose}>
@@ -162,8 +187,34 @@ export function ConfirmDialog({
   confirmText?: string;
   danger?: boolean;
   onCancel: () => void;
-  onConfirm: () => void;
+  /** 异步确认；抛错时组件内展示错误信息并保持弹窗打开（由调用方在成功后关闭） */
+  onConfirm: () => void | Promise<void>;
 }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // 每次打开时重置状态，避免残留上一次的错误/忙态
+  useEffect(() => {
+    if (open) {
+      setBusy(false);
+      setError(null);
+    }
+  }, [open]);
+
+  const handleConfirm = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onConfirm();
+    } catch (e) {
+      // 统一捕获：后端校验错误（如「至少需要配置 1 道赛题」）必须透出给用户，不能静默
+      setError(e instanceof Error && e.message ? e.message : '操作失败，请稍后重试');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <Modal
       title={title}
@@ -172,11 +223,12 @@ export function ConfirmDialog({
       footer={(
         <>
           <Button className="btn-ghost" onClick={onCancel}>取消</Button>
-          <Button className={danger ? 'btn-danger' : 'btn-primary'} onClick={onConfirm}>{confirmText}</Button>
+          <Button className={danger ? 'btn-danger' : 'btn-primary'} disabled={busy} onClick={() => void handleConfirm()}>{busy ? '处理中…' : confirmText}</Button>
         </>
       )}
     >
-      <p className="muted-2">{detail}</p>
+      <p className="muted-2" style={{ whiteSpace: 'pre-line', lineHeight: 1.7 }}>{detail}</p>
+      {error ? <p className="confirm-error">{error}</p> : null}
     </Modal>
   );
 }
@@ -222,8 +274,9 @@ const studentNav: NavItem[] = [
   { label: '题库', path: '/problems', icon: ListChecks, capability: 'problem.list.public' },
   { label: '比赛', path: '/contests', icon: Trophy, capability: 'contest.list.public' },
   { label: '课程', path: '/courses', icon: GraduationCap, capability: 'course.read.joined' },
-  { label: '排行榜', path: '/ranking', icon: BarChart3 },
   { label: '提交中心', path: '/submissions', icon: Send },
+  { label: '排行榜', path: '/ranking', icon: BarChart3 },
+  { label: '我的收藏', path: '/favorites', icon: Bookmark },
   { label: '个人主页', path: '/profile', icon: UserRound, capability: 'profile.read.own' },
 ];
 
@@ -242,6 +295,7 @@ const superNav: NavItem[] = [
   { label: '全站题目', path: '/super/problems', icon: FileText, capability: 'problem.manage.all' },
   { label: '全站比赛', path: '/super/contests', icon: Trophy, capability: 'contest.manage.all' },
   { label: '全站课程', path: '/super/courses', icon: Building2, capability: 'course.manage.all' },
+  { label: '公告管理', path: '/super/announcements', icon: Megaphone, capability: 'system.config.manage' },
   { label: '系统设置', path: '/super/system', icon: Settings, capability: 'system.config.manage' },
 ];
 
@@ -280,7 +334,6 @@ export function AppShell({
   crumb,
   children,
   onLogout,
-  onSearch,
   fullscreen = false,
 }: {
   user: User | null;
@@ -289,7 +342,7 @@ export function AppShell({
   crumb: string;
   children: ReactNode;
   onLogout: () => void;
-  onSearch: (keyword: string) => void;
+  onSearch?: (keyword: string) => void;
   fullscreen?: boolean;
 }) {
   const shellUser: User = user ?? {
@@ -306,24 +359,152 @@ export function AppShell({
     submissions: 0,
   };
   const [notifOpen, setNotifOpen] = useState(false);
-  const [notifications, setNotifications] = useState([
-    { id: 'n1', avatar: '王', tone: 'g4', name: '王建国', group: '数据结构', time: '2 小时前', text: '作业六将于本周四 23:59 截止，请尽快完成二叉树重建部分，重建题为本章重点考点，建议结合课堂讲解视频复习后再提交。', unread: true, expanded: false },
-    { id: 'n2', avatar: '李', tone: 'g5', name: '李慧敏', group: '竞赛组', time: '昨天', text: '第 9 届校赛个人排位赛第 3 场今晚 20:00 开始，排位前 16 名晋级总决赛，欢迎参与。比赛时长 2 小时，共 5 道题目，涵盖数据结构、动态规划、图论等知识点。请提前 15 分钟进入比赛页面完成签到。', unread: true, expanded: false },
-    { id: 'n3', avatar: '教', tone: 'g3', name: '教务处', group: '平台通知', time: '3 天前', text: '## 暑期训练营报名开放\n- 报名截止：7 月 8 日 18:00\n- 训练周期：6 周\n- 内容包含算法基础、进阶专题和赛前冲刺\n\n报名后可在比赛模块查看训练赛安排，已加入课程的同学会自动同步训练任务。', unread: false, expanded: false },
-    { id: 'n4', avatar: '系', tone: 'g2', name: '系统通知', group: 'EduOJ', time: '1 周前', text: '你的 Rating 已更新为 1647，较上次 +23。', unread: false, expanded: false },
-  ]);
-  const unreadCount = notifications.filter((item) => item.unread).length;
-  const markAllRead = () => setNotifications((items) => items.map((item) => ({ ...item, unread: false })));
-  const markNotificationRead = (id: string) => setNotifications((items) => items.map((item) => item.id === id ? { ...item, unread: false } : item));
-  const toggleExpand = (id: string) => setNotifications((items) => items.map((item) => item.id === id ? { ...item, expanded: !item.expanded } : item));
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [notifExpanded, setNotifExpanded] = useState<Set<number>>(new Set());
+  const [notifLoading, setNotifLoading] = useState(false);
+  const [notifLeaving, setNotifLeaving] = useState<Set<number>>(new Set());
+  const [annDetail, setAnnDetail] = useState<AnnouncementListItem | null>(null);
+  // 站点公开信息：菜单栏站名 / Logo（从系统设置读取；保存后经事件即时刷新）
+  const [siteInfo, setSiteInfo] = useState<PublicSiteInfo | null>(null);
+  useEffect(() => {
+    const refresh = () => api.publicSite().then(setSiteInfo).catch(() => {});
+    refresh();
+    window.addEventListener(SITE_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(SITE_CHANGED_EVENT, refresh);
+  }, []);
+  const brandName = siteInfo?.siteName?.trim() || 'EduOJ';
+  const brandParts = splitBrand(brandName);
+  const brandNameRef = useRef<HTMLSpanElement>(null);
+  const [brandSize, setBrandSize] = useState(17);
+  // 按菜单栏实际可用宽度计算站名字号（中文 1em / ASCII 0.62em 估算），保证完整显示
+  useLayoutEffect(() => {
+    const brand = brandNameRef.current?.closest('.brand') as HTMLElement | null;
+    if (!brand) return;
+    const available = brand.clientWidth - 36 - 30 - 10 - 2; // padding(18×2) - mark(30) - gap(10) - 余量
+    setBrandSize(fitBrandFontSize(brandName, Math.max(120, available)));
+  }, [brandName]);
+
+  const refreshUnread = () => {
+    api.notificationUnreadCount().then((r) => setUnreadCount(r.count)).catch(() => {});
+  };
+  const loadNotifications = () => {
+    if (!user) return;
+    setNotifLoading(true);
+    // 抽屉=未读视角：只取未读（已读条目在点击/全部已读后动画消失），最多 15 条
+    api.listNotifications({ filter: 'unread', pageNo: 1, pageSize: 15 })
+      .then((res) => {
+        setNotifications(res.items);
+        setUnreadCount(res.unreadCount);
+      })
+      .catch(() => {})
+      .finally(() => setNotifLoading(false));
+  };
+  /** 条目动画消失（300ms 折叠淡出后从列表移除） */
+  const dismissNotification = (id: number) => {
+    setNotifLeaving((s) => new Set(s).add(id));
+    window.setTimeout(() => {
+      setNotifications((items) => items.filter((it) => it.id !== id));
+      setNotifLeaving((s) => { const n = new Set(s); n.delete(id); return n; });
+    }, 320);
+  };
+  useEffect(() => {
+    if (!user) return;
+    loadNotifications();
+    const timer = window.setInterval(refreshUnread, 30000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, notifOpen]);
+  const markAllRead = () => {
+    api.markAllNotificationsRead()
+      .then(() => {
+        setUnreadCount(0);
+        // 逐条动画消失（stagger），让用户感知"已清空"
+        setNotifications((items) => items.map((it) => ({ ...it, readAt: new Date().toISOString() })));
+        const ids = notifications.map((it) => it.id);
+        ids.forEach((id, i) => {
+          window.setTimeout(() => setNotifLeaving((s) => new Set(s).add(id)), i * 40);
+        });
+        window.setTimeout(() => {
+          setNotifications([]);
+          setNotifLeaving(new Set());
+        }, 320 + ids.length * 40);
+      })
+      .catch(() => {});
+  };
+  const markNotificationRead = (id: number) => {
+    const item = notifications.find((it) => it.id === id);
+    if (item && !item.readAt) setUnreadCount((c) => Math.max(0, c - 1));
+    setNotifications((items) => items.map((it) => (it.id === id && !it.readAt ? { ...it, readAt: new Date().toISOString() } : it)));
+    api.markNotificationRead(id).catch(() => {});
+    dismissNotification(id);
+    // 公告类通知：点击拉取公告详情（原标题/作者/来源名），复用公告详情弹窗
+    if (item?.type === 'announce') {
+      const fallback: AnnouncementListItem = {
+        id: String(item.id),
+        avatar: <Megaphone size={16} style={{ color: 'var(--brand)' }} />,
+        tone: 'g5',
+        name: '公告',
+        group: '公告',
+        time: item.createdAt ? new Date(item.createdAt).toLocaleString('zh-CN', { hour12: false }) : '',
+        title: item.title,
+        preview: (item.content || '').replace(/[#>*_`\n]/g, ' ').trim().slice(0, 80) || item.title,
+        body: item.content || item.title,
+      };
+      const annId = item.bizId ?? String(item.id);
+      api.getAnnouncement(annId)
+        .then((d) => {
+          const group = d.scope === 'system' ? '系统公告'
+            : d.scope === 'course' ? `课程公告${d.targetName ? ` · ${d.targetName}` : ''}`
+              : d.scope === 'contest' ? `比赛公告${d.targetName ? ` · ${d.targetName}` : ''}`
+                : '公告';
+          setAnnDetail({
+            id: String(d.id),
+            avatar: <Megaphone size={16} style={{ color: 'var(--brand)' }} />,
+            tone: 'g5',
+            name: d.authorName || '系统',
+            group,
+            time: d.createdAt ? new Date(d.createdAt).toLocaleString('zh-CN', { hour12: false }) : '',
+            title: d.title,
+            preview: (d.contentMd || '').replace(/[#>*_`\n]/g, ' ').trim().slice(0, 80) || d.title,
+            body: d.contentMd || d.title,
+            scope: d.scope,
+            targetId: d.targetId != null ? String(d.targetId) : null,
+          });
+        })
+        .catch(() => setAnnDetail(fallback));
+      return;
+    }
+    if (item?.link) navigate(item.link);
+  };
+  const toggleExpand = (id: number) => setNotifExpanded((s) => {
+    const n = new Set(s);
+    if (n.has(id)) n.delete(id); else n.add(id);
+    return n;
+  });
+  const notifTime = (iso?: string | null) => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    const now = new Date();
+    const day0 = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const diffDays = Math.round((day0(now) - day0(d)) / 86400000);
+    if (diffDays <= 0) return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+    if (diffDays === 1) return '昨天';
+    if (diffDays < 7) return `${diffDays} 天前`;
+    return d.toLocaleDateString('zh-CN');
+  };
   const anonymousStudentNav = studentNav.filter((item) => ['/problems', '/contests', '/ranking', '/submissions'].includes(item.path));
+  // 游客菜单补「课程」→ 全部课程浏览页（studentNav 课程项带 capability 被过滤；游客无 capability 概念）
+  anonymousStudentNav.splice(2, 0, { label: '课程', path: '/courses/browse', icon: GraduationCap });
   return (
     <div className={fullscreen ? 'app app-fullscreen' : 'app'}>
       {fullscreen ? null : (
         <aside className="sidebar">
           <a className="brand" href="/">
-            <span className="mark"><Braces /></span>
-            <span className="name">Edu<span>OJ</span></span>
+            <span className="mark">{siteInfo?.logoUrl ? <img src={siteInfo.logoUrl} alt="logo" /> : <Braces />}</span>
+            <span className="name" ref={brandNameRef} style={{ fontSize: brandSize }}>
+              {brandParts.accent ? <><span>{brandParts.prefix}</span><span>{brandParts.accent}</span></> : <span className="plain">{brandParts.prefix}</span>}
+            </span>
           </a>
           <div className="nav-scroll">
             <NavGroup label="学习" items={user ? studentNav : anonymousStudentNav} user={shellUser} route={route} allowAnonymous={!user} />
@@ -333,9 +514,8 @@ export function AppShell({
           </div>
           <div className="foot">
             <div className="user-mini">
-              <span className="avatar sm">{shellUser.avatarText}</span>
+              <Avatar size="sm" name={shellUser.realName || shellUser.username} avatarText={shellUser.avatarText} avatarUrl={shellUser.avatarUrl} />
               <span className="meta"><b>{shellUser.realName}</b><small>{shellUser.className || shellUser.department || 'EduOJ'} · {roleName(shellUser.role)}</small></span>
-              <ChevronsUpDown />
             </div>
             {user ? (
               <button className="logout" onClick={onLogout}><LogOut />退出登录</button>
@@ -350,13 +530,7 @@ export function AppShell({
           <header className="topbar">
             <div className="crumb"><span>{crumb}</span><ChevronRight /><span>{title}</span></div>
             <div className="sp" />
-            <label className="searchbox">
-              <Search />
-              <input placeholder="搜索题目、比赛、用户" onKeyDown={(event) => {
-                if (event.key === 'Enter') onSearch((event.target as HTMLInputElement).value);
-              }} />
-              <span className="kbd">↵</span>
-            </label>
+            <GlobalSearch user={user} />
             {user && user.role !== 'user' ? <RoleBadge role={user.role} /> : null}
             {user ? (
               <button className="btn btn-icon btn-ghost bell-wrap" onClick={() => setNotifOpen(true)}>
@@ -385,71 +559,98 @@ export function AppShell({
         }
         footer={
           unreadCount > 0 ? (
-            <Button className="btn-soft" icon={<CheckCheck />} onClick={markAllRead}>全部标为已读</Button>
-          ) : (
-            <span className="muted t-xs">已全部阅读</span>
-          )
+            <div className="flex items-center gap-8" style={{ width: '100%' }}>
+              <span className="muted t-xs">仅显示未读</span>
+              <div className="sp" />
+              <Button className="btn-soft btn-sm" icon={<CheckCheck />} onClick={markAllRead}>全部已读</Button>
+            </div>
+          ) : null
         }
       >
         <div className="notif-list">
-          {notifications.map((item) => {
-            const isLong = item.text.length > 78 || item.text.includes('\n');
-            const collapsed = isLong && !item.expanded;
-            return (
-              <div
-                className={`notif-item ${item.unread ? 'unread' : ''}`}
-                key={item.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => markNotificationRead(item.id)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    markNotificationRead(item.id);
-                  }
-                }}
-              >
-                <span className={`avatar sm ${item.tone}`}>{item.avatar}</span>
-                <div className="c">
-                  <div className="head">
-                    <b>{item.name}</b>
-                    <span className="dot-sep" />
-                    <span className="muted t-xs">{item.group}</span>
-                    <div className="sp" />
-                    {item.unread ? <span className="unread-dot" /> : null}
-                    <small className="muted t-xs">{item.time}</small>
-                  </div>
-                  <RichText text={item.text} compact collapsed={collapsed} />
-                  {isLong ? (
-                    <span
-                      className="expand-btn"
-                      role="button"
-                      tabIndex={0}
-                      aria-expanded={item.expanded}
-                      onClick={(event) => {
-                        event.stopPropagation();
+          {notifLoading && !notifications.length ? (
+            <div className="py-24 center muted t-sm">加载中…</div>
+          ) : !notifications.length ? (
+            <div className="notif-empty">
+              <Bell size={26} style={{ color: 'var(--ink-4)' }} />
+              <b>暂无通知消息</b>
+              <p className="muted t-sm">已读的通知可在通知中心查看历史记录。</p>
+              <Button className="btn-primary btn-sm" onClick={() => { setNotifOpen(false); navigate('/notifications'); }}>前往通知中心</Button>
+            </div>
+          ) : (
+            <>
+              {notifications.map((item) => {
+                // 公告条目紧凑：只显示标题+时间（详情弹窗看全文），不渲染预览/展开
+                const isAnnounce = item.type === 'announce';
+                const isLong = !isAnnounce && ((item.content?.length ?? 0) > 78 || item.content?.includes('\n'));
+                const expanded = notifExpanded.has(item.id);
+                const collapsed = isLong && !expanded;
+                return (
+                  <div
+                    className={`notif-item ${item.readAt ? '' : 'unread'} ${notifLeaving.has(item.id) ? 'leaving' : ''}`}
+                    key={item.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => markNotificationRead(item.id)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
                         markNotificationRead(item.id);
-                        toggleExpand(item.id);
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter' || event.key === ' ') {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          markNotificationRead(item.id);
-                          toggleExpand(item.id);
-                        }
-                      }}
-                    >
-                      {item.expanded ? '收起' : '展开全文'}
-                      {item.expanded ? <ChevronUp /> : <ChevronDown />}
-                    </span>
-                  ) : null}
-                </div>
-              </div>
-            );
-          })}
+                      }
+                    }}
+                  >
+                    <div className="c">
+                      <div className="head">
+                        <b>{item.title}</b>
+                        <div className="sp" />
+                        {!item.readAt ? <span className="unread-dot" /> : null}
+                        <small className="muted t-xs">{notifTime(item.createdAt)}</small>
+                      </div>
+                      {!isAnnounce && item.content ? <RichText text={item.content} compact collapsed={collapsed} /> : null}
+                      {isLong ? (
+                        <span
+                          className="expand-btn"
+                          role="button"
+                          tabIndex={0}
+                          aria-expanded={expanded}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            toggleExpand(item.id);
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              toggleExpand(item.id);
+                            }
+                          }}
+                        >
+                          {expanded ? '收起' : '展开全文'}
+                          {expanded ? <ChevronUp /> : <ChevronDown />}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+              <button className="notif-more" onClick={() => { setNotifOpen(false); navigate('/notifications'); }}>
+                查看全部通知<ChevronRight size={14} />
+              </button>
+            </>
+          )}
         </div>
       </Drawer>
+      <AnnouncementDetailModal
+        announcement={annDetail}
+        onClose={() => setAnnDetail(null)}
+        headerAction={(a) => (
+          a.scope === 'course' && a.targetId ? (
+            <a className="btn btn-ghost btn-sm" href={`/course/${a.targetId}`} onClick={() => setAnnDetail(null)}>进入课程</a>
+          ) : a.scope === 'contest' && a.targetId ? (
+            <a className="btn btn-ghost btn-sm" href={`/contests/${a.targetId}`} onClick={() => setAnnDetail(null)}>进入比赛</a>
+          ) : null
+        )}
+      />
     </div>
   );
 }

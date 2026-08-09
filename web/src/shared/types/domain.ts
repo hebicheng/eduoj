@@ -82,6 +82,8 @@ export interface User {
   username: string;
   realName: string;
   avatarText: string;
+  /** 头像图片 URL（COS avatar 目录；无则回退文字头像 avatarText） */
+  avatarUrl?: string | null;
   email: string;
   studentNo?: string;
   className?: string;
@@ -164,6 +166,8 @@ export interface Problem {
   submissions: number;
   solved?: boolean;
   tried?: boolean;
+  /** 当前用户是否已收藏 */
+  favorited?: boolean;
   statement: string;
   inputDescription: string;
   outputDescription: string;
@@ -429,10 +433,10 @@ export interface ContextProblemRef {
 }
 
 export interface ContestProblemListItem {
-  label: string; problemId: string; title?: string | null; aliasTitle?: string | null; difficulty?: Difficulty | string | null;
+  label: string; problemId: string; title?: string | null; aliasTitle?: string | null;
   released: boolean; score?: number | null; weight?: number | null;
   submissionCount: number; attemptedUserCount: number; acceptedUserCount: number; acceptedRate: number;
-  firstAcceptedAt?: string | null; firstAcceptedUserId?: string | null;
+  firstAcceptedAt?: string | null;
   myStatus: 'not_started' | 'submitted' | 'tried' | 'partial' | 'accepted'; mySubmissionCount: number; myBestScore?: number | null; myLastVerdict?: Verdict | string | null; mySolvedAt?: string | null; myHasHiddenSubmission?: boolean;
 }
 
@@ -460,6 +464,11 @@ export interface CompetitiveConfig {
     /** 比赛结束后是否可互看代码 */
     showOthersCodeAfterEnd: boolean;
   };
+  /** 是否已完成 Rating 终榜结算（结算后不再展示终榜确认入口） */
+  ratingSettled?: boolean;
+  /** 终榜确认但未结算（如参赛人数不足 2 人），记录原因供管理端提示 */
+  ratingSkipped?: boolean;
+  ratingSkippedReason?: string;
 }
 
 // v2: 无报名机制,myRegistration 移除;虚拟参赛状态由后端单独接口返回
@@ -483,6 +492,36 @@ export interface ContestAccessFlags {
   reason?: string | null;
 }
 
+export interface ContestListItem {
+  id: string;
+  slug?: string;
+  title: string;
+  description: string;
+  tagline?: string;
+  difficultyHint?: { level: 1 | 2 | 3; text: string };
+  format: 'ACM' | 'OI';
+  visibility: 'public' | 'password' | 'private';
+  passwordRequired?: boolean;
+  status: ContestStatus;
+  startAt: string;
+  endAt: string;
+  participants: number;
+  problemCount?: number;
+  allowVirtual: boolean;
+  rated?: boolean;
+  examMode?: boolean;
+  frozen: boolean;
+  /** 置顶到列表 Hero（管理端手动设置） */
+  pinned?: boolean;
+  /** 是否已完成 Rating 终榜结算（结算后不展示终榜确认入口） */
+  ratingSettled?: boolean;
+  /** 当前用户是否已收藏 */
+  favorited?: boolean;
+  access?: ContestAccessFlags;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface Contest {
   id: string;
   slug?: string;
@@ -495,6 +534,7 @@ export interface Contest {
   visibility: 'public' | 'password' | 'private';
   /** 管理端：是否已设置口令；学生端不返回明文 */
   hasPassword?: boolean;
+  passwordRequired?: boolean;
   password?: string;
   status: ContestStatus;                 // v2: 'waiting' | 'running' | 'ended' | 'archived'
   startAt: string;
@@ -508,6 +548,10 @@ export interface Contest {
   rated?: boolean;                       // 是否计入 Rating 结算,默认 false
   examMode?: boolean;
   frozen: boolean;                       // 封榜状态(功能开关,非生命周期)
+  /** 置顶到列表 Hero（管理端手动设置） */
+  pinned?: boolean;
+  /** 当前用户是否已收藏 */
+  favorited?: boolean;
   competitive?: CompetitiveConfig;
   access?: ContestAccessFlags;           // v2 移除 myRegistration(无报名)
   createdAt?: string;
@@ -648,7 +692,12 @@ export interface NavItem {
 
 export interface AckView {
   submissionId?: string;
+  /** 流式提交/运行目标 id（SSE 订阅 targetId） */
+  targetId?: string;
+  runId?: string;
+  judgeStatus?: string;
   streamToken?: string;
+  streamEndpoint?: string;
   accepted?: boolean;
   message?: string;
   [key: string]: unknown;
@@ -703,6 +752,8 @@ export interface Submission {
   judgedAt?: string;
   compileError?: string;
   compileOutput?: string;
+  /** 判题节点 id（后端 SubmissionEntity 透传） */
+  judgeNodeId?: string;
   testcaseResults?: TestcaseResult[];
   shared?: boolean | string;
   /** 作业逾期提交标记（截止后提交=true） */
@@ -721,6 +772,7 @@ export interface SubmissionSummary {
 export interface RunResult {
   verdict?: Verdict | string;
   status?: string | boolean;
+  problemId?: string;
   timeMs?: number;
   memoryKb?: number;
   score?: number;
@@ -747,10 +799,16 @@ export interface Course {
   joinCode: string;
   visibility: 'public' | 'private' | string;
   status: 'draft' | 'published' | 'archived' | string;
+  /** 课程封面图 URL（COS course-cover 目录；无封面为 undefined） */
+  coverUrl?: string | null;
+  /** 对学生隐藏（管理端配置；学生端不返回隐藏课） */
+  hidden?: boolean;
   ownerId: string;
   ownerName?: string;
   myRole?: 'owner' | 'teacher' | 'student' | null;
   memberCount: number;
+  /** 当前用户是否已收藏 */
+  favorited?: boolean;
   createdAt?: string;
 }
 
@@ -770,12 +828,13 @@ export interface CourseStats {
   closedCount: number;
   gradedCount: number;
   problemCount: number;
-  myScore: number;
+  /** 我的平均得分率×100（graded 考试的得分率均值；无 graded 考试为 null） */
+  myScore: number | null;
   mySolved: number;
   classAvgScore: number | null;
   memberCount: number;
   /** 逐作业/考试得分明细（学生端列表展示） */
-  assignmentScores: Array<{ assignmentId: string; score: number; solved: number }>;
+  assignmentScores: Array<{ assignmentId: string; type?: 'homework' | 'exam'; score: number; solved: number }>;
 }
 
 /** 课程公告 */
@@ -801,6 +860,8 @@ export interface Assignment {
   title: string;
   description?: string;
   status: 'draft' | 'published' | 'closed' | 'graded' | string;
+  /** 对学生隐藏（管理端配置；学生端不返回隐藏作业） */
+  hidden?: boolean;
   startsAt?: string;
   endsAt?: string;
   activityId: string;
@@ -811,6 +872,10 @@ export interface Assignment {
   maxSubmissions?: number;
   /** 考试模式：固定时间窗 + 入场计时 */
   examMode?: boolean;
+  /** 当前是否已手动封榜（编辑页"当前封榜"开关回显） */
+  frozen?: boolean;
+  /** 封榜强度：隐藏选手封榜后的判题结果（提交只见"已提交"） */
+  freezeHideOwnResult?: boolean;
 }
 
 /** 作业/考试题单条目 */
@@ -851,6 +916,140 @@ export interface AuditLog {
   result?: string;
   detail?: string;
   createdAt: string;
+}
+
+// ── 系统设置（06 系统管理，/super/system） ──
+
+export interface SiteConfig {
+  siteName: string;
+  subtitle: string;
+  /** 站点访问地址（baseurl）：服务端生成邮件外链（重置密码/激活/分享）必需 */
+  siteUrl: string;
+  logoUrl: string;
+  faviconUrl: string;
+  maintenance: boolean;
+  maintenanceNotice: string;
+  icp: string;
+  copyright: string;
+}
+
+/** 站点公开信息（匿名 GET /api/system/public）：登录页/菜单栏品牌、备案版权、维护模式、开放注册开关 */
+export interface PublicSiteInfo {
+  siteName: string;
+  subtitle: string;
+  logoUrl: string;
+  faviconUrl: string;
+  maintenance: boolean;
+  maintenanceNotice: string;
+  icp: string;
+  copyright: string;
+  /** 开放注册开关（后端 register 仍强制校验，此处仅用于前端隐藏注册入口） */
+  openRegister: boolean;
+}
+
+export interface AccountConfig {
+  openRegister: boolean;
+  /** 邮箱域名白名单：精确域名 或 *. 前缀子域通配；空 = 不限制 */
+  registerDomainWhitelist: string[];
+  /** 开放注册默认角色（Role 枚举：学生=USER / 教师=TEACHER） */
+  defaultRole: 'USER' | 'TEACHER';
+  /** 单账号最大活跃会话（0 = 不限；默认 3，超出按最早会话踢出） */
+  maxSessions: number;
+  /** SSO 前端占位，待接入 */
+  ssoEnabled: boolean;
+  /** 注册需邮箱激活（P1 开放注册时生效） */
+  requireEmailActivation: boolean;
+}
+
+export interface SecurityConfig {
+  submitLimitEnabled: boolean;
+  /** 每分钟最大提交次数（固定窗口） */
+  submitLimitPerMinute: number;
+  /** 超限后指数退避冷却基数（秒）：base × 2^n，上限 cooldownMaxSeconds */
+  cooldownBaseSeconds: number;
+  cooldownMaxSeconds: number;
+  loginFailLockEnabled: boolean;
+  /** 连续登录失败次数阈值 */
+  loginFailThreshold: number;
+  /** 锁定分钟数 */
+  loginFailLockMinutes: number;
+  passwordMinStrength: 'medium' | 'strong';
+}
+
+export interface MailConfig {
+  enabled: boolean;
+  host: string;
+  port: number;
+  encryption: 'TLS' | 'STARTTLS' | 'NONE';
+  username: string;
+  /** 授权码：不回显，留空 = 保持不变 */
+  password: string;
+  fromName: string;
+  timeoutSeconds: number;
+  /** 是否已配置授权码（服务端只返回布尔，不返回明文） */
+  hasPassword?: boolean;
+}
+
+export interface SystemConfigGroup {
+  site: SiteConfig;
+  account: AccountConfig;
+  security: SecurityConfig;
+  mail: MailConfig;
+}
+
+export interface JudgeNode {
+  id: string;
+  name: string;
+  type: string;
+  endpoint: string;
+  healthy: boolean;
+  checkedAt: number;
+  lastHealthyAt: number;
+  status?: string;
+  version?: string;
+  uptime?: number;
+  concurrency?: number;
+  running?: number;
+  queued?: number;
+}
+
+export interface QueueStats {
+  submitDepth: number;
+  runDepth: number;
+  dlqDepth: number;
+}
+
+export interface JudgeNodesData {
+  judgeNodes: JudgeNode[];
+  queueStats: QueueStats;
+  pendingSubmissions: number;
+}
+
+export interface SystemData {
+  config: SystemConfigGroup;
+  /** 最近审计记录（后端 auditView 结构） */
+  auditLogs: AuditRecord[];
+  backups: never[];
+}
+
+/** 通用审计日志（后端 audit_logs 表结构） */
+export interface AuditRecord {
+  id: string;
+  actorId: number | null;
+  actorRole: string | null;
+  action: string;
+  objectType: string | null;
+  objectId: string | null;
+  detail: Record<string, unknown> | null;
+  ipHash: string | null;
+  createdAt: string;
+}
+
+export interface AuditLogPage {
+  list: AuditRecord[];
+  total: number;
+  pageNo: number;
+  pageSize: number;
 }
 
 export interface UserStats {
@@ -924,6 +1123,9 @@ export interface UserSubmissionActivity {
 export interface StatusEvent {
   type?: string;
   status?: string;
+  judgeStatus?: string;
+  done?: number;
+  total?: number;
   message?: string;
   [key: string]: unknown;
 }
@@ -982,6 +1184,7 @@ export interface RankingRow {
   username?: string;
   realName?: string;
   avatarText?: string;
+  avatarUrl?: string | null;
   className?: string;
   department?: string;
   rating: number;
@@ -997,11 +1200,26 @@ export interface RankingBoard {
     period: string;
     sort: string;
     scopeLabel?: string;
+    /** 课程排行时的课程名 */
+    courseName?: string | null;
     memberCount?: number;
+    /** 上榜总人数（分页用） */
+    total?: number;
     updatedAt?: string;
   };
   rows: RankingRow[];
   podium?: RankingRow[];
   myPosition?: RankingRow & { gapToPrev?: number; hint?: string } | null;
   weeklyMovers?: RankingRow[];
+}
+
+/** 收藏目标类型 */
+export type FavoriteTargetType = 'problem' | 'course' | 'contest';
+
+/** 我的收藏分页结果（items 为目标对象视图，按收藏时间倒序） */
+export interface FavoritePageResult {
+  items: Problem[] | Contest[] | Course[];
+  total: number;
+  pageNo: number;
+  pageSize: number;
 }

@@ -1,6 +1,6 @@
 import { BarChart3, Calendar, Clock3, Trophy } from 'lucide-react';
 import type { ReactNode } from 'react';
-import type { Contest } from '../../shared/types';
+import type { ContestListItem } from '../../shared/types';
 import {
   ContestMetaCell,
   ContestParticipationCell,
@@ -15,10 +15,10 @@ export interface ContestManageConfig {
   subtitle: string;
   routeOwner?: 'mine';
   canCreate: boolean;
-  metrics: (contests: Contest[]) => Array<{ icon: ReactNode; label: string; value: number }>;
-  renderMetaCell: (contest: Contest) => ReactNode;
-  renderParticipationCell: (contest: Contest) => ReactNode;
-  renderScheduleCell: (contest: Contest) => ReactNode;
+  metrics: (contests: ContestListItem[]) => Array<{ icon: ReactNode; label: string; value: number }>;
+  renderMetaCell: (contest: ContestListItem) => ReactNode;
+  renderParticipationCell: (contest: ContestListItem) => ReactNode;
+  renderScheduleCell: (contest: ContestListItem) => ReactNode;
 }
 
 export const adminContestConfig: ContestManageConfig = {

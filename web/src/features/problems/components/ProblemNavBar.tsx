@@ -7,7 +7,8 @@ import {
 } from 'lucide-react';
 import type { Problem, ProblemSolveEnvelope, User } from '../../../shared/types';
 import { navigate } from '../../../shared/lib/router';
-import { Badge } from '../../../shared/ui';
+import { Avatar, Badge } from '../../../shared/ui';
+import { FavoriteButton } from '../../../shared/components/FavoriteButton';
 import {
   problemHref,
   problemListHref,
@@ -33,8 +34,9 @@ export function ProblemNavBar(props: {
   contextNow?: number;
   contestPhase?: 'waiting' | 'running' | 'ended';
   examMode?: boolean;
+  toast?: (type: 'success' | 'error' | 'info', message: string) => void;
 }) {
-  const { user, problem, problemNo, solveMode, contextId, courseId, solved, tried = false, submitted = false, hasHiddenSubmission = false, envelope, contextNow, contestPhase, examMode = false } = props;
+  const { user, problem, problemNo, solveMode, contextId, courseId, solved, tried = false, submitted = false, hasHiddenSubmission = false, envelope, contextNow, contestPhase, examMode = false, toast } = props;
   const topContext = getProblemTopContext(solveMode, contextId, envelope?.context, contextNow, contestPhase);
   const TopIcon = topContext?.icon ?? null;
 
@@ -52,6 +54,11 @@ export function ProblemNavBar(props: {
         <button className="btn btn-icon btn-sm btn-ghost" title="下一题" disabled={!nextId} onClick={() => { if (nextId) navigate(problemHref(solveMode, nextId, contextId, courseId)); }}><ChevronRight /></button>
       </div>
       <span className="pname">{problemNo}. {problem?.title ?? ''}</span>
+      {/* 题库题收藏（仅题库场景 public；比赛/作业引用题不显示，避免非公开题收藏后跳转 404） */}
+      {problem && !examMode && solveMode === 'public'
+        ? <FavoriteButton type="problem" targetId={String(problem.idInt ?? problem.id)} favorited={problem.favorited} toast={toast} />
+        : null}
+      {typeof envelope?.context?.score === 'number' ? <Badge tone="info">{envelope.context.score} 分</Badge> : null}
       <ProblemContextStatusBadge
         solved={solved}
         tried={tried}
@@ -72,9 +79,9 @@ export function ProblemNavBar(props: {
         </>
       ) : null}
       {examMode || solveMode === 'exam' ? (
-        <span className="identity-pill" title="考试模式下身份仅用于监考记录"><span className="avatar sm">{user.avatarText}</span><span>{user.realName}</span></span>
+        <span className="identity-pill" title="考试模式下身份仅用于监考记录"><Avatar size="sm" name={user.realName || user.username} avatarText={user.avatarText} avatarUrl={user.avatarUrl} /><span>{user.realName}</span></span>
       ) : (
-        <a className="identity-pill" href="/profile" title="进入个人主页"><span className="avatar sm">{user.avatarText}</span><span>{user.realName}</span></a>
+        <a className="identity-pill" href="/profile" title="进入个人主页"><Avatar size="sm" name={user.realName || user.username} avatarText={user.avatarText} avatarUrl={user.avatarUrl} /><span>{user.realName}</span></a>
       )}
     </nav>
   );

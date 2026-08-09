@@ -200,7 +200,7 @@ export function useSubmissionStreaming(opts: {
       if ('streamToken' in result && 'streamEndpoint' in result) {
         const ack = result as AckView;
         const placeholder: Submission = {
-          id: ack.targetId,
+          id: ack.targetId!,
           userId: user.id,
           problemId: problem?.id ?? '',
           contextType: solveMode,
@@ -218,8 +218,8 @@ export function useSubmissionStreaming(opts: {
         };
         setPlaceholderSubmission(placeholder);
         onUpsertSubmission?.(placeholder);
-        setActiveSubmissionId(ack.targetId);
-        api.getSubmissionCode(ack.targetId).then(setLastSubmissionCode).catch(() => {});
+        setActiveSubmissionId(ack.targetId!);
+        api.getSubmissionCode(ack.targetId!).then(setLastSubmissionCode).catch(() => {});
       } else {
         // 同步短路径（如 blank 题）
         const submission = result as Submission;

@@ -1,6 +1,6 @@
 // mock 后端的"内存数据库" + 业务逻辑。只被 shared/mocks/handlers/*.ts 调用（在 MSW 拦截器里执行），
 // 前端业务代码不直接引用本文件 —— 这样才能保证页面代码走的是真实的 fetch('/api/...') 请求。
-import { announcements, auditLogs, contests, courses, homeworks, problems, submissions, users } from './mockData';
+import { announcements, auditLogs, contests, courses, homeworks, problems, submissions, users, type MockCourse } from './mockData';
 import { canManageContest, canManageCourse, canManageHomework, canManageProblem, canViewSubmissionCode } from '../auth/policy';
 import { normalizeProblemIdLike } from '../lib/problemIdentity';
 import type { AuditLog, Contest, ContestPersistPayload, Course, Homework, Problem, ProblemBankProgress, ProblemListMeta, RunResult, Submission, User } from '../types';
@@ -132,14 +132,46 @@ export let db = {
 };
 
 export let systemConfig = {
-  siteName: 'EduOJ 在线评测平台',
-  subtitle: '高校在线评测与教学一体化平台',
-  maintenance: false,
-  openRegister: false,
-  ssoEnabled: true,
-  force2fa: true,
-  submitLimitPerMinute: 30,
-  maxSessions: 3,
+  site: {
+    siteName: 'EduOJ 在线评测平台',
+    subtitle: '高校在线评测与教学一体化平台',
+    siteUrl: 'http://localhost:5173',
+    logoUrl: '',
+    faviconUrl: '',
+    maintenance: false,
+    maintenanceNotice: '',
+    icp: '粤ICP备XXXXXXXX号',
+    copyright: '© 2026 EduOJ 在线评测平台',
+  },
+  account: {
+    openRegister: false,
+    registerDomainWhitelist: ['campus.edu.cn', 'mail.campus.edu.cn'],
+    defaultRole: 'USER',
+    maxSessions: 3,
+    ssoEnabled: false,
+    requireEmailActivation: false,
+  },
+  security: {
+    submitLimitEnabled: true,
+    submitLimitPerMinute: 30,
+    cooldownBaseSeconds: 15,
+    cooldownMaxSeconds: 300,
+    loginFailLockEnabled: true,
+    loginFailThreshold: 5,
+    loginFailLockMinutes: 15,
+    passwordMinStrength: 'medium',
+  },
+  mail: {
+    enabled: false,
+    host: '',
+    port: 465,
+    encryption: 'TLS',
+    username: '',
+    password: '',
+    fromName: 'EduOJ 平台',
+    timeoutSeconds: 10,
+    hasPassword: false,
+  },
 };
 
 export let backups = [
@@ -579,7 +611,7 @@ export const rules = {
       timeMs: testcaseResults.reduce((max, tc) => Math.max(max, tc.timeMs), 0),
       memoryKb: testcaseResults.reduce((max, tc) => Math.max(max, tc.memoryKb), 0),
       compileOutput: compileFailed ? 'empty source' : '',
-      compileError: compileFailed,
+      compileError: compileFailed ? 'compile failed' : undefined,
       testcaseResults,
     };
   },
@@ -696,7 +728,7 @@ export const rules = {
     }
     if (submission.verdict === 'CE' && !submission.compileOutput) {
       submission.compileOutput = 'main.cpp:3:1: error: expected \';\' before \'}\' token\n    3 | }\n      | ^\ncompilation terminated due to -Wfatal-errors.';
-      submission.compileError = true;
+      submission.compileError = 'compilation terminated';
     }
     return submission;
   },
@@ -767,9 +799,9 @@ export const rules = {
       contest.password = full.password || undefined;
       contest.startAt = full.startAt;
       contest.endAt = full.endAt;
-      contest.allowVirtual = full.allowVirtual;
+      contest.allowVirtual = full.allowVirtual ?? true;
       contest.rated = full.rated;
-      contest.examMode = full.examMode;
+      contest.examMode = Boolean(full.examMode);
       contest.competitive = full.competitive;
     }
     log(user, 'contest.update.own', 'contest', contest.id, '编辑比赛', contest.title);
@@ -968,9 +1000,9 @@ export const rules = {
       });
   },
 
-  createCourse(user: User, payload: Partial<Course>) {
+  createCourse(user: User, payload: Partial<Course> & { code?: string; term?: string; teacherIds?: string[] }) {
     if (!user.roles.includes('teacher') && !user.roles.includes('super')) throw forbidden();
-    const course: Course = {
+    const course: MockCourse = {
       id: `c-${Date.now()}`,
       name: payload.name || '新建课程',
       code: payload.code || 'CS-NEW',
@@ -980,6 +1012,10 @@ export const rules = {
       status: 'active',
       progress: 0,
       score: 0,
+      joinCode: `J${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
+      visibility: payload.visibility || 'private',
+      ownerId: String(user.id),
+      memberCount: 0,
     };
     db.courses.unshift(course);
     log(user, user.roles.includes('super') ? 'course.manage.all' : 'course.create.own', 'course', course.id, '创建课程', course.name);
@@ -1203,21 +1239,30 @@ export const rules = {
     return {
       config: structuredClone(systemConfig),
       auditLogs: db.auditLogs,
-      judgeNodes: [
-        { id: 'j1', name: 'judge-01', status: 'online', load: 72 },
-        { id: 'j2', name: 'judge-02', status: 'online', load: 58 },
-        { id: 'j3', name: 'judge-gpu-01', status: 'maintenance', load: 0 },
-        { id: 'j4', name: 'judge-04', status: 'online', load: 31 },
-      ],
-      backups: structuredClone(backups),
+      backups: [],
     };
   },
 
-  saveSystemConfig(user: User, patch: Partial<typeof systemConfig> = {}) {
+  saveSystemConfig(user: User, patch: Record<string, Record<string, unknown>> = {}) {
     if (!user.roles.includes('super')) throw forbidden();
-    systemConfig = { ...systemConfig, ...patch };
+    // 分组浅合并（与后端白名单语义一致，mock 简化）
+    const next = structuredClone(systemConfig) as Record<string, Record<string, unknown>>;
+    for (const [group, fields] of Object.entries(patch)) {
+      if (next[group] && fields) next[group] = { ...next[group], ...fields };
+    }
+    systemConfig = next as typeof systemConfig;
     log(user, 'system.config.manage', 'system_config', 'site', '保存系统配置', '站点、安全和注册策略');
     return structuredClone(systemConfig);
+  },
+
+  judgeNodesData() {
+    return {
+      judgeNodes: [
+        { id: 'judger', name: 'oj-judger', type: 'judger', endpoint: 'http://1.14.201.9:5090', healthy: true, checkedAt: Date.now(), lastHealthyAt: Date.now(), status: 'ok', version: '1.0.0', uptime: 86400 * 5, concurrency: 4, running: 2, queued: 1 },
+      ],
+      queueStats: { submitDepth: 3, runDepth: 0, dlqDepth: 0 },
+      pendingSubmissions: 3,
+    };
   },
 
   createBackup(user: User) {

@@ -1,12 +1,11 @@
-import { ClipboardCheck, ListPlus, Settings } from 'lucide-react';
+import { BarChart3, ListPlus, Settings } from 'lucide-react';
 import type { AssignmentEditTab } from '../types';
 
+// 监考 tab 已移除：教师用户端考试详情「考试台」可见同份监考数据，编辑页不再重复提供
 const tabs: Array<{ key: AssignmentEditTab; label: string; icon: React.ReactNode; examOnly?: boolean }> = [
   { key: 'basic', label: '基本信息', icon: <Settings /> },
   { key: 'problems', label: '题目配置', icon: <ListPlus /> },
-  { key: 'config', label: '提交规则', icon: <ClipboardCheck /> },
-  { key: 'scores', label: '成绩', icon: <ClipboardCheck /> },
-  { key: 'proctor', label: '监考', icon: <ClipboardCheck />, examOnly: true },
+  { key: 'scores', label: '成绩', icon: <BarChart3 /> },
 ];
 
 export function AssignmentEditTabs({

@@ -1,0 +1,252 @@
+import { Braces, CheckCircle2, KeyRound, Loader2, Lock, Mail, ShieldAlert, UserPlus } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { api } from '../../shared/api';
+import { Button } from '../../shared/ui';
+import { navigate } from '../../shared/lib/router';
+
+type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
+
+function AuthShell({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="login-page">
+      <div className="login-card">
+        <section className="login-intro">
+          <div className="brand"><span className="mark"><Braces /></span><span className="name">Edu<span>OJ</span></span></div>
+          <h1>在线评测与教学一体化平台</h1>
+          <p>从公开刷题、课程作业、比赛训练到教学统计，统一账号和统一权限边界。</p>
+        </section>
+        <section className="login-form">{children}</section>
+      </div>
+    </div>
+  );
+}
+
+/** 忘记密码：提交账号 → 系统向绑定邮箱发送重置链接（用户不存在也提示成功，防枚举） */
+export function ForgotPasswordPage({ toast }: { toast: ToastFn }) {
+  const [account, setAccount] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+
+  const submit = async () => {
+    if (!account.trim()) { toast('error', '请输入账号或邮箱'); return; }
+    setBusy(true);
+    try {
+      await api.forgotPassword(account.trim());
+      setSent(true);
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : '发送失败，请稍后再试');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AuthShell>
+      <h2>找回密码</h2>
+      {sent ? (
+        <div className="auth-result">
+          <CheckCircle2 size={40} style={{ color: 'var(--ac)' }} />
+          <b>邮件已发送</b>
+          <p className="muted">如果该账号已绑定邮箱，重置链接已发送至邮箱，30 分钟内有效。请查收邮件完成重置。</p>
+          <Button className="btn-ghost btn-lg btn-block" onClick={() => navigate('/login', { replace: true })}>返回登录</Button>
+        </div>
+      ) : (
+        <>
+          <p className="muted">输入注册的账号或邮箱，我们将向绑定邮箱发送重置密码链接。</p>
+          <div className="field">
+            <label>账号 / 邮箱</label>
+            <div className="password-wrap">
+              <input className="input" value={account} onChange={(e) => setAccount(e.target.value)}
+                placeholder="学号 / 用户名 / 邮箱" autoFocus onKeyDown={(e) => e.key === 'Enter' && submit()} />
+              <Mail size={16} style={{ color: 'var(--ink-3)', marginRight: 12 }} />
+            </div>
+          </div>
+          <Button className="btn-primary btn-lg btn-block" disabled={busy} icon={busy ? <Loader2 className="spin" /> : <KeyRound />}
+            onClick={submit}>{busy ? '发送中' : '发送重置邮件'}</Button>
+          <div className="flex items-center gap-10 mt-12">
+            <Lock size={14} style={{ color: 'var(--ink-3)' }} />
+            <span className="muted t-sm">记得密码了？</span>
+            <a className="t-sm" href="/login" style={{ color: 'var(--brand-ink)' }}>返回登录</a>
+          </div>
+        </>
+      )}
+    </AuthShell>
+  );
+}
+
+/** 重置密码：一次性 token 来自邮件链接，成功后旧会话全部失效 */
+export function ResetPasswordPage({ token, toast }: { token: string; toast: ToastFn }) {
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+
+  if (!token) {
+    return (
+      <AuthShell>
+        <h2>重置密码</h2>
+        <div className="auth-result">
+          <ShieldAlert size={40} style={{ color: 'var(--wa)' }} />
+          <b>链接无效</b>
+          <p className="muted">重置链接缺失或已失效，请重新发起找回密码。</p>
+          <Button className="btn-ghost btn-lg btn-block" onClick={() => navigate('/login', { replace: true })}>返回登录</Button>
+        </div>
+      </AuthShell>
+    );
+  }
+
+  const submit = async () => {
+    if (password.length < 8) { toast('error', '密码至少 8 位，需包含字母与数字'); return; }
+    if (password !== confirm) { toast('error', '两次输入的密码不一致'); return; }
+    setBusy(true);
+    try {
+      await api.resetPassword(token, password);
+      setDone(true);
+      toast('success', '密码已重置，请使用新密码登录');
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : '重置失败，请稍后再试');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AuthShell>
+      <h2>设置新密码</h2>
+      {done ? (
+        <div className="auth-result">
+          <CheckCircle2 size={40} style={{ color: 'var(--ac)' }} />
+          <b>密码已重置</b>
+          <p className="muted">你的旧会话已全部失效，请使用新密码重新登录。</p>
+          <Button className="btn-primary btn-lg btn-block" onClick={() => navigate('/login', { replace: true })}>前往登录</Button>
+        </div>
+      ) : (
+        <>
+          <p className="muted">为账号设置一个新密码（至少 8 位，需包含字母与数字）。</p>
+          <div className="field">
+            <label>新密码</label>
+            <input className="input" type="password" autoComplete="new-password" value={password}
+              onChange={(e) => setPassword(e.target.value)} placeholder="请输入新密码" autoFocus />
+          </div>
+          <div className="field">
+            <label>确认新密码</label>
+            <input className="input" type="password" autoComplete="new-password" value={confirm}
+              onChange={(e) => setConfirm(e.target.value)} placeholder="再次输入新密码"
+              onKeyDown={(e) => e.key === 'Enter' && submit()} />
+          </div>
+          <Button className="btn-primary btn-lg btn-block" disabled={busy} icon={busy ? <Loader2 className="spin" /> : <KeyRound />}
+            onClick={submit}>{busy ? '提交中' : '重置密码'}</Button>
+          <div className="flex items-center gap-10 mt-12">
+            <Lock size={14} style={{ color: 'var(--ink-3)' }} />
+            <a className="t-sm" href="/login" style={{ color: 'var(--brand-ink)' }}>返回登录</a>
+          </div>
+        </>
+      )}
+    </AuthShell>
+  );
+}
+
+/** 注册：开放注册需平台开启（开关 + 域名白名单 + 密码强度由服务端校验） */
+export function RegisterPage({ openRegister, toast }: { openRegister: boolean; toast: ToastFn }) {
+  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  // 平台未开放注册：即使直接访问 /register 也提示（后端 register 同样强制校验）
+  if (!openRegister) {
+    return (
+      <AuthShell>
+        <h2>注册账号</h2>
+        <div className="auth-result">
+          <ShieldAlert size={40} style={{ color: 'var(--wa)' }} />
+          <b>暂未开放注册</b>
+          <p className="muted">平台当前未开放自助注册，如需开通账号请联系管理员。</p>
+          <Button className="btn-ghost btn-lg btn-block" onClick={() => navigate('/login', { replace: true })}>返回登录</Button>
+        </div>
+      </AuthShell>
+    );
+  }
+
+  const submit = async () => {
+    if (!username.trim() || !email.trim() || !password) { toast('error', '请完整填写注册信息'); return; }
+    if (!/^[A-Za-z0-9_.-]{3,32}$/.test(username.trim())) { toast('error', '用户名需 3-32 位字母、数字、下划线、点或短横线'); return; }
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) { toast('error', '邮箱格式不正确'); return; }
+    if (password.length < 8) { toast('error', '密码至少 8 位，需包含字母与数字'); return; }
+    if (password !== confirm) { toast('error', '两次输入的密码不一致'); return; }
+    setBusy(true);
+    try {
+      await api.register({ username: username.trim(), email: email.trim(), password });
+      toast('success', '注册成功');
+      navigate('/login', { replace: true });
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : '注册失败，请稍后再试');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AuthShell>
+      <h2>注册账号</h2>
+      <div className="field">
+        <label>用户名</label>
+        <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="3-32 位字母、数字、下划线" autoFocus />
+      </div>
+      <div className="field">
+        <label>邮箱</label>
+        <input className="input" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="请输入学校邮箱（需在注册白名单内）" />
+      </div>
+      <div className="field">
+        <label>密码</label>
+        <input className="input" type="password" autoComplete="new-password" value={password}
+          onChange={(e) => setPassword(e.target.value)} placeholder="至少 8 位，需包含字母与数字" />
+      </div>
+      <div className="field">
+        <label>确认密码</label>
+        <input className="input" type="password" autoComplete="new-password" value={confirm}
+          onChange={(e) => setConfirm(e.target.value)} placeholder="再次输入密码" onKeyDown={(e) => e.key === 'Enter' && submit()} />
+      </div>
+      <Button className="btn-primary btn-lg btn-block" disabled={busy} icon={busy ? <Loader2 className="spin" /> : <UserPlus />}
+        onClick={submit}>{busy ? '注册中' : '注册'}</Button>
+      <div className="flex items-center gap-10 mt-12">
+        <Lock size={14} style={{ color: 'var(--ink-3)' }} />
+        <span className="muted t-sm">已有账号？</span>
+        <a className="t-sm" href="/login" style={{ color: 'var(--brand-ink)' }}>返回登录</a>
+      </div>
+    </AuthShell>
+  );
+}
+
+/** 邮箱激活：一次性 token 来自激活邮件，激活后账号可登录 */
+export function ActivatePage({ token, toast }: { token: string; toast: ToastFn }) {
+  const [status, setStatus] = useState<'loading' | 'ok' | 'fail'>('loading');
+  const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    if (!token) { setStatus('fail'); setMessage('激活链接无效，请从邮件中打开完整链接'); return; }
+    api.activate(token)
+      .then(() => { setStatus('ok'); toast('success', '账号已激活，请登录'); })
+      .catch((e) => { setStatus('fail'); setMessage(e instanceof Error ? e.message : '激活失败，链接可能已过期'); });
+  }, [token, toast]);
+
+  return (
+    <AuthShell>
+      <h2>邮箱激活</h2>
+      <div className="auth-result">
+        {status === 'loading' ? (
+          <><Loader2 size={40} className="spin" style={{ color: 'var(--brand)' }} /><b>正在激活…</b></>
+        ) : status === 'ok' ? (
+          <><CheckCircle2 size={40} style={{ color: 'var(--ac)' }} /><b>激活成功</b>
+            <p className="muted">你的账号已激活，现在可以登录了。</p>
+            <Button className="btn-primary btn-lg btn-block" onClick={() => navigate('/login', { replace: true })}>前往登录</Button></>
+        ) : (
+          <><ShieldAlert size={40} style={{ color: 'var(--wa)' }} /><b>激活失败</b>
+            <p className="muted">{message}</p>
+            <Button className="btn-ghost btn-lg btn-block" onClick={() => navigate('/login', { replace: true })}>返回登录</Button></>
+        )}
+      </div>
+    </AuthShell>
+  );
+}

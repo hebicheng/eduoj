@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { CheckCircle2, Clock, Percent, Send, X } from 'lucide-react';
 import { api } from '../../shared/api';
-import { Badge, Button, EmptyState } from '../../shared/ui';
+import { Badge, Button, Card, CardHeader, EmptyState } from '../../shared/ui';
 import type { Submission, User } from '../../shared/types';
 import { SubmissionTable } from '../../shared/components/SubmissionTable';
 import { SubmissionDetailDrawer } from '../../shared/components/SubmissionDetailDrawer';
@@ -99,7 +99,8 @@ export function SubmissionsPage({ user }: { user: User | null }) {
       ) : null}
 
       {/* 提交表格(服务端分页) */}
-      <div className="card">
+      <Card>
+        <CardHeader title="提交记录" icon={<Send style={{ color: 'var(--brand)' }} />} />
         <SubmissionTable
           submissions={submissions}
           problems={problems}
@@ -117,7 +118,7 @@ export function SubmissionsPage({ user }: { user: User | null }) {
         {(!loading && submissions.length === 0 && !error) ? (
           <EmptyState title="暂无提交记录" detail="还没有人在这里提交过代码。" />
         ) : null}
-      </div>
+      </Card>
 
       {/* 详情抽屉 */}
       <SubmissionDetailDrawer

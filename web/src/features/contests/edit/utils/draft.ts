@@ -114,6 +114,31 @@ export function visibilityHint(visibility: Contest['visibility']) {
   return ({ public: '所有用户可见，可直接进入比赛', password: '需要口令才能进入比赛', private: '仅创建者与管理员可见，不在公开列表展示' } as const)[visibility];
 }
 
+/**
+ * 考试模式开关互斥：
+ * 开启考试模式时强制关闭「虚拟参赛 / 计入 Rating / 答疑区 / 讨论区 / 赛后互看代码」——
+ * 这些能力在考试模式下不可用且不应保持选中（避免"开了却无效"的误导）。
+ * 关闭考试模式仅回退 examMode，其余开关值保留（可由用户重新配置）。
+ */
+export function applyExamMode(draft: ContestDraft, checked: boolean): ContestDraft {
+  if (!checked) return { ...draft, examMode: false };
+  return {
+    ...draft,
+    examMode: true,
+    allowVirtual: false,
+    rated: false,
+    competitive: {
+      ...draft.competitive,
+      interaction: {
+        ...draft.competitive.interaction,
+        clarificationEnabled: false,
+        problemDiscussionEnabled: false,
+        showOthersCodeAfterEnd: false,
+      },
+    },
+  };
+}
+
 // v2: 无 draft,waiting 由创建直接写入
 export function deriveContestStatusPreview(draft: Pick<ContestDraft, 'startAt' | 'endAt'>, fallback: ContestStatus = 'waiting'): ContestStatus {
   if (fallback === 'archived') return fallback;

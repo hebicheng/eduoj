@@ -23,11 +23,31 @@ export function formatContestPeriod(startAt: string, endAt: string) {
   return `${fmt(s)} – ${fmt(e)}`;
 }
 
+/** 比赛时长分级展示：分/时/天/月/年，跨长周期（跨月/跨年比赛）也保持可读 */
 export function contestDuration(startAt: string, endAt: string) {
-  const ms = new Date(endAt).getTime() - new Date(startAt).getTime();
-  const h = Math.floor(ms / 3600000);
-  const m = Math.floor((ms % 3600000) / 60000);
-  return m > 0 ? `${h} 小时 ${m} 分` : `${h} 小时`;
+  const ms = Math.max(0, new Date(endAt).getTime() - new Date(startAt).getTime());
+  const totalMin = Math.floor(ms / 60000);
+  const days = Math.floor(totalMin / 1440);
+  if (days >= 365) {
+    const y = Math.floor(days / 365);
+    const m = Math.floor((days % 365) / 30);
+    return m > 0 ? `${y} 年 ${m} 个月` : `${y} 年`;
+  }
+  if (days >= 30) {
+    const m = Math.floor(days / 30);
+    const rd = days % 30;
+    return rd > 0 ? `${m} 个月 ${rd} 天` : `${m} 个月`;
+  }
+  if (days > 0) {
+    const h = Math.floor((totalMin % 1440) / 60);
+    return h > 0 ? `${days} 天 ${h} 小时` : `${days} 天`;
+  }
+  const h = Math.floor(totalMin / 60);
+  if (h > 0) {
+    const rm = totalMin % 60;
+    return rm > 0 ? `${h} 小时 ${rm} 分` : `${h} 小时`;
+  }
+  return `${totalMin} 分钟`;
 }
 
 // v2: draft/upcoming → waiting

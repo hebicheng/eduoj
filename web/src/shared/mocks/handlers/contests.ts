@@ -8,7 +8,35 @@ export const contestHandlers = [
     const user = userFromOptionalToken(request.headers.get('Authorization'));
     const url = new URL(request.url);
     const owner = url.searchParams.get('owner');
-    return ok(rules.listContests(user, owner === 'mine' ? 'mine' : undefined));
+    const status = url.searchParams.get('status');
+    const participated = url.searchParams.get('participated');
+    const keyword = url.searchParams.get('keyword');
+    const format = url.searchParams.get('format');
+    const pageNo = Math.max(1, Number(url.searchParams.get('pageNo') ?? '1') || 1);
+    const pageSize = Math.min(200, Number(url.searchParams.get('pageSize') ?? '20') || 20);
+
+    // 与真实服务端 ContestService.list 保持同一语义（docs/19）：owner/status/participated/keyword/format + 分页
+    let list = rules.listContests(user, owner === 'mine' ? 'mine' : undefined);
+    if (participated === 'true') {
+      if (!user) return ok({ items: [], total: 0, pageNo, pageSize });
+      list = list.filter((c) => c.access?.hasEntered);
+    }
+    if (status === 'all' || !status) {
+      list = list.filter((c) => c.status !== 'archived');
+    } else {
+      list = list.filter((c) => c.status === status);
+    }
+    if (keyword) {
+      const kw = keyword.trim().toLowerCase();
+      list = list.filter((c) => c.title.toLowerCase().includes(kw));
+    }
+    if (format) {
+      const fmt = format.trim().toUpperCase();
+      list = list.filter((c) => c.format?.toUpperCase() === fmt);
+    }
+    const total = list.length;
+    const items = list.slice((pageNo - 1) * pageSize, pageNo * pageSize);
+    return ok({ items, total, pageNo, pageSize });
   })),
 
   http.get('/api/contests/:id', async ({ request, params }) => guarded(async () => {

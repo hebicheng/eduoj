@@ -1,13 +1,10 @@
 import {
   Check,
-  ChevronLeft,
-  ChevronRight,
   Copy,
   Download,
   FileSpreadsheet,
   KeyRound,
   Layers,
-  Search,
   Shield,
   ShieldCheck,
   SquarePen,
@@ -23,10 +20,16 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../../shared/api';
 import { FilterSelect } from '../../shared/components/FilterSelect';
 import { SelectMenu } from '../../shared/components/SelectMenu';
-import { Badge, Button, Card, ConfirmDialog, Modal } from '../../shared/ui';
+import { Badge, Button, Card, CardHeader, ConfirmDialog, Modal, Pagination, SearchBox } from '../../shared/ui';
 import type { Role, User, UserImportItem } from '../../shared/types';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
+
+/** CSV 批量导入结果 */
+interface ImportResult {
+  success: Array<{ username: string; realName?: string }>;
+  failures: Array<{ line: number; name?: string; reason: string }>;
+}
 
 const ROLE_TABS: Array<{ key: string; label: string }> = [
   { key: 'all', label: '全部' },
@@ -242,8 +245,8 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
         <Metric icon={<UserCheck />} label="今日新增" value={stats.todayNew} />
       </div>
 
-      {/* ── 角色 Tab（对齐管理端 problem-manage-tabs） ── */}
-      <div className="toolbar problem-manage-toolbar">
+      {/* ── 筛选行：角色 Tabs（左） + 状态下拉 + 搜索（右） ── */}
+      <div className="toolbar problem-manage-toolbar user-toolbar">
         <div className="tabs problem-manage-tabs">
           {ROLE_TABS.map((tab) => (
             <button key={tab.key} className={roleTab === tab.key ? 'active' : ''}
@@ -253,26 +256,26 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
             </button>
           ))}
         </div>
-      </div>
-
-      {/* ── 筛选行：状态 + 搜索 ── */}
-      <div className="toolbar problem-manage-toolbar">
-        <FilterSelect icon={<Layers />} label="状态" value={statusFilter} onChange={(v) => { setStatusFilter(v); setPage(1); }} options={[
-          { value: 'all', label: '全部状态' },
-          { value: 'active', label: '活跃' },
-          { value: 'pending', label: '待审核' },
-          { value: 'disabled', label: '已封禁' },
-        ]} />
-        <label className="searchbox problem-searchbox">
-          <Search />
-          <input placeholder="搜索学号、姓名、邮箱" value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') { setKeyword(input.trim()); setPage(1); } }} />
-        </label>
+        <div className="toolbar-right">
+          <FilterSelect icon={<Layers />} label="状态" value={statusFilter} onChange={(v) => { setStatusFilter(v); setPage(1); }} options={[
+            { value: 'all', label: '全部状态' },
+            { value: 'active', label: '活跃' },
+            { value: 'pending', label: '待审核' },
+            { value: 'disabled', label: '已封禁' },
+          ]} />
+          <SearchBox
+            value={input}
+            onChange={setInput}
+            onSearch={(kw) => { setKeyword(kw.trim()); setPage(1); }}
+            live
+            placeholder="搜索学号、姓名、邮箱"
+          />
+        </div>
       </div>
 
       {/* ── 用户表格（6 列，固定宽度不换行） ── */}
       <Card>
+        <CardHeader title="用户列表" icon={<Users style={{ color: 'var(--brand)' }} />} />
         <table className="table user-table">
           <thead><tr>
             <th style={{ width: 230 }}>用户</th>
@@ -280,7 +283,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
             <th style={{ width: 140 }}>所属</th>
             <th style={{ width: 92 }}>状态</th>
             <th style={{ width: 112 }} className="num">注册时间</th>
-            <th style={{ width: 84 }}>操作</th>
+            <th style={{ width: 84 }} className="num">操作</th>
           </tr></thead>
           <tbody>
             {users.length === 0 ? (
@@ -315,21 +318,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
       </Card>
 
       {/* ── 分页（对齐题库页分页样式） ── */}
-      <div className="flex items-center justify-between mt-16">
-        <span className="muted t-sm">第 {total === 0 ? 0 : (page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)} 条，共 {total.toLocaleString()} 条</span>
-        <div className="flex gap-6">
-          <Button className="btn-sm btn-ghost btn-icon" icon={<ChevronLeft />} disabled={page <= 1}
-            onClick={() => setPage((p) => Math.max(1, p - 1))} />
-          {paginationItems(page, totalPages).map((item) => item === 'ellipsis' ? (
-            <Button key={`${item}-${page}`} className="btn-sm btn-ghost" disabled>...</Button>
-          ) : (
-            <Button key={item} className={`btn-sm ${page === item ? 'btn-primary' : 'btn-ghost'}`}
-              onClick={() => setPage(item)}>{item}</Button>
-          ))}
-          <Button className="btn-sm btn-ghost btn-icon" icon={<ChevronRight />} disabled={page >= totalPages}
-            onClick={() => setPage((p) => Math.min(totalPages, p + 1))} />
-        </div>
-      </div>
+      <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onChange={setPage} />
 
       {/* ── 编辑抽屉 ── */}
       <Modal title="编辑用户" open={!!editing} onClose={() => setEditing(null)}>
@@ -426,12 +415,6 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
 
 function Metric({ icon, label, value }: { icon: React.ReactNode; label: string; value: number }) {
   return <div className="metric"><div className="label">{icon}{label}</div><div className="value">{value.toLocaleString()}</div></div>;
-}
-
-/** 分页页码序列（对齐题库页）：≤5 页全部显示，>5 页显示 1,2,3,…,N */
-function paginationItems(page: number, totalPages: number) {
-  if (totalPages <= 5) return Array.from({ length: totalPages }, (_, index) => index + 1);
-  return [1, 2, 3, 'ellipsis', totalPages].filter((item, index, list) => list.indexOf(item) === index) as Array<number | 'ellipsis'>;
 }
 
 /** 快速添加表单（添加用户 Modal 内，项目 form-field 风格） */

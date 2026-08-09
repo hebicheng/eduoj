@@ -3,7 +3,7 @@ import { Card, Switch } from '../../../../shared/ui';
 import { api } from '../../../../shared/api';
 import type { CompetitiveConfig, Contest } from '../../../../shared/types';
 import type { ContestDraft, ToastFn } from '../types';
-import { toDatetimeLocal } from '../utils/draft';
+import { applyExamMode, toDatetimeLocal } from '../utils/draft';
 
 function updateCompetitive(draft: ContestDraft, patch: Partial<CompetitiveConfig>): ContestDraft {
   return { ...draft, competitive: { ...draft.competitive, ...patch } };
@@ -326,7 +326,7 @@ export function ContestRulesPanel({
           <Switch
             checked={draft.examMode ?? false}
             disabled={examModeLocked}
-            onChange={(checked) => setDraft({ ...draft, examMode: checked, allowVirtual: checked ? false : draft.allowVirtual, rated: checked ? false : draft.rated })}
+            onChange={(checked) => setDraft(applyExamMode(draft, checked))}
             label="开启考试模式"
           />
         </div>
@@ -338,37 +338,40 @@ export function ContestRulesPanel({
         <div className="work-item mt-8">
           <div>
             <b>开启比赛答疑区</b>
-            <p className="muted">选手可在比赛详情页提问，管理员回复会带官方标识。</p>
+            <p className="muted">{draft.examMode ? '考试模式下不可用：答疑区对考生不可见。' : '选手可在比赛详情页提问，管理员回复会带官方标识。'}</p>
           </div>
           <div className="sp" />
           <Switch
             checked={draft.competitive.interaction.clarificationEnabled}
             onChange={(checked) => setDraft(updateInteraction(draft, { clarificationEnabled: checked }))}
             label="开启比赛答疑区"
+            disabled={draft.examMode}
           />
         </div>
         <div className="work-item">
           <div>
             <b>开启答题讨论区</b>
-            <p className="muted">控制比赛解题页的“题解”和“讨论”标签及对应接口。</p>
+            <p className="muted">{draft.examMode ? '考试模式下不可用：解题页不展示“题解/讨论”入口。' : '控制比赛解题页的“题解”和“讨论”标签及对应接口。'}</p>
           </div>
           <div className="sp" />
           <Switch
             checked={draft.competitive.interaction.problemDiscussionEnabled}
             onChange={(checked) => setDraft(updateInteraction(draft, { problemDiscussionEnabled: checked }))}
             label="开启答题讨论区"
+            disabled={draft.examMode}
           />
         </div>
         <div className="work-item">
           <div>
             <b>赛后开放互看代码</b>
-            <p className="muted">比赛结束后允许查看其他选手代码。</p>
+            <p className="muted">{draft.examMode ? '考试模式下不可用：考生之间不开放互看代码。' : '比赛结束后允许查看其他选手代码。'}</p>
           </div>
           <div className="sp" />
           <Switch
             checked={draft.competitive.interaction.showOthersCodeAfterEnd}
             onChange={(checked) => setDraft(updateInteraction(draft, { showOthersCodeAfterEnd: checked }))}
             label="赛后开放互看代码"
+            disabled={draft.examMode}
           />
         </div>
       </Card>

@@ -1,5 +1,5 @@
 import { CheckCircle2, Circle, CircleDot, ListChecks, LockKeyhole, Send } from 'lucide-react';
-import { Card, CardHeader, EmptyState, diffName } from '../../../../shared/ui';
+import { Card, CardHeader, EmptyState } from '../../../../shared/ui';
 import type { Contest, ContestProblemListItem, User } from '../../../../shared/types';
 import { contestProblemHref } from '../../utils/contest';
 import { ContestMineCard } from './ContestMineCard';
@@ -39,6 +39,7 @@ export function ProblemsTab({
   if (!effectiveAccess?.canViewProblems) {
     return <Card className="card-pad mt-16"><div className="muted">{effectiveAccess?.reason || '当前不可查看赛题'}</div></Card>;
   }
+  const showScoreColumn = contest.format === 'OI';
 
   return (
     <div className="board-layout">
@@ -48,8 +49,9 @@ export function ProblemsTab({
           <thead>
             <tr>
               <th className="row-status" />
+              <th style={{ width: 56 }} className="num">题号</th>
               <th>题目</th>
-              <th style={{ width: 90 }}>难度</th>
+              {showScoreColumn ? <th style={{ width: 90 }} className="num">分值</th> : null}
               {!contest.examMode ? <th style={{ width: 150 }}>通过率</th> : null}
               {!contest.examMode ? <th style={{ width: 80 }} className="num">提交</th> : <th style={{ width: 96 }} />}
             </tr>
@@ -58,8 +60,9 @@ export function ProblemsTab({
             {problems.map((problem) => (
               <tr key={problem.problemId}>
                 <td className="row-status">{statusIcon(problem)}</td>
+                <td className="num tabnum muted">{problem.label}</td>
                 <td>{onOpenProblem ? <button className="title link-btn" onClick={() => onOpenProblem(problem.problemId)}>{problem.aliasTitle || problem.title || problem.problemId}</button> : <a className="title" href={contestProblemHref(contest.id, problem.problemId, courseId)}>{problem.aliasTitle || problem.title || problem.problemId}</a>}</td>
-                <td><span className={`diff ${problem.difficulty || 'mid'}`}>{diffName(problem.difficulty || 'mid')}</span></td>
+                {showScoreColumn ? <td className="num tabnum">{problem.score ?? '—'}</td> : null}
                 {!contest.examMode ? <td>
                   <span className="acc-mini">
                     <span className="progress"><i style={{ width: `${problem.acceptedRate}%` }} /></span>
@@ -91,7 +94,7 @@ export function ProblemsTab({
         <ContestMineCard
           contest={contest}
           problemCount={problems.length}
-          firstProblemId={problems[0]?.problemId}
+          targetProblemId={problems.find((p) => p.myStatus !== 'accepted')?.problemId ?? problems[0]?.problemId}
           myRank={myRank}
           mySolved={mySolved}
           myPenalty={myPenalty}

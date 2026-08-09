@@ -27,17 +27,25 @@ export function SubmissionDetailDrawer(props: {
   const { submission, onClose, problemNo, titlePrefix, problem, user, currentUser, onRejudge } = props;
   const [detail, setDetail] = useState<Submission | null>(null);
   const [code, setCode] = useState<string | null>(null);
+  const [codeError, setCodeError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (!submission) { setDetail(null); setCode(null); return; }
+    if (!submission) { setDetail(null); setCode(null); setCodeError(null); return; }
     setDetail(submission);
     setCode(submission.code ?? null);
+    setCodeError(null);
     setLoading(true);
     Promise.all([
       api.getSubmission(submission.id).catch(() => submission),
-      api.getSubmissionCode(submission.id).catch(() => submission.code ?? null),
-    ]).then(([d, c]) => { setDetail(d); setCode(c); }).finally(() => setLoading(false));
+      api.getSubmissionCode(submission.id)
+        .then((source) => { setCode(source); })
+        .catch((error) => {
+          // 权限限制（如查看他人代码）或加载失败：展示明确提示而非"加载中"
+          setCode(null);
+          setCodeError(error instanceof Error ? error.message : '无法查看代码');
+        }),
+    ]).then(([d]) => { setDetail(d); }).finally(() => setLoading(false));
   }, [submission?.id]);
 
   const display = detail ?? submission;
@@ -77,6 +85,7 @@ export function SubmissionDetailDrawer(props: {
           problemNo={resolvedProblemNo}
           title={panelTitle}
           code={code}
+          codeError={codeError}
           problem={problem ?? undefined}
           user={user ?? undefined}
         />

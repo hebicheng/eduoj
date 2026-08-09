@@ -1,8 +1,8 @@
-import { Bell, Eye, EyeOff, Megaphone, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, Megaphone, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { api } from '../../../../shared/api';
 import { AnnouncementDetailModal, AnnouncementList, type AnnouncementListItem } from '../../../../shared/components/AnnouncementList';
-import { Button, Card, CardHeader, ConfirmDialog, EmptyState, MarkdownToolbarEditor, Modal } from '../../../../shared/ui';
+import { Button, Card, CardHeader, ConfirmDialog, EmptyState, MarkdownToolbarEditor, Modal, Switch } from '../../../../shared/ui';
 import type { Contest, ContestAnnouncement, User } from '../../../../shared/types';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
@@ -122,7 +122,7 @@ export function AnnouncementsTab({
 
   return (
     <>
-      <div className="board-layout">
+      <div className="mt-16">
         <Card>
           <CardHeader
             title="比赛公告"
@@ -135,16 +135,9 @@ export function AnnouncementsTab({
             {listItems.length ? (
               <AnnouncementList announcements={listItems} onOpen={setSelectedAnnouncement} showTitle actions={(item) => actionButtons(item.id)} />
             ) : (
-              <EmptyState title="暂无公告" detail="管理员发布的比赛通知会显示在这里。" />
+              <EmptyState title="暂无公告" detail="管理员发布的比赛通知会显示在这里，发布后已参赛用户会自动收到站内通知。" />
             )}
           </div>
-        </Card>
-        <Card className="card-pad">
-          <b>订阅公告</b>
-          <p className="muted mt-8">后续会接入站内通知；当前可先关注本页更新。</p>
-          <Button className="btn-soft btn-block mt-16" icon={<Bell />} onClick={() => toast('success', '已订阅本场比赛公告')}>
-            订阅公告
-          </Button>
         </Card>
       </div>
 
@@ -174,10 +167,14 @@ export function AnnouncementsTab({
               placeholder="支持 Markdown、代码块和 KaTeX 公式"
             />
           </label>
-          <label className="flex items-center gap-8">
-            <input type="checkbox" checked={pinned} onChange={(e) => setPinned(e.target.checked)} />
-            <span>置顶公告</span>
-          </label>
+          <div className="work-item">
+            <div>
+              <b>置顶公告</b>
+              <p className="muted">置顶公告始终排在公告列表最前。</p>
+            </div>
+            <div className="sp" />
+            <Switch checked={pinned} onChange={setPinned} label={pinned ? '已置顶' : '置顶'} />
+          </div>
         </div>
       </Modal>
       <ConfirmDialog

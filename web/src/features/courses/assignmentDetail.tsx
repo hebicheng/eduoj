@@ -1,20 +1,88 @@
-import { ArrowLeft, Check, CircleDashed, Clock, ListChecks, Timer, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Award, Calendar, Check, Clock, History, ListChecks, NotebookPen, Target, Timer, Trophy, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../shared/api';
-import { Badge, Button, Card, EmptyState } from '../../shared/ui';
+import { Badge, Button, Card, CardHeader, EmptyState } from '../../shared/ui';
+import { SubmissionDetailDrawer } from '../../shared/components/SubmissionDetailDrawer';
+import { SubmissionTable } from '../../shared/components/SubmissionTable';
+import { normalizeProblemIdLike, sameProblem } from '../../shared/lib/problemIdentity';
+import { ContestDetailPage } from '../contests/detail/ContestDetailPage';
+import { StandingTab } from '../contests/detail/components/StandingTab';
+import { mapStandingBoard } from '../contests/utils/standings';
 import { problemHref } from '../problems/utils/routing';
-import type { Assignment, AssignmentProblem, Course, User } from '../../shared/types';
+import type { Assignment, AssignmentProblem, Contest, ContestStandingBoard, Course, Problem, Submission, User } from '../../shared/types';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
 
-/** 学生端：作业/考试详情（题目列表 + 做题入口，参考比赛详情页模式） */
-export function AssignmentDetailPage({ user, toast, courseId, assignmentId, mode }: {
-  user: User; toast: ToastFn; courseId: string; assignmentId: string; mode: 'homework' | 'exam';
+/** 截止剩余时间：X 天 X 小时（跨天）/ X 小时 X 分（当天） */
+function formatRemaining(targetAt: string | null | undefined, now: number) {
+  if (!targetAt) return '未设置';
+  const ms = new Date(targetAt).getTime() - now;
+  if (!Number.isFinite(ms)) return '未设置';
+  if (ms <= 0) return '已截止';
+  const totalMin = Math.floor(ms / 60000);
+  const days = Math.floor(totalMin / 1440);
+  const hours = Math.floor((totalMin % 1440) / 60);
+  const mins = totalMin % 60;
+  if (days > 0) return `${days} 天 ${hours} 小时`;
+  if (hours > 0) return `${hours} 小时 ${mins} 分`;
+  return `${mins} 分钟`;
+}
+
+function fmt(iso?: string) {
+  if (!iso) return '-';
+  return iso.slice(0, 16).replace('T', ' ');
+}
+
+/**
+ * 课程考试详情：直接复用比赛详情壳（考试模式）。
+ * assignmentId → activityId 映射后交给 ContestDetailPage；
+ * 成绩发布（graded）后学生可看排行榜（成绩单）。
+ */
+export function CourseExamDetailPage({ user, courseId, examId, toast }: {
+  user: User; courseId: string; examId: string; toast: ToastFn;
+}) {
+  const [activityId, setActivityId] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    api.getAssignment(examId)
+      .then((a) => { setActivityId(a.activityId); setStatus(a.status); })
+      .catch(() => setFailed(true));
+  }, [examId]);
+
+  if (failed) return <EmptyState title="考试不存在或未加入课程" detail="请联系课程教师。" />;
+  if (!activityId) return <EmptyState title="正在加载" detail="正在读取考试信息。" />;
+  return (
+    <ContestDetailPage
+      user={user}
+      contestId={activityId}
+      courseId={courseId}
+      toast={toast}
+      courseMode
+      scoresPublished={status === 'graded'}
+      examAssignmentId={examId}
+    />
+  );
+}
+
+/** 学生端：作业详情（hero 概览 + 题目/提交记录/成绩单；成绩单复用 OI 榜） */
+export function AssignmentDetailPage({ user, toast, courseId, assignmentId }: {
+  user: User; toast: ToastFn; courseId: string; assignmentId: string;
 }) {
   const [assignment, setAssignment] = useState<Assignment | null>(null);
   const [course, setCourse] = useState<Course | null>(null);
   const [problems, setProblems] = useState<AssignmentProblem[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [tab, setTab] = useState<'problems' | 'submissions' | 'scores'>('problems');
+  const [now, setNow] = useState(() => Date.now());
+
+  // 成绩单（OI 榜）：hero 统计 + 成绩单 Tab 共用，挂载即加载
+  const [board, setBoard] = useState<ContestStandingBoard | null>(null);
+  const [boardLoading, setBoardLoading] = useState(false);
+  const [boardError, setBoardError] = useState<string | null>(null);
+  // 我的提交总数（hero「已提交」卡）
+  const [submissionTotal, setSubmissionTotal] = useState(0);
 
   const load = () => {
     api.getAssignment(assignmentId).then(setAssignment).catch(() => toast('error', '加载失败')).finally(() => setLoaded(true));
@@ -23,23 +91,88 @@ export function AssignmentDetailPage({ user, toast, courseId, assignmentId, mode
   };
   useEffect(() => { load(); }, [user, assignmentId]);
 
-  if (!loaded) return <EmptyState title="正在加载" detail="正在读取题目列表。" />;
-  if (!assignment) return <EmptyState title="作业不存在或未加入课程" detail="请联系课程教师。" />;
+  const loadBoard = useCallback(() => {
+    setBoardLoading(true);
+    setBoardError(null);
+    api.getAssignmentStandings(assignmentId)
+      .then(setBoard)
+      .catch((e) => {
+        setBoard(null);
+        setBoardError(e instanceof Error && e.message ? e.message : '成绩尚未发布');
+      })
+      .finally(() => setBoardLoading(false));
+  }, [assignmentId]);
 
+  const loadSubmissionTotal = useCallback(() => {
+    api.listSubmissions({ contextType: 'homework', contextId: assignmentId, pageNo: 1, pageSize: 1 })
+      .then((res) => setSubmissionTotal(res.page?.total ?? 0))
+      .catch(() => setSubmissionTotal(0));
+  }, [assignmentId]);
+
+  useEffect(() => {
+    loadBoard();
+    loadSubmissionTotal();
+  }, [loadBoard, loadSubmissionTotal]);
+
+  // 倒计时：仅未截止时每秒 tick
+  useEffect(() => {
+    if (!assignment?.endsAt) return;
+    if (new Date(assignment.endsAt).getTime() <= Date.now()) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [assignment?.endsAt]);
+
+  useEffect(() => {
+    if (tab === 'scores') loadBoard();
+  }, [tab, loadBoard]);
+
+  const probRefs = useMemo(() => problems.map((p) => ({ label: p.label, problemId: p.problemId })), [problems]);
+  const standings = useMemo(() => mapStandingBoard(board, probRefs), [board, probRefs]);
+  const firstBy = useMemo(() => probRefs.map((_, i) => {
+    const idx = standings.findIndex((r) => {
+      const c = r.cells[i];
+      return c?.state === 'ac' && Boolean(c.first);
+    });
+    if (idx >= 0) return idx;
+    let best = Infinity;
+    let who = -1;
+    standings.forEach((r, ri) => {
+      const c = r.cells[i];
+      if (c.state === 'ac' && (c.tm ?? 0) < best) { best = c.tm ?? 0; who = ri; }
+    });
+    return who;
+  }), [standings, probRefs]);
+  const solveCount = useCallback((i: number) => standings.filter((row) => {
+    const cell = row.cells[i];
+    return cell.state === 'ac' || (cell.state === 'score' && cell.score > 0);
+  }).length, [standings]);
+
+  // 所有 hooks 位于条件 return 之前（React hooks 规则）
   const phase = useMemo(() => {
-    const now = Date.now();
+    if (!assignment) return 'running';
     const start = assignment.startsAt ? new Date(assignment.startsAt).getTime() : null;
     const end = assignment.endsAt ? new Date(assignment.endsAt).getTime() : null;
     if (start && now < start) return 'waiting';
     if (end && now > end) return 'ended';
     return 'running';
-  }, [assignment]);
+  }, [assignment, now]);
+
+  // 我的榜单行（hero 统计：得分/有得分题）
+  const myRow = useMemo(() => standings.find((r) => r.me) ?? standings.find((r) => r.id === user.id), [standings, user.id]);
+  const myScore = myRow?.totalScore ?? 0;
+  const myScored = myRow ? myRow.cells.filter((c) => c.state === 'score' && (c.score ?? 0) > 0).length : 0;
+
+  if (!loaded) return <EmptyState title="正在加载" detail="正在读取作业详情。" />;
+  if (!assignment) return <EmptyState title="作业不存在或未加入课程" detail="请联系课程教师。" />;
 
   const phaseMeta = {
     waiting: { label: '未开始', tone: 'gray', icon: Clock },
     running: { label: '进行中', tone: 'ac', icon: Timer },
     ended: { label: '已截止', tone: 'muted', icon: X },
   }[phase];
+
+  // StandingTab 仅用 format/allowVirtual 做 OI 榜渲染，作业固定 OI
+  const fakeContest = { id: assignment.id, format: 'OI', allowVirtual: false } as Contest;
 
   return (
     <div>
@@ -48,40 +181,175 @@ export function AssignmentDetailPage({ user, toast, courseId, assignmentId, mode
           <a className="muted t-sm" href={`/course/${courseId}`} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
             <ArrowLeft size={14} /> {course?.name || '返回课程'}
           </a>
-          <div className="flex items-center gap-10" style={{ marginTop: 4 }}>
-            <h2 style={{ margin: 0 }}>{assignment.title}</h2>
-            <Badge tone="gray">{mode === 'exam' ? '考试' : '作业'}</Badge>
-            <Badge tone={phaseMeta.tone}><phaseMeta.icon size={12} /> {phaseMeta.label}</Badge>
-          </div>
-          <p className="muted t-sm">{fmt(assignment.startsAt)} ~ {fmt(assignment.endsAt)} · {problems.length} 题
-            {phase === 'ended' && assignment.allowLate !== false ? ' · 已截止，仍可提交（逾期）' : ''}
-            {phase === 'ended' && assignment.allowLate === false ? ' · 已截止，不可提交' : ''}</p>
         </div>
       </div>
 
-      <Card>
-        <div className="sec-h"><ListChecks /> 题目</div>
-        <table className="table">
-          <thead><tr><th style={{ width: 64 }}>题号</th><th>标题</th><th style={{ width: 120 }}></th></tr></thead>
-          <tbody>
-            {problems.map((p, i) => (
-              <tr key={i}>
-                <td className="num muted">{p.label}</td>
-                <td>{p.title || `题目 ${p.label}`}</td>
-                <td>
-                  <a className="btn btn-sm btn-ghost" href={problemHref(mode, p.problemId, assignmentId, courseId)}>去解题 →</a>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {problems.length === 0 ? <EmptyState title="题目尚未开放" detail="教师配置题目后即可开始。" /> : null}
-      </Card>
+      {/* Hero 作业概览（原型 homework-hero 设计） */}
+      <div className="homework-hero">
+        <div className="hero-copy">
+          <div className="flex items-center gap-8 wrap">
+            <Badge tone="brand"><NotebookPen />作业</Badge>
+            <Badge tone={phaseMeta.tone}><phaseMeta.icon size={12} /> {phaseMeta.label}</Badge>
+            {assignment.status === 'graded' ? <Badge tone="ac"><Check size={12} /> 成绩已发布</Badge> : null}
+          </div>
+          <h1>{assignment.title}</h1>
+          <p className="muted">{course?.name || '课程'} · {course?.ownerName || '教师'} · 截止 {fmt(assignment.endsAt)}
+            {assignment.allowLate === false ? '' : ' · 允许逾期提交'}</p>
+          <div className="hero-actions">
+            <a className="btn btn-ghost" href={`/course/${courseId}`}>返回课程</a>
+          </div>
+        </div>
+        <div className="hero-stats">
+          <div className="hstat">
+            <div className="num">{problems.length}</div>
+            <div className="lbl">总题数</div>
+          </div>
+          <div className="hstat">
+            <div className="num" style={{ color: 'var(--ac)' }}>{myScored}</div>
+            <div className="lbl">有得分</div>
+          </div>
+          <div className="hstat">
+            <div className="num">{myScore}</div>
+            <div className="lbl">当前得分</div>
+          </div>
+          <div className="hstat">
+            <div className="num">{submissionTotal}</div>
+            <div className="lbl">已提交</div>
+          </div>
+          <div className="hstat">
+            <div className="num" style={{ fontSize: 14, lineHeight: 1.5 }}>{formatRemaining(assignment.endsAt, now)}</div>
+            <div className="lbl">剩余时间</div>
+          </div>
+        </div>
+      </div>
+
+      {/* 截止/补交提示 */}
+      {phase === 'ended' && assignment.allowLate !== false ? (
+        <div className="callout info mt-16">
+          <InfoIcon />
+          <div><b>已截止，可补交：</b>截止后提交仍计入成绩，但标记「逾期」。{assignment.maxSubmissions ? `提交次数上限 ${assignment.maxSubmissions} 次。` : ''}</div>
+        </div>
+      ) : null}
+
+      <div className="tabs mt-16">
+        <button className={`tab ${tab === 'problems' ? 'active' : ''}`} onClick={() => setTab('problems')}><ListChecks />题目 {problems.length}</button>
+        <button className={`tab ${tab === 'submissions' ? 'active' : ''}`} onClick={() => setTab('submissions')}><History />提交记录 {submissionTotal}</button>
+        <button className={`tab ${tab === 'scores' ? 'active' : ''}`} onClick={() => setTab('scores')}><Trophy />成绩单</button>
+      </div>
+
+      {tab === 'problems' ? (
+        <Card className="mt-16">
+          <CardHeader
+            title="题目"
+            icon={<ListChecks style={{ color: 'var(--brand)' }} />}
+            action={<span className="muted t-sm">{problems.length} 题</span>}
+          />
+          <table className="table">
+            <thead><tr><th style={{ width: 64 }}>题号</th><th>标题</th><th style={{ width: 90 }}>满分</th><th style={{ width: 100 }}>我的得分</th><th style={{ width: 120 }}></th></tr></thead>
+            <tbody>
+              {problems.map((p, i) => {
+                const cell = myRow?.cells[i];
+                // 提交过（cell 非 empty/pend）即显示得分（0 分也显示）；未提交显示 —
+                const attempted = cell != null && cell.state !== 'empty' && cell.state !== 'pend';
+                const score = cell?.state === 'score' ? (cell.score ?? 0) : 0;
+                return (
+                  <tr key={i}>
+                    <td className="muted">{p.label}</td>
+                    <td>{p.title || `题目 ${p.label}`}</td>
+                    <td className="muted">{p.score ?? 100}</td>
+                    <td>{attempted ? <span style={{ color: 'var(--ac)', fontWeight: 700 }}>{score}</span> : <span className="muted">—</span>}</td>
+                    <td><a className="btn btn-sm btn-ghost" href={problemHref('homework', p.problemId, assignmentId, courseId)}>去解题 →</a></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {problems.length === 0 ? <EmptyState title="题目尚未开放" detail="教师配置题目后即可开始。" /> : null}
+        </Card>
+      ) : tab === 'submissions' ? (
+        <HomeworkSubmissionsTab assignmentId={assignmentId} courseId={courseId} probLabels={Object.fromEntries(problems.map((p) => [normalizeProblemIdLike(p.problemId), p.label]))} />
+      ) : (
+        <div className="mt-16">
+          {boardLoading ? (
+            <EmptyState title="正在加载成绩单" detail="请稍候。" />
+          ) : boardError ? (
+            <EmptyState title="成绩尚未发布" detail="教师发布成绩后，这里会展示本作业的 OI 成绩单。" />
+          ) : (
+            <StandingTab
+              contest={fakeContest}
+              probLabels={probRefs.map((p) => p.label)}
+              standings={standings}
+              frozen={Boolean(board?.frozen)}
+              firstBy={firstBy}
+              solveCount={solveCount}
+              pageFull={false}
+              onToggleFull={() => {}}
+              onRefresh={loadBoard}
+              loading={boardLoading}
+              updatedAt={board?.updatedAt}
+              format={board?.format || 'OI'}
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
-function fmt(iso?: string) {
-  if (!iso) return '-';
-  return iso.slice(0, 16).replace('T', ' ');
+function InfoIcon() {
+  return <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" style={{ flex: 'none', marginTop: 2 }}><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" strokeLinecap="round" /></svg>;
+}
+
+/** 作业提交记录（真实 API：contextType=homework + assignmentId） */
+function HomeworkSubmissionsTab({ assignmentId, courseId, probLabels }: {
+  assignmentId: string; courseId: string; probLabels: Record<string, string>;
+}) {
+  const [pageNo, setPageNo] = useState(1);
+  const [filters, setFilters] = useState<{ problemId?: string; verdict?: string; keyword?: string }>({});
+  const [items, setItems] = useState<Submission[]>([]);
+  const [total, setTotal] = useState(0);
+  const [selected, setSelected] = useState<Submission | null>(null);
+
+  const load = useCallback(() => {
+    api.listSubmissions({ contextType: 'homework', contextId: assignmentId, pageNo, pageSize: 20, ...filters })
+      .then((res) => { setItems(res.data ?? []); setTotal(res.page?.total ?? 0); })
+      .catch(() => { setItems([]); setTotal(0); });
+  }, [assignmentId, pageNo, filters]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const problems = useMemo<Problem[]>(() => Array.from(new Map(items.map((item) => {
+    const id = normalizeProblemIdLike(item.problemId);
+    return [id, { id, idInt: Number(id), title: item.problemTitle ?? item.problemId, difficulty: item.problemDifficulty ?? 'mid' } as Problem];
+  })).values()), [items]);
+
+  return (
+    <>
+      <Card className="submissions-tab mt-16">
+        <CardHeader
+          title="提交记录"
+          icon={<History style={{ color: 'var(--brand)' }} />}
+          action={<span className="muted t-sm">共 {total} 条 · 点击行查看详情</span>}
+        />
+        <SubmissionTable
+          submissions={items}
+          problems={problems}
+          probLabels={probLabels}
+          problemLink={(submission) => problemHref('homework', submission.problemId, assignmentId, courseId)}
+          showUser
+          onRowClick={setSelected}
+          serverPage={{ pageNo, pageSize: 20, total, onChange: (page) => { setPageNo(page); } }}
+          onFilterChange={(next) => { setFilters(next); setPageNo(1); }}
+        />
+      </Card>
+      <SubmissionDetailDrawer
+        submission={selected}
+        onClose={() => setSelected(null)}
+        problemNo={selected ? (probLabels[normalizeProblemIdLike(selected.problemId)] ?? selected.problemId) : undefined}
+        titlePrefix="提交"
+        problem={selected ? problems.find((p) => sameProblem(p, selected.problemId)) ?? null : null}
+        user={null}
+      />
+    </>
+  );
 }

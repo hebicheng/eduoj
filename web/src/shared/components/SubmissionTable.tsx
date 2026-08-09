@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, FileText, Layers, RotateCcw, Search, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileText, Layers, RotateCcw, X } from 'lucide-react';
 import type { Problem, Submission, User } from '../types';
-import { Badge, Button, EmptyState } from '../ui';
+import { Badge, Button, EmptyState, SearchBox } from '../ui';
 import { FilterSelect } from './FilterSelect';
 import { hasCapability } from '../auth/policy';
 import { problemHref } from '../../features/problems/utils/routing';
@@ -42,6 +42,7 @@ export function SubmissionTable(props: {
   const { submissions, problems, users, probLabels, problemLink, showUser, showFilters = true, onRowClick,
     currentUser, showRejudge, onRejudge, pageSize = 20, showProblemFilter = true, serverPage, onFilterChange } = props;
 
+  const [keywordInput, setKeywordInput] = useState('');
   const [keyword, setKeyword] = useState('');
   const [problemIdFilter, setProblemIdFilter] = useState<string>('all');
   const [verdictFilter, setVerdictFilter] = useState<string>('all');
@@ -136,6 +137,7 @@ export function SubmissionTable(props: {
   const clearFilters = () => {
     setProblemIdFilter('all');
     setVerdictFilter('all');
+    setKeywordInput('');
     setKeyword('');
   };
 
@@ -179,11 +181,14 @@ export function SubmissionTable(props: {
               />
             </div>
             <div className="sp" />
-            <label className="searchbox sub-searchbox">
-              <Search />
-              <input placeholder={showUser ? '搜索题目 / 提交者 / 学号' : '搜索题目 / 语言 / 结果'} value={keyword} onChange={(event) => setKeyword(event.target.value)} />
-              {keyword ? <button className="sub-search-clear" type="button" onClick={() => setKeyword('')}><X style={{ width: 14, height: 14 }} /></button> : null}
-            </label>
+            <SearchBox
+              className="sub-searchbox"
+              value={keywordInput}
+              onChange={setKeywordInput}
+              onSearch={(next) => setKeyword(next.trim())}
+              live
+              placeholder={showUser ? '搜索题目 / 提交者 / 学号' : '搜索题目 / 语言 / 结果'}
+            />
           </div>
 
           {activeFilters.length ? (
@@ -252,7 +257,12 @@ export function SubmissionTable(props: {
                   <td className="num tabnum sub-col-center">{renderMetricCell(formatRuntime(s.timeMs))}</td>
                   <td className="num tabnum sub-col-center">{renderMetricCell(formatMemory(s.memoryKb))}</td>
                   <td className="mono sub-col-center">{s.language}</td>
-                  <td className="muted tabnum">{formatDate(s.submittedAt)}</td>
+                  <td className="muted tabnum">
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      {formatDate(s.submittedAt)}
+                      {s.late ? <Badge tone="tle">逾期</Badge> : null}
+                    </span>
+                  </td>
                   {showRejudge ? (
                     <td className="sub-col-center">
                       {canRejudge(s) ? (

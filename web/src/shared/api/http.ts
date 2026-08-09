@@ -115,6 +115,10 @@ export const http = {
     const { data } = await request<T>('POST', path, { body: formData });
     return data;
   },
+  async put<T>(path: string, body?: unknown): Promise<T> {
+    const { data } = await request<T>('PUT', path, { body });
+    return data;
+  },
   async patch<T>(path: string, body?: unknown): Promise<T> {
     const { data } = await request<T>('PATCH', path, { body });
     return data;
