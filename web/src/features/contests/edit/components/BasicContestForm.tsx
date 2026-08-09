@@ -2,7 +2,7 @@ import { Badge, Card, MarkdownToolbarEditor, Switch } from '../../../../shared/u
 import type { Contest } from '../../../../shared/types';
 import { contestVisibilityMeta } from '../../components/contestManageCells';
 import type { ContestDraft } from '../types';
-import { fromDatetimeLocal, toDatetimeLocal, visibilityHint } from '../utils/draft';
+import { applyExamMode, fromDatetimeLocal, toDatetimeLocal, visibilityHint } from '../utils/draft';
 
 export function BasicContestForm({
   draft,
@@ -122,6 +122,19 @@ export function BasicContestForm({
         <h3>高级选项</h3>
         <div className="work-item mt-8">
           <div>
+            <b>启用考试模式</b>
+            <p className="muted">选手进入题目时确认入场，题内导航与行为审计启用。开启后自动关闭虚拟赛、Rating、答疑与讨论区；考试模式创建后不可修改。</p>
+          </div>
+          <div className="sp" />
+          <Switch
+            checked={draft.examMode ?? false}
+            disabled={formatLocked}
+            onChange={(checked) => setDraft(applyExamMode(draft, checked))}
+            label="考试模式"
+          />
+        </div>
+        <div className="work-item">
+          <div>
             <b>计入 Rating</b>
             <p className="muted">{draft.examMode ? '考试模式下不可用：考试不计入 Rating。' : '仅对正式参赛且完成终榜确认的比赛生效。'}</p>
           </div>
@@ -138,7 +151,7 @@ export function BasicContestForm({
         </div>
         <div className="flex items-center gap-8 mt-8">
           <Badge tone="gray">ACM / OI</Badge>
-          <span className="muted t-sm">一期支持 ACM / OI；CF/LC 后续开放。</span>
+          <span className="muted t-sm">赛制创建后不可更改</span>
         </div>
       </Card>
     </div>

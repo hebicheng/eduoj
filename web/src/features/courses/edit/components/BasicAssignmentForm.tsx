@@ -1,7 +1,7 @@
 import { Info } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../../../../shared/api';
-import { Card, MarkdownToolbarEditor, Switch } from '../../../../shared/ui';
+import { Badge, Card, MarkdownToolbarEditor, Switch } from '../../../../shared/ui';
 import type { Assignment } from '../../../../shared/types';
 import type { AssignmentDraft, ToastFn } from '../types';
 import { fromDatetimeLocal, toDatetimeLocal } from '../utils/assignmentDraft';
@@ -211,11 +211,14 @@ export function BasicAssignmentForm({
               <p className="muted">开启后立即按上方强度封榜；关闭后解封并重放榜单。</p>
             </div>
             <div className="sp" />
-            <Switch
-              checked={frozen}
-              onChange={setRuntimeFreeze}
-              label={freezeBusy ? '处理中' : frozen ? '已封榜' : '未封榜'}
-            />
+            <div className="flex items-center gap-8">
+              <Badge tone="brand">即时生效</Badge>
+              <Switch
+                checked={frozen}
+                onChange={setRuntimeFreeze}
+                label={freezeBusy ? '处理中' : frozen ? '已封榜' : '未封榜'}
+              />
+            </div>
           </div>
 
           {!frozen ? (

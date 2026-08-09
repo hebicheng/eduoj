@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Card, Switch } from '../../../../shared/ui';
+import { Card, Switch, Badge } from '../../../../shared/ui';
 import { api } from '../../../../shared/api';
 import type { CompetitiveConfig, Contest } from '../../../../shared/types';
 import type { ContestDraft, ToastFn } from '../types';
-import { applyExamMode, toDatetimeLocal } from '../utils/draft';
+import { toDatetimeLocal } from '../utils/draft';
 
 function updateCompetitive(draft: ContestDraft, patch: Partial<CompetitiveConfig>): ContestDraft {
   return { ...draft, competitive: { ...draft.competitive, ...patch } };
@@ -58,7 +58,6 @@ export function ContestRulesPanel({
   const plannedFreezeAt = formatFreezeAt(draft.endAt, freeze.freezeMinutes);
   const savedAutoFreezeEnabled = Boolean(contest?.competitive?.freeze?.enabled);
   const autoFreezeConfigVisible = freeze.enabled;
-  const examModeLocked = Boolean(contest && contest.status !== 'waiting');
 
   const setAutoFreezeEnabled = (enabled: boolean) => {
     if (!enabled) {
@@ -244,11 +243,14 @@ export function ContestRulesPanel({
             <p className="muted">开启后立即按上方强度封榜；关闭后解封并重放榜单。与比赛列表菜单共用同一状态。</p>
           </div>
           <div className="sp" />
-          <Switch
-            checked={frozen}
-            onChange={setRuntimeFreeze}
-            label={freezeBusy ? '处理中' : frozen ? '已封榜' : '未封榜'}
-          />
+          <div className="flex items-center gap-8">
+            <Badge tone="brand">即时生效</Badge>
+            <Switch
+              checked={frozen}
+              onChange={setRuntimeFreeze}
+              label={freezeBusy ? '处理中' : frozen ? '已封榜' : '未封榜'}
+            />
+          </div>
         </div>
 
         {!frozen ? (
@@ -313,24 +315,6 @@ export function ContestRulesPanel({
         {autoFreezeConfigVisible ? <p className="muted mt-8">修改自动封榜配置后，请点击页面顶部“保存配置”使计划生效。</p> : null}
         {autoTriggeredAt ? <p className="muted mt-8">本次自动封榜已于 {autoTriggeredAt} 执行，策略已自动关闭；重新开启并保存后可重新安排一次。</p> : null}
         {autoFreezeNotice ? <p className="muted mt-8">{autoFreezeNotice}</p> : null}
-      </Card>
-
-      <Card className="card-pad contest-edit-card">
-        <h3>考试模式</h3>
-        <div className="work-item mt-8">
-          <div>
-            <b>启用受控考试工作台</b>
-            <p className="muted">选手进入题目时确认入场；题内导航、行为审计与管理员考试台将启用。考试模式不支持虚拟赛与 Rating。</p>
-          </div>
-          <div className="sp" />
-          <Switch
-            checked={draft.examMode ?? false}
-            disabled={examModeLocked}
-            onChange={(checked) => setDraft(applyExamMode(draft, checked))}
-            label="开启考试模式"
-          />
-        </div>
-        {examModeLocked ? <p className="muted mt-8">比赛已开始或已结束，考试模式不能再调整。</p> : null}
       </Card>
 
       <Card className="card-pad contest-edit-card">

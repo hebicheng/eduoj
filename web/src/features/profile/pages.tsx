@@ -45,7 +45,7 @@ export function ProfilePage({ user, toast }: { user: User; toast: (type: 'succes
     Promise.allSettled([
       api.getUserProfile(targetId as number),
       api.getUserRatingRecords(String(targetId)),
-      api.listSubmissions({ userId: targetId as number, pageNo: 1, pageSize: 8 }),
+      api.listSubmissions({ userId: String(targetId), pageNo: 1, pageSize: 8 }),
       api.getUserStats(targetId as number),
       api.getUserActivityHeatmap(targetId as number),
       api.getUserTopicMastery(targetId as number),

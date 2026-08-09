@@ -55,6 +55,11 @@ export function toDatetimeLocal(value: string) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+/** 表单 dirty 检测：作业/考试 draft 全为表单字段（题目/成绩独立管理；封榜状态来自 assignment.frozen 不在此列），直接深度比较 */
+export function isDirty(draft: AssignmentDraft, saved: AssignmentDraft): boolean {
+  return JSON.stringify(draft) !== JSON.stringify(saved);
+}
+
 export function fromDatetimeLocal(value: string) {
   return value ? new Date(value).toISOString() : '';
 }

@@ -35,3 +35,8 @@ export function normalizeDraftPatch(draft: CourseDraft): Partial<CourseDraft> {
     coverUrl: draft.coverUrl ?? null,
   };
 }
+
+/** 表单 dirty 检测：课程 draft 全为表单字段（成员/作业/公告独立管理），直接深度比较 */
+export function isDirty(draft: CourseDraft, saved: CourseDraft): boolean {
+  return JSON.stringify(draft) !== JSON.stringify(saved);
+}

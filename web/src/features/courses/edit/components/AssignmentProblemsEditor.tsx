@@ -2,7 +2,7 @@ import { ChevronLeft, ChevronRight, FilePlus2, ListPlus, Plus, Trash2 } from 'lu
 import { useEffect, useState } from 'react';
 import { api } from '../../../../shared/api';
 import { navigate } from '../../../../shared/lib/router';
-import { Badge, Button, Card, CardHeader, Drawer, EmptyState } from '../../../../shared/ui';
+import { Badge, Button, Card, CardHeader, ConfirmDialog, Drawer, EmptyState } from '../../../../shared/ui';
 import type { AssignmentProblem, Problem } from '../../../../shared/types';
 import { buildAssignmentProblemCreatePath } from '../../../problems/editorRoutes';
 import type { ToastFn } from '../types';
@@ -60,6 +60,7 @@ export function AssignmentProblemsEditor({
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [workingId, setWorkingId] = useState<string | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<AssignmentProblem | null>(null);
 
   const existingIds = new Set(problems.map((p) => Number(p.problemId.replace(/\D/g, '')) || 0));
 
@@ -138,7 +139,7 @@ export function AssignmentProblemsEditor({
                       {canManage ? (
                         <div className="row-actions">
                           <Button className="btn-icon btn-sm btn-ghost" icon={<Trash2 />} title="移除"
-                            onClick={async () => { await api.removeAssignmentProblem(assignmentId, p.problemId); toast('success', '已移除'); reload(); }} />
+                            onClick={() => setRemoveTarget(p)} />
                         </div>
                       ) : null}
                     </td>
@@ -226,6 +227,26 @@ export function AssignmentProblemsEditor({
           </Card>
         </div>
       </Drawer>
+      <ConfirmDialog
+        open={Boolean(removeTarget)}
+        title="移除题目"
+        detail={removeTarget ? `将从本次作业/考试中移除「${removeTarget.title || removeTarget.label}」。题面资产本身不会被删除，需要时可重新导入。` : ''}
+        confirmText="确认移除"
+        danger
+        onCancel={() => setRemoveTarget(null)}
+        onConfirm={async () => {
+          const target = removeTarget;
+          setRemoveTarget(null);
+          if (!target) return;
+          try {
+            await api.removeAssignmentProblem(assignmentId, target.problemId);
+            toast('success', '已移除');
+            reload();
+          } catch (e) {
+            toast('error', e instanceof Error ? e.message : String(e));
+          }
+        }}
+      />
     </div>
   );
 }

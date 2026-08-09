@@ -252,7 +252,7 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
       <div className="page-head">
         <div className="copy">
           <h2>系统设置</h2>
-          <p>平台级配置 · 修改即时生效 · 所有变更将记录审计日志</p>
+          <p>平台级配置 · 修改后点击「保存更改」生效 · 所有变更将记录审计日志</p>
         </div>
         <div className="sp" />
         <Button className="btn-primary btn-sm" icon={saving ? <Loader2 className="spin" /> : <Save />}

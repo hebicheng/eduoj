@@ -1,6 +1,6 @@
 import { ArrowLeft, Loader2, Save } from 'lucide-react';
-import { useRef, useState } from 'react';
-import { Button, Card, EmptyState } from '../../shared/ui';
+import { useEffect, useRef, useState } from 'react';
+import { Button, Card, ConfirmDialog, EmptyState } from '../../shared/ui';
 import { navigate } from '../../shared/lib/router';
 import type { User } from '../../shared/types';
 import { ProblemEditor, type ProblemEditorHandle } from './ProblemEditor';
@@ -37,6 +37,9 @@ export function ProblemEditPage({
 }) {
   const editorRef = useRef<ProblemEditorHandle | null>(null);
   const [saving, setSaving] = useState(false);
+  // 表单 dirty（由 ProblemEditor 计算并通过 onDirtyChange 上报）
+  const [dirty, setDirty] = useState(false);
+  const [leaveTarget, setLeaveTarget] = useState<string | null>(null);
   const ctxType = createContext?.sourceContextType;
   const isContestProblem = ctxType === 'contest' && Boolean(createContext?.sourceContextId);
   const isCourseProblem = (ctxType === 'homework' || ctxType === 'exam') && Boolean(createContext?.sourceContextId);
@@ -52,21 +55,41 @@ export function ProblemEditPage({
       ? (isNew ? '新建比赛题' : `编辑比赛题 · ${problemId}`)
       : (isNew ? '新建题目' : `编辑题目 · ${problemId}`);
 
+  // 未保存离开保护：浏览器刷新/关闭时拦截
+  useEffect(() => {
+    if (isNew) return;
+    const handler = (e: BeforeUnloadEvent) => {
+      if (!dirty) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [dirty, isNew]);
+
+  const handleLeave = (path: string) => {
+    if (!isNew && dirty) {
+      setLeaveTarget(path);
+      return;
+    }
+    navigate(path);
+  };
+
   if (!user) return <EmptyState title="未登录" detail="请先登录后再编辑题目。" />;
 
   return (
     <div className="problem-editor-page">
       <div className="page-head contest-edit-head">
-        <Button className="btn-icon btn-sm btn-ghost" icon={<ArrowLeft />} title="返回" onClick={() => navigate(backPath)} />
+        <Button className="btn-icon btn-sm btn-ghost" icon={<ArrowLeft />} title="返回" onClick={() => handleLeave(backPath)} />
         <div className="copy">
           <h2>{pageTitle}</h2>
           <p>{isCourseProblem ? '沿用题目管理的完整编辑页。保存后自动加入当前作业/考试，题号与分值在题目配置列表中维护。' : isContestProblem ? '沿用题目管理的完整编辑页。返回比赛后，题号、别名和分值仍在赛题配置列表中维护。' : '沿用原题目编辑逻辑，仅将弹窗改为独立页面。'}</p>
         </div>
-        <Button className="btn-ghost btn-sm" onClick={() => navigate(backPath)}>取消</Button>
+        <Button className="btn-ghost btn-sm" onClick={() => handleLeave(backPath)}>取消</Button>
         <Button
           className="btn-primary btn-sm"
           icon={saving ? <Loader2 className="spin" /> : <Save />}
-          disabled={saving}
+          disabled={saving || (!isNew && !dirty)}
           onClick={() => { void editorRef.current?.save(); }}
         >
           {saving ? '保存中' : '保存'}
@@ -77,7 +100,7 @@ export function ProblemEditPage({
         <ProblemEditor
           ref={editorRef}
           problemId={problemId}
-          onCancel={() => navigate(backPath)}
+          onCancel={() => handleLeave(backPath)}
           onSaved={(savedId) => {
             if (isCourseProblem && createContext?.sourceContextId && createContext.courseId) {
               if (problemId !== savedId) {
@@ -109,8 +132,23 @@ export function ProblemEditPage({
           createContext={createContext}
           showBottomActions={false}
           onSavingChange={setSaving}
+          onDirtyChange={setDirty}
         />
       </Card>
+
+      <ConfirmDialog
+        open={Boolean(leaveTarget)}
+        title="有未保存的修改"
+        detail="离开后，本题尚未保存的修改将丢失（已上传的测试数据不会丢失，可在下次保存时重新关联）。"
+        confirmText="放弃修改并离开"
+        danger
+        onCancel={() => setLeaveTarget(null)}
+        onConfirm={() => {
+          const target = leaveTarget;
+          setLeaveTarget(null);
+          if (target) navigate(target);
+        }}
+      />
     </div>
   );
 }

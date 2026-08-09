@@ -1,4 +1,4 @@
-import { BarChart3, ListPlus, Settings } from 'lucide-react';
+import { BarChart3, ListPlus, Lock, Settings } from 'lucide-react';
 import type { AssignmentEditTab } from '../types';
 
 // 监考 tab 已移除：教师用户端考试详情「考试台」可见同份监考数据，编辑页不再重复提供
@@ -12,29 +12,31 @@ export function AssignmentEditTabs({
   active,
   problemCount,
   isExam,
-  disabledKeys = [],
+  lockedKeys = [],
   onChange,
 }: {
   active: AssignmentEditTab;
   problemCount: number;
   isExam: boolean;
-  disabledKeys?: AssignmentEditTab[];
+  lockedKeys?: AssignmentEditTab[];
   onChange: (tab: AssignmentEditTab) => void;
 }) {
   const visible = tabs.filter((t) => !t.examOnly || isExam);
+  const locked = new Set(lockedKeys);
   return (
     <div className="contest-edit-tabs tabs">
       {visible.map((item) => {
-        const disabled = disabledKeys.includes(item.key);
+        const isLocked = locked.has(item.key);
         return (
           <button
             key={item.key}
             className={active === item.key ? 'active' : ''}
-            disabled={disabled}
-            onClick={() => !disabled && onChange(item.key)}
+            title={isLocked ? '保存基本信息后才能进入' : undefined}
+            onClick={() => onChange(item.key)}
           >
             {item.icon}
             {item.label}
+            {isLocked ? <Lock size={12} style={{ opacity: 0.6 }} /> : null}
             {item.key === 'problems' ? <span className="cnt">{problemCount}</span> : null}
           </button>
         );

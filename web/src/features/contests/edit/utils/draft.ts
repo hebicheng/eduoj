@@ -150,3 +150,26 @@ export function deriveContestStatusPreview(draft: Pick<ContestDraft, 'startAt' |
   if (now >= endAt) return 'ended';
   return 'running';
 }
+
+/**
+ * 表单 dirty 检测：比较 draft 与已保存快照，忽略运行时字段。
+ * freeze.active / freeze.autoTriggeredAt 由「当前封榜」等即时操作直接写后端并即时回填，
+ * 不参与表单 dirty，避免即时操作制造虚假的"未保存修改"。
+ */
+function stripRuntimeFields(draft: ContestDraft) {
+  return {
+    ...draft,
+    competitive: {
+      ...draft.competitive,
+      freeze: {
+        ...draft.competitive.freeze,
+        active: undefined,
+        autoTriggeredAt: undefined,
+      },
+    },
+  };
+}
+
+export function isDirty(draft: ContestDraft, saved: ContestDraft): boolean {
+  return JSON.stringify(stripRuntimeFields(draft)) !== JSON.stringify(stripRuntimeFields(saved));
+}

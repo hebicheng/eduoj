@@ -2,7 +2,7 @@ import { ChevronLeft, ChevronRight, FilePlus2, GripVertical, LibraryBig, ListPlu
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../../../shared/api';
 import { navigate } from '../../../../shared/lib/router';
-import { Badge, Button, Card, CardHeader, Drawer, EmptyState, Switch, diffName } from '../../../../shared/ui';
+import { Badge, Button, Card, CardHeader, ConfirmDialog, Drawer, EmptyState, Switch, diffName } from '../../../../shared/ui';
 import type { Contest, ContextProblemRef, Problem } from '../../../../shared/types';
 import { buildContestProblemCreatePath, buildContestProblemEditPath } from '../../../problems/editorRoutes';
 import type { ToastFn } from '../types';
@@ -62,6 +62,7 @@ export function ContestProblemsEditor({
     private: emptyLibraryState(),
   });
   const [workingProblemId, setWorkingProblemId] = useState<string | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<ContextProblemRef | null>(null);
 
   const existingOriginIds = useMemo(
     () => new Set(contest.problems.map((item) => item.originProblemId).filter((value): value is number => typeof value === 'number')),
@@ -233,7 +234,7 @@ export function ContestProblemsEditor({
                           title="编辑题面"
                           onClick={() => navigate(buildContestProblemEditPath(contestScope, contest.id, item.problemId))}
                         />
-                        <Button className="btn-icon btn-sm btn-ghost" icon={<X />} title="移除" disabled={workingProblemId === item.problemId} onClick={() => removeProblem(item)} />
+                        <Button className="btn-icon btn-sm btn-ghost" icon={<X />} title="移除" disabled={workingProblemId === item.problemId} onClick={() => setRemoveTarget(item)} />
                       </div>
                     </td>
                   </tr>
@@ -355,6 +356,21 @@ export function ContestProblemsEditor({
           </Card>
         </div>
       </Drawer>
+      <ConfirmDialog
+        open={Boolean(removeTarget)}
+        title={removeTarget ? `移除赛题 ${removeTarget.label}` : '移除赛题'}
+        detail={removeTarget
+          ? `将从比赛中移除「${removeTarget.aliasTitle || removeTarget.problemTitle || removeTarget.problemId}」。题面资产本身不会被删除，需要时可重新从题库导入。`
+          : ''}
+        confirmText="确认移除"
+        danger
+        onCancel={() => setRemoveTarget(null)}
+        onConfirm={() => {
+          const target = removeTarget;
+          setRemoveTarget(null);
+          if (target) void removeProblem(target);
+        }}
+      />
     </>
   );
 }

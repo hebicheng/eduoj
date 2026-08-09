@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
 import { FilterSelect } from '../../shared/components/FilterSelect';
-import { Button, Card, CardHeader, EmptyState, Pagination, SearchBox, TagList, useSearchKeywordState } from '../../shared/ui';
+import { Button, Card, CardHeader, ConfirmDialog, EmptyState, Pagination, SearchBox, TagList, useSearchKeywordState } from '../../shared/ui';
 import type { Problem, User } from '../../shared/types';
 import { problemCanonicalId } from '../../shared/lib/problemIdentity';
 import { TagManageModal } from './components/TagManageModal';
@@ -273,60 +273,99 @@ function ProblemActions({
   refresh: () => void;
 }) {
   const { capabilities } = config;
+  const [confirm, setConfirm] = useState<null | { title: string; detail: string; confirmText: string; danger?: boolean; action: () => Promise<void> }>(null);
+
+  const runAction = (title: string, detail: string, confirmText: string, danger: boolean | undefined, action: () => Promise<void>) => {
+    setConfirm({ title, detail, confirmText, danger, action });
+  };
+
   return (
-    <div className="row-actions">
-      <Button className="btn-icon btn-sm btn-ghost" title="查看" icon={<Eye />}
-        onClick={() => { navigate(`/problems/${problemCanonicalId(problem)}`); }} />
+    <>
+      <div className="row-actions">
+        <Button className="btn-icon btn-sm btn-ghost" title="查看" icon={<Eye />}
+          onClick={() => { navigate(`/problems/${problemCanonicalId(problem)}`); }} />
 
-      {capabilities.canEdit(problem) ? (
-        <Button className="btn-icon btn-sm btn-ghost" title="编辑" icon={<SquarePen />}
-          onClick={() => navigate(buildProblemEditPath(config.scope, problem.id))} />
-      ) : null}
+        {capabilities.canEdit(problem) ? (
+          <Button className="btn-icon btn-sm btn-ghost" title="编辑" icon={<SquarePen />}
+            onClick={() => navigate(buildProblemEditPath(config.scope, problem.id))} />
+        ) : null}
 
-      {capabilities.canPublish && problem.status === 'draft' ? (
-        <Button className="btn-sm btn-ac" icon={<FileText />}
-          onClick={async () => {
-            try { await api.publishProblem(problem.id); toast('success', '已发布'); refresh(); }
-            catch (e) { toast('error', (e as Error).message); }
-          }}>发布</Button>
-      ) : null}
+        {capabilities.canPublish && problem.status === 'draft' ? (
+          <Button className="btn-sm btn-ac" icon={<FileText />}
+            onClick={() => runAction(
+              '发布题目',
+              `发布「${problem.title}」后将对范围内用户可见，发布后可下架但不可删除。`,
+              '确认发布',
+              undefined,
+              async () => { await api.publishProblem(problem.id); toast('success', '已发布'); refresh(); },
+            )}>发布</Button>
+        ) : null}
 
-      {capabilities.canSubmitForReview && canSubmitPublicReview(problem) ? (
-        <Button className="btn-sm btn-ghost" icon={<ShieldCheck />}
-          onClick={async () => {
-            try { await api.submitProblemForReview(problem.id); toast('success', '已提交公共题库审核'); refresh(); }
-            catch (e) { toast('error', (e as Error).message); }
-          }}>申请公开</Button>
-      ) : null}
-
-      {capabilities.canReview && problem.reviewStatus === 'pending' ? (
-        <>
-          <Button className="btn-sm btn-ac" icon={<ShieldCheck />}
+        {capabilities.canSubmitForReview && canSubmitPublicReview(problem) ? (
+          <Button className="btn-sm btn-ghost" icon={<ShieldCheck />}
             onClick={async () => {
-              try { await api.reviewProblem(problem.id, true); toast('success', '已纳入公共题库'); refresh(); }
+              try { await api.submitProblemForReview(problem.id); toast('success', '已提交公共题库审核'); refresh(); }
               catch (e) { toast('error', (e as Error).message); }
-            }}>通过</Button>
-          <Button className="btn-sm btn-ghost" icon={<X />}
-            onClick={async () => {
-              try { await api.reviewProblem(problem.id, false); toast('success', '已驳回'); refresh(); }
-              catch (e) { toast('error', (e as Error).message); }
-            }}>驳回</Button>
-        </>
-      ) : null}
+            }}>申请公开</Button>
+        ) : null}
 
-      {config.scope === 'super' && problem.kind === 'asset' && problem.status === 'published' && problem.reviewStatus !== 'pending' ? (
-        <Button className={problem.assetScope === 'public' ? 'btn-sm btn-ghost' : 'btn-sm btn-soft'} icon={problem.assetScope === 'public' ? <EyeOff /> : <Eye />}
-          onClick={async () => {
-            try {
-              await api.setProblemPublicVisibility(problem.id, problem.assetScope !== 'public');
-              toast('success', problem.assetScope === 'public' ? '已移出公共题库' : '已设为公共题库可见');
-              refresh();
-            } catch (e) { toast('error', (e as Error).message); }
-          }}>
-          {problem.assetScope === 'public' ? '隐藏公共可见性' : '设为公共可见'}
-        </Button>
-      ) : null}
-    </div>
+        {capabilities.canReview && problem.reviewStatus === 'pending' ? (
+          <>
+            <Button className="btn-sm btn-ac" icon={<ShieldCheck />}
+              onClick={() => runAction(
+                '审核通过',
+                `通过后「${problem.title}」将纳入公共题库，所有用户可看到并作答。`,
+                '确认通过',
+                undefined,
+                async () => { await api.reviewProblem(problem.id, true); toast('success', '已纳入公共题库'); refresh(); },
+              )}>通过</Button>
+            <Button className="btn-sm btn-ghost" icon={<X />}
+              onClick={() => runAction(
+                '驳回审核',
+                `驳回「${problem.title}」的公共题库申请，题目保持私有。`,
+                '确认驳回',
+                undefined,
+                async () => { await api.reviewProblem(problem.id, false); toast('success', '已驳回'); refresh(); },
+              )}>驳回</Button>
+          </>
+        ) : null}
+
+        {config.scope === 'super' && problem.kind === 'asset' && problem.status === 'published' && problem.reviewStatus !== 'pending' ? (
+          <Button className={problem.assetScope === 'public' ? 'btn-sm btn-ghost' : 'btn-sm btn-soft'} icon={problem.assetScope === 'public' ? <EyeOff /> : <Eye />}
+            onClick={() => runAction(
+              problem.assetScope === 'public' ? '移出公共题库' : '设为公共可见',
+              problem.assetScope === 'public'
+                ? `将「${problem.title}」移出公共题库，普通用户将不可再访问。`
+                : `将「${problem.title}」设为公共题库可见，所有用户可看到并作答。`,
+              problem.assetScope === 'public' ? '确认移出' : '确认设为公共',
+              undefined,
+              async () => {
+                await api.setProblemPublicVisibility(problem.id, problem.assetScope !== 'public');
+                toast('success', problem.assetScope === 'public' ? '已移出公共题库' : '已设为公共题库可见');
+                refresh();
+              },
+            )}>
+            {problem.assetScope === 'public' ? '隐藏公共可见性' : '设为公共可见'}
+          </Button>
+        ) : null}
+      </div>
+
+      <ConfirmDialog
+        open={confirm != null}
+        title={confirm?.title ?? ''}
+        detail={confirm?.detail ?? ''}
+        confirmText={confirm?.confirmText}
+        danger={confirm?.danger}
+        onCancel={() => setConfirm(null)}
+        onConfirm={async () => {
+          const action = confirm?.action;
+          setConfirm(null);
+          if (!action) return;
+          try { await action(); }
+          catch (e) { toast('error', (e as Error).message); }
+        }}
+      />
+    </>
   );
 }
 

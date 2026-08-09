@@ -1,4 +1,4 @@
-import { Eye, EyeOff, Megaphone, Pencil, Pin, PinOff, Plus, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, Info, Megaphone, Pencil, Pin, PinOff, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Badge, Button, Card, ConfirmDialog, EmptyState, MarkdownToolbarEditor, Modal, Switch } from '../ui';
 import { AnnouncementDetailModal, type AnnouncementListItem } from './AnnouncementList';
@@ -72,6 +72,14 @@ export function AnnouncementManagePanel({ adapter, canManage, toast, title = '�
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<AnnouncementRow | null>(null);
   const [viewing, setViewing] = useState<AnnouncementListItem | null>(null);
+  // 编辑态 dirty：编辑已有公告时字段有变化才算有修改；新建态无 dirty（标题必填即可）
+  const editingDirty = Boolean(editing && (
+    draft.title !== editing.title
+    || draft.contentMd !== (editing.contentMd ?? '')
+    || draft.pinned !== Boolean(editing.pinned)
+    || draft.hidden !== Boolean(editing.hidden)
+  ));
+  const [leaveOpen, setLeaveOpen] = useState(false);
 
   const load = () => {
     adapter.list()
@@ -149,8 +157,10 @@ export function AnnouncementManagePanel({ adapter, canManage, toast, title = '�
           ) : null}
         </div>
         {items.length ? (
-          <table className="table">
-            <thead><tr><th>标题</th><th style={{ width: 110 }}>作者</th><th style={{ width: 160 }}>时间</th><th style={{ width: 70 }}>置顶</th><th style={{ width: 70 }}>状态</th><th style={{ width: 130 }} /></tr></thead>
+          <>
+            <div className="edit-notes-bar"><Info /> 置顶、隐藏与删除即时生效。</div>
+            <table className="table">
+              <thead><tr><th>标题</th><th style={{ width: 110 }}>作者</th><th style={{ width: 160 }}>时间</th><th style={{ width: 70 }}>置顶</th><th style={{ width: 70 }}>状态</th><th style={{ width: 130 }} /></tr></thead>
             <tbody>
               {items.map((a) => (
                 <tr key={a.id}>
@@ -177,6 +187,7 @@ export function AnnouncementManagePanel({ adapter, canManage, toast, title = '�
               ))}
             </tbody>
           </table>
+          </>
         ) : (
           <EmptyState
             title={loaded ? '还没有公告' : '正在加载公告'}
@@ -188,12 +199,18 @@ export function AnnouncementManagePanel({ adapter, canManage, toast, title = '�
       <Modal
         title={editing ? '编辑公告' : '发布公告'}
         open={editorOpen}
-        onClose={() => setEditorOpen(false)}
+        onClose={() => {
+          if (editingDirty) { setLeaveOpen(true); return; }
+          setEditorOpen(false);
+        }}
         wide
         footer={
           <div className="row-actions">
-            <Button className="btn-ghost" onClick={() => setEditorOpen(false)}>取消</Button>
-            <Button className="btn-primary" disabled={!draft.title.trim() || saving} onClick={save}>
+            <Button className="btn-ghost" onClick={() => {
+              if (editingDirty) { setLeaveOpen(true); return; }
+              setEditorOpen(false);
+            }}>取消</Button>
+            <Button className="btn-primary" disabled={!draft.title.trim() || (Boolean(editing) && !editingDirty) || saving} onClick={save}>
               {saving ? '保存中…' : editing ? '保存修改' : '发布'}
             </Button>
           </div>
@@ -235,6 +252,16 @@ export function AnnouncementManagePanel({ adapter, canManage, toast, title = '�
         confirmText="确认删除"
         onCancel={() => setConfirmDelete(null)}
         onConfirm={remove}
+      />
+
+      <ConfirmDialog
+        open={leaveOpen}
+        title="有未保存的修改"
+        detail="关闭后，本次编辑的公告修改将丢失。"
+        confirmText="放弃修改并关闭"
+        danger
+        onCancel={() => setLeaveOpen(false)}
+        onConfirm={() => { setLeaveOpen(false); setEditorOpen(false); }}
       />
 
       <AnnouncementDetailModal announcement={viewing} onClose={() => setViewing(null)} />

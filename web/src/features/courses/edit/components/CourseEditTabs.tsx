@@ -1,4 +1,4 @@
-import { BookOpen, ClipboardList, Megaphone, Users } from 'lucide-react';
+import { BookOpen, ClipboardList, Lock, Megaphone, Users } from 'lucide-react';
 import type { CourseEditTab } from '../types';
 
 const tabs: Array<{ key: CourseEditTab; label: string; icon: React.ReactNode }> = [
@@ -11,29 +11,30 @@ const tabs: Array<{ key: CourseEditTab; label: string; icon: React.ReactNode }> 
 export function CourseEditTabs({
   active,
   counts,
-  disabledKeys = [],
+  lockedKeys = [],
   onChange,
 }: {
   active: CourseEditTab;
   counts?: Partial<Record<CourseEditTab, number>>;
-  disabledKeys?: CourseEditTab[];
+  lockedKeys?: CourseEditTab[];
   onChange: (tab: CourseEditTab) => void;
 }) {
+  const locked = new Set(lockedKeys);
   return (
     <div className="contest-edit-tabs tabs">
       {tabs.map((item) => {
-        const disabled = disabledKeys.includes(item.key);
+        const isLocked = locked.has(item.key);
         const count = counts?.[item.key];
         return (
           <button
             key={item.key}
             className={active === item.key ? 'active' : ''}
-            disabled={disabled}
-            title={disabled ? '保存课程基本信息后可用' : undefined}
+            title={isLocked ? '保存课程基本信息后才能进入' : undefined}
             onClick={() => onChange(item.key)}
           >
             {item.icon}
             {item.label}
+            {isLocked ? <Lock size={12} style={{ opacity: 0.6 }} /> : null}
             {typeof count === 'number' && count > 0 ? <span className="cnt">{count}</span> : null}
           </button>
         );

@@ -1630,6 +1630,31 @@ span.identity-pill{cursor:default;background:#f7f8fa;border-color:var(--border);
 .problem-editor-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}
 .contest-edit-tabs{margin:16px 0;flex-wrap:wrap;width:max-content;max-width:100%}
 .contest-edit-tabs button svg{width:15px;height:15px}
+/* 即时生效提示条（内容管理区：赛题/公告等操作直接写后端） */
+.edit-notes-bar{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-2);background:var(--brand-soft);border:1px solid var(--brand-soft-2);border-radius:8px;padding:8px 12px;margin-bottom:12px}
+.edit-notes-bar svg{width:14px;height:14px;color:var(--brand);flex:none}
+/* 创建态引导卡（新建锁定 Tab 空态） */
+.create-guide-card{display:grid;place-items:center;text-align:center;gap:10px;padding:42px 24px;border:1px dashed var(--brand-soft-2);border-radius:14px;background:var(--brand-soft);margin-top:16px}
+.create-guide-card>svg{width:30px;height:30px;color:var(--brand)}
+.create-guide-card b{font-size:15px;color:var(--ink)}
+.create-guide-card p{color:var(--ink-3);max-width:440px;line-height:1.7;margin:0}
+/* 首次创建配置引导条（fresh=1 一次性显示） */
+.first-run-guide{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:14px 16px;margin-bottom:16px}
+.first-run-guide .frg-title{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.first-run-guide .frg-title>svg{width:16px;height:16px;color:var(--ac)}
+.first-run-guide .frg-title b{font-size:13.5px;color:var(--ink)}
+.first-run-guide .frg-title button{border:none;background:none;color:var(--ink-3);cursor:pointer;padding:4px;display:inline-flex}
+.first-run-guide .frg-title button:hover{color:var(--ink)}
+.frg-steps{display:flex;gap:8px;flex-wrap:wrap}
+.frg-step{display:flex;align-items:center;gap:7px;padding:6px 12px;border:1px solid var(--border);border-radius:999px;background:#fff;font-size:12.5px;color:var(--ink-2);cursor:pointer;transition:.12s;font-weight:600}
+.frg-step:hover{border-color:var(--brand)}
+.frg-step.active{border-color:var(--brand);background:var(--brand-soft);color:var(--brand-ink)}
+.frg-step.done{color:var(--ac-ink)}
+.frg-dot{width:18px;height:18px;border-radius:50%;display:inline-grid;place-items:center;font-size:11px;background:var(--panel-2);color:var(--ink-3);flex:none}
+.frg-dot svg{width:12px;height:12px}
+.frg-step.done .frg-dot{background:var(--ac);color:#fff}
+.frg-step.active .frg-dot{background:var(--brand);color:#fff}
+.frg-step>svg:last-child{width:13px;height:13px;color:var(--ink-4)}
 .contest-edit-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
 .contest-edit-card{display:grid;gap:4px}
 .edit-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}

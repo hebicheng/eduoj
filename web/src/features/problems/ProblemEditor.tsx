@@ -121,6 +121,7 @@ const ProblemEditorImpl = ({
   createContext,
   showBottomActions = true,
   onSavingChange,
+  onDirtyChange,
 }: {
   problemId: string | null;
   active?: boolean;
@@ -131,6 +132,7 @@ const ProblemEditorImpl = ({
   createContext?: ProblemCreateContext;
   showBottomActions?: boolean;
   onSavingChange?: (saving: boolean) => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }, ref: ForwardedRef<ProblemEditorHandle>) => {
   const emptyFormForCreate = (): EditForm => ({
     ...EMPTY_FORM,
@@ -148,6 +150,8 @@ const ProblemEditorImpl = ({
     templates: {},
   });
   const [form, setForm] = useState<EditForm>(() => emptyFormForCreate());
+  // 已保存的表单快照：form 与之比较得到 dirty（仅编辑态存在；新建态为 null）
+  const [savedForm, setSavedForm] = useState<EditForm | null>(null);
   const [testcase, setTestcase] = useState<Testcase | null>(null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -157,10 +161,16 @@ const ProblemEditorImpl = ({
   const [spjTestResult, setSpjTestResult] = useState<{ verdict: string; compileOutput: string } | null>(null);
   const isEditingExisting = Boolean(problemId);
   const lockPracticeMode = isEditingExisting || createContext?.sourceContextType === 'contest';
+  // 表单 dirty：与已保存快照比较（仅编辑态存在）；testcaseId 等字段变化也计入，提示用户保存后才会写回后端
+  const formDirty = Boolean(isEditingExisting && savedForm && JSON.stringify(form) !== JSON.stringify(savedForm));
 
   useEffect(() => {
     onSavingChange?.(saving);
   }, [onSavingChange, saving]);
+
+  useEffect(() => {
+    onDirtyChange?.(formDirty);
+  }, [onDirtyChange, formDirty]);
 
   useEffect(() => {
     if (!active) return;
@@ -211,6 +221,7 @@ const ProblemEditorImpl = ({
           testcaseId: p.testcaseId ?? null,
         };
         setForm(nextForm);
+        setSavedForm(structuredClone(nextForm));
         if (createContext?.sourceContextType === 'contest' && createContext.sourceContextId && !nextForm.displayIndex) {
           api.getContestManage(createContext.sourceContextId).then((contest) => {
             const ref = contest.problems.find((item) => item.problemId === p.id);
@@ -231,6 +242,7 @@ const ProblemEditorImpl = ({
       });
     } else {
       setForm(emptyFormForCreate());
+      setSavedForm(null);
       setTestcase(null);
       setTcEntries([]);
     }
@@ -367,6 +379,8 @@ const ProblemEditorImpl = ({
         });
       }
       toast('success', problemId ? '题目已更新' : '题目已创建');
+      // 保存成功后更新快照，清空 dirty
+      setSavedForm(structuredClone(form));
       // 新标签提示：不在标签库（待审核）的标签将在审核通过后生效
       if (tags.length) {
         api.listTagCandidates()

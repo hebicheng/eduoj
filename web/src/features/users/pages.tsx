@@ -109,6 +109,9 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
   const [loading, setLoading] = useState(false);
 
   const [editing, setEditing] = useState<User | null>(null);
+  // 编辑弹窗内是否有未保存修改；关闭时需确认
+  const [editingDirty, setEditingDirty] = useState(false);
+  const [editLeaveOpen, setEditLeaveOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importItems, setImportItems] = useState<UserImportItem[]>([]);
@@ -321,10 +324,15 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
       <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onChange={setPage} />
 
       {/* ── 编辑抽屉 ── */}
-      <Modal title="编辑用户" open={!!editing} onClose={() => setEditing(null)}>
+      <Modal title="编辑用户" open={!!editing}
+        onClose={() => {
+          if (editingDirty) { setEditLeaveOpen(true); return; }
+          setEditing(null);
+        }}>
         {editing ? (
           <EditForm key={editing.id} target={editing} currentUserId={user.id} toast={toast}
-            onChanged={(updated) => { setEditing(updated); refreshAfterMutation(); }}
+            onDirtyChange={setEditingDirty}
+            onChanged={(updated) => { setEditingDirty(false); setEditing(updated); refreshAfterMutation(); }}
             onResetPassword={async () => {
               const res = await api.resetUserPassword(editing.id);
               setResetResult({ username: res.username, password: res.password });
@@ -338,6 +346,15 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
           </div>
         ) : null}
       </Modal>
+      <ConfirmDialog
+        open={editLeaveOpen}
+        title="有未保存的修改"
+        detail="关闭后，本次编辑的资料与角色修改将丢失。"
+        confirmText="放弃修改并关闭"
+        danger
+        onCancel={() => setEditLeaveOpen(false)}
+        onConfirm={() => { setEditLeaveOpen(false); setEditingDirty(false); setEditing(null); }}
+      />
 
       {/* ── 添加用户 ── */}
       <Modal title="添加用户" open={addOpen} onClose={() => setAddOpen(false)}>
@@ -468,9 +485,10 @@ function QuickAddForm({ onSubmit, submitLabel }: {
 }
 
 /** 编辑表单（资料 + 角色 + 禁用 + 重置密码） */
-function EditForm({ target, currentUserId, toast, onChanged, onResetPassword }: {
+function EditForm({ target, currentUserId, toast, onChanged, onResetPassword, onDirtyChange }: {
   target: User; currentUserId: string; toast: ToastFn;
   onChanged: (updated: User) => void; onResetPassword: () => Promise<void>;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [realName, setRealName] = useState(target.realName);
   const [email, setEmail] = useState(target.email ?? '');
@@ -485,14 +503,23 @@ function EditForm({ target, currentUserId, toast, onChanged, onResetPassword }: 
   const isSuper = target.role === 'super';
   const isSelf = target.id === currentUserId;
   const canToggleDisable = !isSuper && !isSelf;
+  // 字段级 dirty：资料或角色任一变化即视为有修改
+  const profileChanged = realName !== target.realName || email !== (target.email ?? '') || className !== (target.className ?? '') || department !== (target.department ?? '');
+  const roleChanged = role !== target.role;
+  const dirty = profileChanged || roleChanged;
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   const save = async () => {
+    if (!dirty) return;
     setSaving(true);
     try {
-      if (realName !== target.realName || email !== (target.email ?? '') || className !== (target.className ?? '') || department !== (target.department ?? '')) {
+      if (profileChanged) {
         onChanged(await api.updateUser(target.id, { realName, email, className, department }));
       }
-      if (role !== target.role) {
+      if (roleChanged) {
         onChanged(await api.assignRole(target.id, role));
       }
       toast('success', '已保存');
@@ -556,7 +583,7 @@ function EditForm({ target, currentUserId, toast, onChanged, onResetPassword }: 
 
       {/* 操作（edit-form gap 16 分隔；底部留足间距不贴边） */}
       <div className="flex gap-6" style={{ paddingBottom: 10 }}>
-        <Button className="btn-primary btn-sm" icon={<UserCog />} disabled={saving} onClick={save}>保存修改</Button>
+        <Button className="btn-primary btn-sm" icon={<UserCog />} disabled={saving || !dirty} onClick={save}>保存修改</Button>
         <Button className="btn-ghost btn-sm" icon={<KeyRound />} onClick={() => setConfirmReset(true)}>重置密码</Button>
         {canToggleDisable ? (
           <Button className="btn-ghost btn-sm" icon={target.status === 'disabled' ? <ShieldCheck /> : <Users />}
