@@ -69,12 +69,13 @@ export function CardHeader({ title, icon, action }: { title: string; icon?: Reac
   );
 }
 
-export function EmptyState({ title, detail }: { title: string; detail?: string }) {
+export function EmptyState({ title, detail, action }: { title: string; detail?: string; action?: React.ReactNode }) {
   return (
     <div className="empty-state">
       <AlertTriangle />
       <b>{title}</b>
       {detail ? <span>{detail}</span> : null}
+      {action ? <div className="empty-state-action">{action}</div> : null}
     </div>
   );
 }

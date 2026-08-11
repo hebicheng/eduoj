@@ -561,12 +561,12 @@ function QuickAddForm({ onSubmit, submitLabel }: {
       });
     }}>
       <div className="form-2col">
-        <div className="form-field"><label>姓名</label><input className="input" placeholder="真实姓名" value={realName} onChange={(e) => setRealName(e.target.value)} required /></div>
         <div className="form-field"><label>用户名</label><input className="input" placeholder="登录用户名，唯一" value={username} onChange={(e) => setUsername(e.target.value)} required /></div>
+        <div className="form-field"><label>邮箱</label><input className="input" type="email" placeholder="选填" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
       </div>
       <div className="form-2col">
+        <div className="form-field"><label>姓名</label><input className="input" placeholder="真实姓名" value={realName} onChange={(e) => setRealName(e.target.value)} required /></div>
         <div className="form-field"><label>学号/工号</label><input className="input" placeholder="选填" value={studentNo} onChange={(e) => setStudentNo(e.target.value)} /></div>
-        <div className="form-field"><label>邮箱</label><input className="input" type="email" placeholder="选填" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
       </div>
       <div className="form-2col">
         <div className="form-field"><label>初始密码</label><input className="input" type="text" placeholder="必填" value={password} onChange={(e) => setPassword(e.target.value)} required /></div>

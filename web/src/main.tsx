@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
 import { startMockWorker } from './shared/mocks';
 import { GlobalLeaveGuard } from './shared/components/GlobalLeaveGuard';
+import { UpdateNoticeHost } from './shared/components/UpdateNotice';
 import { ErrorBoundary } from './shared/ui';
 import './shared/monaco';
 import './styles.css';
@@ -23,6 +24,11 @@ const root = createRoot(document.getElementById('root')!);
 const guardHost = document.createElement('div');
 document.body.appendChild(guardHost);
 createRoot(guardHost).render(<GlobalLeaveGuard />);
+
+// 前端更新检测提示层：独立 root，覆盖所有路由/弹窗（HEAD+ETag 对比，见 useAppUpdateCheck）
+const updateHost = document.createElement('div');
+document.body.appendChild(updateHost);
+createRoot(updateHost).render(<UpdateNoticeHost />);
 
 void prepareMocks()
   .catch((error) => {

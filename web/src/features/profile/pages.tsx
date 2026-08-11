@@ -85,6 +85,7 @@ export function ProfilePage({ user, toast }: { user: User; toast: (type: 'succes
     realName: user.realName,
     email: user.email,
     className: user.className || user.department || '',
+    studentNo: user.studentNo ?? '',
     avatarUrl: user.avatarUrl ?? null,
   });
   const { uploading: avatarUploading, upload: uploadAvatar } = useUpload('avatar');
@@ -97,6 +98,7 @@ export function ProfilePage({ user, toast }: { user: User; toast: (type: 'succes
   const profileDirty = profile.realName !== savedProfile.realName
     || profile.email !== savedProfile.email
     || profile.className !== savedProfile.className
+    || profile.studentNo !== savedProfile.studentNo
     || profile.avatarUrl !== savedProfile.avatarUrl;
   const editDirty = profileDirty || Boolean(pwd.old || pwd.next || pwd.confirm);
   const [editLeaveOpen, setEditLeaveOpen] = useState(false);
@@ -143,13 +145,15 @@ export function ProfilePage({ user, toast }: { user: User; toast: (type: 'succes
     if (saving) return;
     setSaving(true);
     try {
-      // 1. 非邮箱字段（姓名/班级/头像）：如有变化立即保存
+      // 1. 非邮箱字段（姓名/学号/班级/头像）：如有变化立即保存
       const nonEmailChanged = profile.realName.trim() !== (savedProfile.realName ?? '')
+        || (profile.studentNo.trim() || '') !== (savedProfile.studentNo ?? '')
         || (profile.className.trim() || '') !== (savedProfile.className || '')
         || (profile.avatarUrl ?? null) !== (savedProfile.avatarUrl ?? null);
       if (nonEmailChanged) {
         await api.updateMe({
           realName: profile.realName.trim(),
+          studentNo: profile.studentNo.trim() || undefined,
           className: profile.className.trim() || undefined,
           avatarUrl: profile.avatarUrl ?? undefined,
         });
@@ -466,7 +470,6 @@ export function ProfilePage({ user, toast }: { user: User; toast: (type: 'succes
           <input ref={avatarInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden onChange={onAvatarFile} />
         </div>
         <div className="profile-edit-fields">
-          <div className="field"><label>姓名</label><input className="input" value={profile.realName} onChange={(event) => setProfile((old) => ({ ...old, realName: event.target.value }))} /></div>
           <div className="field">
             <label>邮箱</label>
             <input className="input" value={profile.email} onChange={(event) => setProfile((old) => ({ ...old, email: event.target.value }))} />
@@ -484,6 +487,8 @@ export function ProfilePage({ user, toast }: { user: User; toast: (type: 'succes
               </div>
             )}
           </div>
+          <div className="field"><label>姓名</label><input className="input" value={profile.realName} onChange={(event) => setProfile((old) => ({ ...old, realName: event.target.value }))} /></div>
+          <div className="field"><label>学号</label><input className="input" value={profile.studentNo} onChange={(event) => setProfile((old) => ({ ...old, studentNo: event.target.value }))} /></div>
           <div className="field"><label>班级 / 院系</label><input className="input" value={profile.className} onChange={(event) => setProfile((old) => ({ ...old, className: event.target.value }))} /></div>
         </div>
         <div className="pwd-section">

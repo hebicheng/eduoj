@@ -167,6 +167,7 @@ public class UserService {
         if (me == null) throw ApiException.unauthorized();
         UserEntity u = requireUserEntity(me.userId());
         if (payload.containsKey("realName")) u.setRealName(str(payload, "realName"));
+        if (payload.containsKey("studentNo")) u.setStudentNo(blankToNull(str(payload, "studentNo")));
         if (payload.containsKey("className")) u.setClassName(blankToNull(str(payload, "className")));
         if (payload.containsKey("department")) u.setDepartment(blankToNull(str(payload, "department")));
         if (payload.containsKey("avatarUrl")) {

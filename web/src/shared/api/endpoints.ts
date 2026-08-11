@@ -484,8 +484,8 @@ export const api = {
   },
   createUser: (payload: Partial<User> & { password?: string }) => http.post<User>('/api/users', payload),
   updateUser: (targetId: string, patch: Partial<User>) => http.patch<User>(`/api/users/${targetId}`, patch),
-  /** 本人更新资料（个人中心：姓名/班级/头像；邮箱修改走 requestEmailChange 邮件确认流程） */
-  updateMe: (patch: Partial<Pick<User, 'realName' | 'className' | 'department' | 'avatarUrl'>>) => http.patch<User>('/api/users/me', patch),
+  /** 本人更新资料（个人中心：姓名/学号/班级/头像；邮箱修改走 requestEmailChange 邮件确认流程） */
+  updateMe: (patch: Partial<Pick<User, 'realName' | 'className' | 'department' | 'studentNo' | 'avatarUrl'>>) => http.patch<User>('/api/users/me', patch),
   /** 发起改邮箱（需登录）：向新邮箱发确认邮件，sent=是否真正发出 */
   requestEmailChange: (newEmail: string) => http.post<{ sent: boolean }>('/api/users/me/email', { newEmail }),
   /** 确认改邮箱（匿名）：一次性 token，成功后新邮箱生效 */

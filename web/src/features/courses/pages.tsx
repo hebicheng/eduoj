@@ -195,7 +195,13 @@ export function CourseListPage({ user, toast }: { user: User; toast: ToastFn }) 
                 ))}
               </div>
             ) : (
-              <EmptyState title={keyword ? '没有匹配的课程' : '还没有加入课程'} detail={keyword ? '换个关键词试试。' : '点击右上角「加入课程」，输入老师提供的加课码。'} />
+              <EmptyState
+                title={keyword ? '没有匹配的课程' : '还没有加入课程'}
+                detail={keyword ? '换个关键词试试。' : '点击右上角「加入课程」，输入老师提供的加课码。'}
+                action={keyword ? undefined : (
+                  <Button className="btn-primary btn-sm" icon={<BookOpen style={{ color: '#fff' }} />} onClick={() => navigate('/courses/browse')}>去浏览课程</Button>
+                )}
+              />
             )}
           </div>
         </Card>
