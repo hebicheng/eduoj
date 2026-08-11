@@ -39,7 +39,13 @@ public record SubmissionView(
         /** 评测状态：queued / compiling / running / finished / failed */
         String judgeStatus,
         /** 评测完成时间 */
-        OffsetDateTime judgedAt
+        OffsetDateTime judgedAt,
+        /** 提交者显示名（列表接口 JOIN 用户表填充：realName→handle→username→userId） */
+        String userName,
+        /** 提交者文字头像首字（JOIN 用户表填充） */
+        String userAvatar,
+        /** 提交者头像图片 URL（JOIN 用户表填充；无则前端回退文字头像） */
+        String avatarUrl
 ) {
     /** 单条视图不带 problem 信息(详情页题目信息来自 envelope.problem,不需本字段). */
     public static SubmissionView from(SubmissionEntity e) {
@@ -71,7 +77,10 @@ public record SubmissionView(
                 e.getSubmittedAt(),
                 e.getCompileOutput(),
                 e.getJudgeStatus(),
-                e.getJudgedAt()
+                e.getJudgedAt(),
+                null,
+                null,
+                null
         );
     }
 
@@ -112,7 +121,19 @@ public record SubmissionView(
                 e.getSubmittedAt(),
                 includeCompileOutput ? e.getCompileOutput() : null,
                 e.getJudgeStatus(),
-                e.getJudgedAt()
+                e.getJudgedAt(),
+                null,
+                null,
+                null
         );
+    }
+
+    /** 填充提交者信息（列表接口批量 JOIN 用户表后调用；详情/其他链路保持 null） */
+    public SubmissionView withUserInfo(String userName, String userAvatar, String avatarUrl) {
+        return new SubmissionView(
+                id, userId, problemId, problemTitle, problemDifficulty,
+                contextType, contextId, language, code, verdict, score, timeMs, memoryKb,
+                testcaseResults, submittedAt, compileOutput, judgeStatus, judgedAt,
+                userName, userAvatar, avatarUrl);
     }
 }

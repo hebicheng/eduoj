@@ -107,27 +107,62 @@ function RoleMultiSelect({ value, onChange }: { value: Role[]; onChange: (roles:
 
 const fmtDate = (iso?: string) => (iso ? iso.slice(0, 10) : '-');
 
-/** 解析 CSV 为导入条目（列：学号,姓名,邮箱,班级,密码；跳过表头/空行；密码必填） */
+/** 表头列名 → 内部字段名（大小写别名兼容，旧「学号/工号」等写法） */
+const IMPORT_COL_ALIAS: Record<string, string> = {
+  用户名: 'username', username: 'username',
+  密码: 'password', password: 'password',
+  邮箱: 'email', email: 'email',
+  学号: 'studentNo', studentNo: 'studentNo', '学号/工号': 'studentNo',
+  姓名: 'realName', realName: 'realName',
+  班级: 'className', className: 'className', 所属班级: 'className', 所属院系: 'className',
+};
+
+/**
+ * 解析 CSV 为导入条目。
+ * 首行必须为表头，按表头列名定位各列（缺「用户名/密码」必填列直接报错，避免删列后错位解析）；
+ * 用户名、密码必填，其余选填。无表头直接报错。
+ */
 function parseImportCsv(text: string): UserImportItem[] {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);
   const items: UserImportItem[] = [];
-  let lineNo = 0;
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line) continue;
-    lineNo += 1;
-    const cols = line.split(/[,，\t]/).map((c) => c.trim());
-    if (cols[0] === '学号' || cols[0] === '姓名' || cols[0] === 'studentNo') continue;
-    const [studentNo, realName, email, className, password] = cols;
-    if (!realName) continue;
-    if (!password) {
-      throw new Error(`第 ${lineNo} 行「${realName}」缺少初始密码，密码不允许留空`);
+  if (lines.length === 0) return items;
+
+  // 首行必须为表头（任一列名命中别名即视为表头，否则直接报错）
+  const firstCols = lines[0].split(/[,，\t]/).map((c) => c.trim());
+  if (!firstCols.some((c) => IMPORT_COL_ALIAS[c])) {
+    throw new Error('首行必须是表头，请使用「下载导入模板」的格式（用户名,密码,邮箱,学号,姓名,班级）');
+  }
+  const colIndex: Record<string, number> = {};
+  firstCols.forEach((c, i) => {
+    const key = IMPORT_COL_ALIAS[c];
+    if (key && colIndex[key] === undefined) colIndex[key] = i;
+  });
+  if (colIndex.username === undefined) throw new Error('模板缺少「用户名」列，用户名必填');
+  if (colIndex.password === undefined) throw new Error('模板缺少「密码」列，密码必填');
+
+  for (let i = 1; i < lines.length; i++) {
+    const lineNo = i + 1;
+    const cols = lines[i].split(/[,，\t]/).map((c) => c.trim());
+    const get = (key: string) => cols[colIndex[key]];
+    const username = get('username');
+    const password = get('password');
+    if (!username) {
+      throw new Error(`第 ${lineNo} 行缺少用户名，用户名不允许留空`);
     }
+    if (!password) {
+      throw new Error(`第 ${lineNo} 行「${username}」缺少初始密码，密码不允许留空`);
+    }
+    const email = get('email');
+    const studentNo = get('studentNo');
+    const realName = get('realName');
+    const className = get('className');
     items.push({
-      realName,
-      studentNo: studentNo || undefined,
-      email: email || undefined,
-      className: className || undefined,
+      username,
       password,
+      email: email || undefined,
+      studentNo: studentNo || undefined,
+      realName: realName || username,
+      className: className || undefined,
     });
   }
   return items;
@@ -203,10 +238,10 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
     else setPage(1);
   };
 
-  const createOne = async (values: { realName: string; studentNo?: string; email?: string; roles: Role[]; className?: string; password?: string }) => {
+  const createOne = async (values: { username: string; realName: string; studentNo?: string; email?: string; roles: Role[]; className?: string; password?: string }) => {
     try {
       await api.createUser({
-        username: values.studentNo || `u${Date.now()}`,
+        username: values.username,
         realName: values.realName,
         studentNo: values.studentNo || undefined,
         email: values.email || undefined,
@@ -323,17 +358,18 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
             onChange={setInput}
             onSearch={(kw) => { setKeyword(kw.trim()); setPage(1); }}
             live
-            placeholder="搜索学号、姓名、邮箱"
+            placeholder="搜索用户名、姓名、学号、邮箱"
           />
         </div>
       </div>
 
-      {/* ── 用户表格（6 列，固定宽度不换行） ── */}
+      {/* ── 用户表格（7 列，固定宽度不换行） ── */}
       <Card>
         <CardHeader title="用户列表" icon={<Users style={{ color: 'var(--brand)' }} />} />
         <table className="table user-table">
           <thead><tr>
-            <th style={{ width: 230 }}>用户</th>
+            <th style={{ width: 190 }}>用户</th>
+            <th style={{ width: 120 }}>学号</th>
             <th style={{ width: 100 }}>角色</th>
             <th style={{ width: 140 }}>所属</th>
             <th style={{ width: 92 }}>状态</th>
@@ -342,7 +378,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
           </tr></thead>
           <tbody>
             {users.length === 0 ? (
-              <tr><td colSpan={6}><span className="muted t-sm" style={{ display: 'block', padding: '18px 0', textAlign: 'center' }}>{loading ? '加载中…' : '没有匹配的用户'}</span></td></tr>
+              <tr><td colSpan={7}><span className="muted t-sm" style={{ display: 'block', padding: '18px 0', textAlign: 'center' }}>{loading ? '加载中…' : '没有匹配的用户'}</span></td></tr>
             ) : users.map((target) => (
               <tr key={target.id}>
                 <td>
@@ -356,10 +392,11 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
                     )}
                     <span className="meta">
                       <b>{target.realName}</b>
-                      <small>{target.studentNo || target.username}</small>
+                      <small>{target.username}</small>
                     </span>
                   </div>
                 </td>
+                <td><span className="muted t-sm">{target.studentNo || '-'}</span></td>
                 <td>
                   <div className="flex gap-4" style={{ flexWrap: 'wrap', rowGap: 4 }}>
                     {(target.roles?.length ? target.roles : [target.role]).map((r) => (
@@ -461,22 +498,22 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
         <div className="import-zone" onClick={() => fileRef.current?.click()}>
           <Upload />
           <b>点击选择 CSV 文件</b>
-          <small>模板：学号 · 姓名 · 邮箱 · 班级 · 密码（班级可留空，密码必填）</small>
+          <small>模板：用户名 · 密码 · 邮箱 · 学号 · 姓名 · 班级（用户名、密码必填，其余选填）</small>
         </div>
         <input ref={fileRef} type="file" accept=".csv,text/csv" style={{ display: 'none' }}
           onChange={(e) => pickFile(e.target.files?.[0])} />
         <Button className="btn-ghost btn-sm mt-8" icon={<Download />}
-          onClick={() => downloadCsv('eduoj-import-template.csv', ['学号', '姓名', '邮箱', '班级', '密码'], [['2026010001', '示例学生', 'stu@edu.cn', '计算机2601', '初始密码']])}>
+          onClick={() => downloadCsv('eduoj-import-template.csv', ['用户名', '密码', '邮箱', '学号', '姓名', '班级'], [['zhangsan', '初始密码', 'stu@edu.cn', '2026010001', '张三', '计算机2601']])}>
           下载导入模板
         </Button>
         {importItems.length > 0 ? (
           <>
             <div className="import-preview">
-              <table><thead><tr><th>姓名</th><th>学号</th><th>邮箱</th><th>班级</th><th>初始密码</th></tr></thead>
+              <table><thead><tr><th>用户名</th><th>密码</th><th>邮箱</th><th>学号</th><th>姓名</th><th>班级</th></tr></thead>
                 <tbody>{importItems.map((item, i) => (
-                  <tr key={i}><td>{item.realName}</td><td>{item.studentNo || '-'}</td>
-                    <td>{item.email || '-'}</td><td>{item.className || '-'}</td>
-                    <td>已设置</td></tr>
+                  <tr key={i}><td>{item.username}</td><td>已设置</td><td>{item.email || '-'}</td><td>{item.studentNo || '-'}</td>
+                    <td>{item.realName || '-'}</td><td>{item.className || '-'}</td>
+                  </tr>
                 ))}</tbody></table>
             </div>
             <div className="flex justify-between mt-12" style={{ alignItems: 'center' }}>
@@ -498,9 +535,10 @@ function Metric({ icon, label, value }: { icon: React.ReactNode; label: string; 
 
 /** 快速添加表单（添加用户 Modal 内，项目 form-field 风格） */
 function QuickAddForm({ onSubmit, submitLabel }: {
-  onSubmit: (values: { realName: string; studentNo?: string; email?: string; roles: Role[]; className?: string; password?: string }) => void;
+  onSubmit: (values: { username: string; realName: string; studentNo?: string; email?: string; roles: Role[]; className?: string; password?: string }) => void;
   submitLabel: string;
 }) {
+  const [username, setUsername] = useState('');
   const [realName, setRealName] = useState('');
   const [studentNo, setStudentNo] = useState('');
   const [email, setEmail] = useState('');
@@ -511,8 +549,9 @@ function QuickAddForm({ onSubmit, submitLabel }: {
   return (
     <form className="edit-form" onSubmit={(e) => {
       e.preventDefault();
-      if (!realName.trim()) return;
+      if (!username.trim() || !realName.trim()) return;
       onSubmit({
+        username: username.trim(),
         realName: realName.trim(),
         studentNo: studentNo.trim() || undefined,
         email: email.trim() || undefined,
@@ -523,19 +562,22 @@ function QuickAddForm({ onSubmit, submitLabel }: {
     }}>
       <div className="form-2col">
         <div className="form-field"><label>姓名</label><input className="input" placeholder="真实姓名" value={realName} onChange={(e) => setRealName(e.target.value)} required /></div>
-        <div className="form-field"><label>学号/工号</label><input className="input" placeholder="唯一标识" value={studentNo} onChange={(e) => setStudentNo(e.target.value)} /></div>
+        <div className="form-field"><label>用户名</label><input className="input" placeholder="登录用户名，唯一" value={username} onChange={(e) => setUsername(e.target.value)} required /></div>
       </div>
       <div className="form-2col">
-        <div className="form-field"><label>邮箱</label><input className="input" type="email" placeholder="campus.edu.cn" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+        <div className="form-field"><label>学号/工号</label><input className="input" placeholder="选填" value={studentNo} onChange={(e) => setStudentNo(e.target.value)} /></div>
+        <div className="form-field"><label>邮箱</label><input className="input" type="email" placeholder="选填" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+      </div>
+      <div className="form-2col">
         <div className="form-field"><label>初始密码</label><input className="input" type="text" placeholder="必填" value={password} onChange={(e) => setPassword(e.target.value)} required /></div>
-      </div>
-      <div className="form-2col">
         <div className="form-field">
-          <label>角色</label>
-          <RoleMultiSelect value={roles} onChange={setRoles} />
-          <p className="muted t-xs" style={{ marginTop: 6 }}>主角色：{ROLE_LABEL[roles[0]] ?? '学生'}（可多选，第一个为主；勾超管自动收起其他，管理角色会去掉学生）</p>
+          <label>所属班级/院系</label><input className="input" placeholder="选填，如 计算机2301" value={className} onChange={(e) => setClassName(e.target.value)} />
         </div>
-        <div className="form-field"><label>所属班级/院系</label><input className="input" placeholder="如 计算机2301" value={className} onChange={(e) => setClassName(e.target.value)} /></div>
+      </div>
+      <div className="form-field">
+        <label>角色</label>
+        <RoleMultiSelect value={roles} onChange={setRoles} />
+        <p className="muted t-xs" style={{ marginTop: 6 }}>主角色：{ROLE_LABEL[roles[0]] ?? '学生'}（可多选，第一个为主；勾超管自动收起其他，管理角色会去掉学生）</p>
       </div>
       <Button className="btn-primary btn-block" icon={<UserPlus />}>{submitLabel}</Button>
     </form>
@@ -549,6 +591,7 @@ function EditForm({ target, currentUserId, toast, onChanged, onResetPassword, on
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [realName, setRealName] = useState(target.realName);
+  const [studentNo, setStudentNo] = useState(target.studentNo ?? '');
   const [email, setEmail] = useState(target.email ?? '');
   const [className, setClassName] = useState(target.className ?? '');
   const [department, setDepartment] = useState(target.department ?? '');
@@ -564,7 +607,7 @@ function EditForm({ target, currentUserId, toast, onChanged, onResetPassword, on
   const isSelf = target.id === currentUserId;
   const canToggleDisable = !isSuper && !isSelf;
   // 字段级 dirty：资料或角色任一变化即视为有修改
-  const profileChanged = realName !== target.realName || email !== (target.email ?? '') || className !== (target.className ?? '') || department !== (target.department ?? '');
+  const profileChanged = realName !== target.realName || studentNo !== (target.studentNo ?? '') || email !== (target.email ?? '') || className !== (target.className ?? '') || department !== (target.department ?? '');
   const initialRoles = target.roles?.length ? [...target.roles] : [target.role];
   const roleChanged = roles.length !== initialRoles.length || roles.some((r, i) => r !== initialRoles[i]);
   const dirty = profileChanged || roleChanged;
@@ -578,7 +621,7 @@ function EditForm({ target, currentUserId, toast, onChanged, onResetPassword, on
     setSaving(true);
     try {
       if (profileChanged) {
-        onChanged(await api.updateUser(target.id, { realName, email, className, department }));
+        onChanged(await api.updateUser(target.id, { realName, studentNo: studentNo.trim() || undefined, email, className, department }));
       }
       if (roleChanged) {
         onChanged(await api.assignRole(target.id, roles));
@@ -633,7 +676,7 @@ function EditForm({ target, currentUserId, toast, onChanged, onResetPassword, on
             <Badge tone={ROLE_TONE[target.role] ?? 'gray'}>{ROLE_LABEL[target.role] ?? target.role}</Badge>
           </div>
           <div className="muted t-xs" style={{ marginTop: 3 }}>
-            {target.studentNo || target.username} · <span className={`status-dot ${STATUS_DOT[target.status] ?? 'off'}`} />{statusLabel}
+            {target.username} · <span className={`status-dot ${STATUS_DOT[target.status] ?? 'off'}`} />{statusLabel}
           </div>
         </div>
       </div>
@@ -641,11 +684,14 @@ function EditForm({ target, currentUserId, toast, onChanged, onResetPassword, on
       {/* 表单（项目 form-field 风格，2 列排布） */}
       <div className="form-2col">
         <div className="form-field"><label>姓名</label><input className="input" value={realName} onChange={(e) => setRealName(e.target.value)} /></div>
-        <div className="form-field"><label>班级</label><input className="input" value={className} onChange={(e) => setClassName(e.target.value)} /></div>
+        <div className="form-field"><label>学号</label><input className="input" value={studentNo} onChange={(e) => setStudentNo(e.target.value)} /></div>
       </div>
       <div className="form-2col">
         <div className="form-field"><label>邮箱</label><input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
-        <div className="form-field"><label>院系</label><input className="input" value={department} onChange={(e) => setDepartment(e.target.value)} /></div>
+        <div className="form-field"><label>班级</label><input className="input" value={className} onChange={(e) => setClassName(e.target.value)} /></div>
+      </div>
+      <div className="form-field">
+        <label>院系</label><input className="input" value={department} onChange={(e) => setDepartment(e.target.value)} />
       </div>
       <div className="form-field">
         <label>角色</label>

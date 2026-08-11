@@ -7,6 +7,7 @@ public record ContestSubmissionListItemView(
         String userId,
         String userName,
         String userAvatar,
+        String avatarUrl,
         String problemId,
         String problemLabel,
         String problemTitle,

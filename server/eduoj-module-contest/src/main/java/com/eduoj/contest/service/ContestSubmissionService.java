@@ -101,6 +101,7 @@ public class ContestSubmissionService {
                 : firstNonBlank(user.getRealName(), user.getHandle(), user.getUsername(), item.userId());
         return new ContestSubmissionListItemView(
                 item.id(), item.userId(), userName, user == null ? null : user.getAvatarText(),
+                user == null ? null : user.getAvatarUrl(),
                 item.problemId(), label, item.problemTitle(), item.problemDifficulty(), item.language(), item.verdict(),
                 item.score(), item.timeMs(), item.memoryKb(), item.submittedAt(), item.judgeStatus(), item.judgedAt());
     }

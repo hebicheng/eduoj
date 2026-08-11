@@ -31,6 +31,8 @@ import com.eduoj.submission.entity.SubmissionEntity;
 import com.eduoj.submission.mapper.JudgeTaskMapper;
 import com.eduoj.submission.mapper.SubmissionMapper;
 import com.eduoj.submission.mq.JudgeMessage;
+import com.eduoj.user.entity.UserEntity;
+import com.eduoj.user.mapper.UserMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -47,6 +49,8 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * 提交服务 (02 §5)。
@@ -60,6 +64,7 @@ public class SubmissionService {
 
     private final SubmissionMapper submissionMapper;
     private final ProblemMapper problemMapper;
+    private final UserMapper userMapper;
     private final JudgeTaskMapper judgeTaskMapper;
     private final JudgerClient judgerClient;
     /** 提交前兜底同步测试数据到判题机（上传时未同步的懒加载） */
@@ -80,6 +85,7 @@ public class SubmissionService {
     private final SubmitRateLimiter submitRateLimiter;
 
     public SubmissionService(SubmissionMapper submissionMapper, ProblemMapper problemMapper,
+                              UserMapper userMapper,
                               JudgeTaskMapper judgeTaskMapper,
                               JudgerClient judgerClient, @Lazy TestcaseService testcaseService,
                               TestcaseMapper testcaseMapper,
@@ -92,6 +98,7 @@ public class SubmissionService {
                               SubmitRateLimiter submitRateLimiter) {
         this.submissionMapper = submissionMapper;
         this.problemMapper = problemMapper;
+        this.userMapper = userMapper;
         this.judgeTaskMapper = judgeTaskMapper;
         this.judgerClient = judgerClient;
         this.testcaseService = testcaseService;
@@ -936,6 +943,8 @@ public class SubmissionService {
         List<SubmissionView> items = SubmissionView.fromBatch(entities, problemMapper).stream()
                 .map(item -> maskSubmissionView(item, resultVisibilityOf(userId, item)))
                 .toList();
+        // 5. 批量 JOIN 用户表填充提交者显示名/头像（提交中心与课程作业提交列表共用此入口）
+        items = fillSubmitters(items);
 
         // 3. 构造分页结果
         return java.util.Map.of(
@@ -1359,6 +1368,31 @@ public class SubmissionService {
         }
     }
 
+    /** 批量 JOIN 用户表填充提交者显示名与头像（单次 IN 查；realName→handle→username→userId 兜底） */
+    private List<SubmissionView> fillSubmitters(List<SubmissionView> items) {
+        if (items.isEmpty()) return items;
+        List<Long> userIds = items.stream().map(SubmissionView::userId).filter(Objects::nonNull)
+                .map(SubmissionService::parseLongId).filter(Objects::nonNull).distinct().toList();
+        if (userIds.isEmpty()) return items;
+        Map<Long, UserEntity> users = userMapper.selectBatchIds(userIds).stream()
+                .collect(Collectors.toMap(UserEntity::getId, java.util.function.Function.identity()));
+        return items.stream().map(item -> {
+            UserEntity u = users.get(parseLongId(item.userId()));
+            if (u == null) return item;
+            String name = firstNonBlank(u.getRealName(), u.getHandle(), u.getUsername(), item.userId());
+            return item.withUserInfo(name, u.getAvatarText(), u.getAvatarUrl());
+        }).toList();
+    }
+
+    private static Long parseLongId(String raw) {
+        try { return raw == null ? null : Long.valueOf(raw); } catch (NumberFormatException ignored) { return null; }
+    }
+
+    private static String firstNonBlank(String... values) {
+        for (String value : values) if (value != null && !value.isBlank()) return value;
+        return null;
+    }
+
     private SubmissionView maskSubmissionView(SubmissionView view, String resultVisibility) {
         if (view == null) return null;
         String visibility = resultVisibility == null ? "full" : resultVisibility;
@@ -1366,12 +1400,14 @@ public class SubmissionService {
             case "submitted" -> new SubmissionView(
                     view.id(), view.userId(), view.problemId(), view.problemTitle(), view.problemDifficulty(),
                     view.contextType(), view.contextId(), view.language(), view.code(),
-                    "SUBMITTED", null, null, null, List.of(), view.submittedAt(), null, null, null
+                    "SUBMITTED", null, null, null, List.of(), view.submittedAt(), null, null, null,
+                    null, null, null
             );
             case "summary" -> new SubmissionView(
                     view.id(), view.userId(), view.problemId(), view.problemTitle(), view.problemDifficulty(),
                     view.contextType(), view.contextId(), view.language(), view.code(),
-                    view.verdict(), view.score(), view.timeMs(), view.memoryKb(), List.of(), view.submittedAt(), null, view.judgeStatus(), view.judgedAt()
+                    view.verdict(), view.score(), view.timeMs(), view.memoryKb(), List.of(), view.submittedAt(), null, view.judgeStatus(), view.judgedAt(),
+                    null, null, null
             );
             default -> view;
         };
@@ -1383,7 +1419,8 @@ public class SubmissionService {
                 view.id(), view.userId(), view.problemId(), view.problemTitle(), view.problemDifficulty(),
                 view.contextType(), view.contextId(), view.language(), null,
                 view.verdict(), view.score(), view.timeMs(), view.memoryKb(), view.testcaseResults(),
-                view.submittedAt(), view.compileOutput(), view.judgeStatus(), view.judgedAt());
+                view.submittedAt(), view.compileOutput(), view.judgeStatus(), view.judgedAt(),
+                view.userName(), view.userAvatar(), view.avatarUrl());
     }
 
     private Integer parseNullableInt(String raw) {

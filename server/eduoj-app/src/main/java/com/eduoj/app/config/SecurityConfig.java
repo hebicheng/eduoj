@@ -113,7 +113,10 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOrigins(List.of("http://localhost:5173"));
+        // 允许的来源：本地 Vite 开发 + 任意 HTTPS 部署域名（Nginx 反代同源部署时浏览器也会带 Origin 头，
+        // 若白名单不含部署域名，Spring Security CORS 会拒绝并返回 403）。API 用 Bearer Token 鉴权，
+        // 不依赖 Cookie，允许任意来源无跨域 CSRF 风险。
+        config.setAllowedOriginPatterns(List.of("http://localhost:5173", "https://*"));
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
         config.setExposedHeaders(List.of("X-Request-Id"));

@@ -183,7 +183,12 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
     if (!data) return;
     setSaving(true);
     try {
-      await api.saveSystemConfig(data);
+      // 规范化站点地址：去首尾空白与末尾斜杠（输入时保留原值以正常键入 '/'，保存时统一清理）
+      const normalized: SystemConfigGroup = {
+        ...data,
+        site: { ...data.site, siteUrl: data.site.siteUrl.trim().replace(/\/+$/, '') },
+      };
+      await api.saveSystemConfig(normalized);
       setDirty(false);
       toast('success', '系统配置已保存');
       // 广播站点信息变更：菜单栏/登录页站名、Logo、favicon 立即生效（无需刷新）
@@ -399,7 +404,7 @@ function SiteSection({ data, update, noticeOpen, setNoticeOpen, noticeDraft, set
       </Row>
       <Row label="站点访问地址" desc="用于生成邮件链接（重置密码 / 激活 / 分享）等对外地址，需以 http(s):// 开头">
         <input className="input" placeholder="https://oj.campus.edu.cn" value={data.siteUrl}
-          onChange={(e) => update({ siteUrl: e.target.value.replace(/\/+$/, '') })} />
+          onChange={(e) => update({ siteUrl: e.target.value })} />
       </Row>
       <Row label="站点 Logo" desc="显示在登录页与邮件中">
         <AssetUpload label="Logo" url={data.logoUrl}

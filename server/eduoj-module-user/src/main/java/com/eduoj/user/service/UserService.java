@@ -103,7 +103,7 @@ public class UserService {
     /** POST /api/users — 创建用户（status=active，角色默认 USER）。返回含初始密码明文（随机时） */
     public UserView create(AuthPrincipal me, Map<String, Object> payload) {
         requireCan(me, Capability.USER_CREATE_ALL);
-        return createUserInternal(me, payload, false);
+        return createUserInternal(me, payload);
     }
 
     /** POST /api/users/import — 批量导入。逐行独立执行，返回成功与失败明细（行号/原因）。 */
@@ -132,7 +132,7 @@ public class UserService {
             int line = i + 1; // 第 N 条记录（CSV 中对应数据行，表头不计）
             String name = str(item, "realName");
             try {
-                success.add(createUserInternal(me, item, true));
+                success.add(createUserInternal(me, item));
             } catch (ApiException e) {
                 failures.add(new ImportResult.Failure(line, name, e.getMessage()));
             } catch (Exception e) {
@@ -237,22 +237,17 @@ public class UserService {
 
     // ── internal ──
 
-    private UserView createUserInternal(AuthPrincipal me, Map<String, Object> payload, boolean autoUsername) {
-        String username = str(payload, "username");
-        if ((username == null || username.isBlank()) && !autoUsername) {
+    private UserView createUserInternal(AuthPrincipal me, Map<String, Object> payload) {
+        String username = blankToNull(str(payload, "username"));
+        if (username == null) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "用户名不能为空");
         }
-        if ((username == null || username.isBlank()) && autoUsername) {
-            // 自动导入：优先用学号作为用户名（校园场景学号=登录名），无学号时用姓名生成
-            String no = blankToNull(str(payload, "studentNo"));
-            username = no != null ? no : genUsername(str(payload, "realName"));
-        }
-        String finalUsername = username.trim();
+        String finalUsername = username;
         Long exists = userMapper.selectCount(new LambdaQueryWrapper<UserEntity>()
                 .eq(UserEntity::getUsername, finalUsername));
         if (exists != null && exists > 0) {
-            // 不再静默改名：用户名/学号重复直接报错，由导入失败明细提示
-            throw new ApiException(ErrorCode.CONFLICT, "用户名(学号)已存在: " + finalUsername);
+            // 不再静默改名：用户名重复直接报错，由导入失败明细提示
+            throw new ApiException(ErrorCode.CONFLICT, "用户名已存在: " + finalUsername);
         }
 
         List<String> roles = normalizeRoles(roleList(payload));
@@ -399,10 +394,5 @@ public class UserService {
 
     private static String randomPassword() {
         return UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-    }
-
-    private static String genUsername(String realName) {
-        String base = realName == null || realName.isBlank() ? "user" : realName.trim();
-        return base + System.currentTimeMillis() % 100000;
     }
 }

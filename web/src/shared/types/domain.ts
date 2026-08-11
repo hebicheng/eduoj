@@ -125,7 +125,10 @@ export interface ImportResult {
 
 /** 批量导入条目（对齐后端 /api/users/import 的 users 数组） */
 export interface UserImportItem {
+  /** 用户名：必填，导入的唯一登录标识 */
+  username: string;
   realName: string;
+  /** 学号/工号：选填 */
   studentNo?: string;
   role?: Role;
   email?: string;
@@ -792,6 +795,8 @@ export interface Submission {
   userId: string;
   userName?: string;
   userAvatar?: string;
+  /** 提交者头像图片 URL（后端 JOIN 用户表填充；无则回退文字头像） */
+  avatarUrl?: string;
   problemId: string;
   problemLabel?: string;
   problemTitle?: string;

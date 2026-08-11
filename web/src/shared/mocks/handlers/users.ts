@@ -28,9 +28,12 @@ export const userHandlers = [
 
   http.post('/api/users/import', async ({ request }) => guarded(async () => {
     const user = userFromToken(request.headers.get('Authorization'));
-    const payload = (await request.json()) as { names: string[] };
-    const created = payload.names.map((name) => rules.createUser(user, { realName: name }));
-    return ok(created, { status: 201 });
+    const payload = (await request.json()) as { users?: Array<Record<string, unknown>>; names?: string[] };
+    const rows = payload.users?.length
+      ? payload.users
+      : (payload.names ?? []).map((name) => ({ realName: name }));
+    const created = rows.map((item) => rules.createUser(user, item as never));
+    return ok({ success: created, failures: [] }, { status: 201 });
   })),
 
   http.post('/api/users/:id/roles', async ({ request, params }) => guarded(async () => {

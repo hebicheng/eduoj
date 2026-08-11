@@ -96,17 +96,6 @@ addEventListener('fetch', function (event) {
     return
   }
 
-  // This project only uses MSW for API mocks. Let Vite assets, source modules,
-  // Monaco workers, fonts, and HMR-related requests bypass the worker entirely.
-  const url = new URL(event.request.url)
-  if (
-    url.origin === self.location.origin &&
-    url.pathname !== '/api' &&
-    !url.pathname.startsWith('/api/')
-  ) {
-    return
-  }
-
   // Opening the DevTools triggers the "only-if-cached" request
   // that cannot be handled by the worker. Bypass such requests.
   if (

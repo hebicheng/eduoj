@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, FileText, Layers, RotateCcw, X } from 'lucide-react';
 import type { Problem, Submission, User } from '../types';
-import { Badge, Button, EmptyState, SearchBox } from '../ui';
+import { Avatar, Badge, Button, EmptyState, SearchBox } from '../ui';
 import { FilterSelect } from './FilterSelect';
 import { hasCapability } from '../auth/policy';
 import { problemHref } from '../../features/problems/utils/routing';
@@ -226,7 +226,8 @@ export function SubmissionTable(props: {
             {pageItems.length ? pageItems.map((s, index) => {
               const submitter = userById.get(s.userId);
               const submitterName = submitter?.realName ?? s.userName ?? s.userId;
-              const submitterAvatar = submitter?.avatarText ?? s.userAvatar ?? '?';
+              const submitterAvatarText = submitter?.avatarText ?? s.userAvatar;
+              const submitterAvatarUrl = submitter?.avatarUrl ?? s.avatarUrl;
               const isActive = s.judgeStatus === 'queued' || s.judgeStatus === 'compiling' || s.judgeStatus === 'running';
               return (
                 <tr key={s.id} className={`sub-tr ${verdictTone(s.verdict)} ${isActive ? 'active' : ''}`} onClick={() => onRowClick(s)}>
@@ -242,7 +243,7 @@ export function SubmissionTable(props: {
                   {showUser ? (
                     <td>
                       <div className="submitter-cell">
-                        <span className="avatar sm">{submitterAvatar}</span>
+                        <Avatar name={submitterName} avatarText={submitterAvatarText} avatarUrl={submitterAvatarUrl} size="sm" />
                         <div className="submitter-info">
                           <b>{submitterName}</b>
                           {submitter?.studentNo ? <small>{submitter.studentNo}</small> : null}

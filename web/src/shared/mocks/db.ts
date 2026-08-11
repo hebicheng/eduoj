@@ -1180,14 +1180,18 @@ export const rules = {
 
   createUser(user: User, payload: Partial<User>) {
     if (!user.roles.includes('super')) throw forbidden();
+    const roles = payload.roles?.length ? [...payload.roles] : [payload.role || 'user'];
     const newUser: User = {
       id: `u-${Date.now()}`,
       username: payload.username || `user${Date.now()}`,
       realName: payload.realName || '新用户',
       avatarText: (payload.realName || '新').slice(0, 1),
       email: payload.email || '',
-      role: payload.role || 'user',
-      roles: [payload.role || 'user'],
+      studentNo: payload.studentNo || undefined,
+      className: payload.className || undefined,
+      department: payload.department || undefined,
+      role: roles[0],
+      roles,
       status: 'pending',
       rating: 1500,
       solved: 0,
