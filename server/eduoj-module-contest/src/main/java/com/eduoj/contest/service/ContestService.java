@@ -550,6 +550,7 @@ public class ContestService {
 
     /** @deprecated v2 无报名;取消报名入口已移除 */
     @Transactional
+    @Deprecated
     public ContestView unregister(Long userId, String contestId) {
         throw new ApiException(ErrorCode.CONTEST_REGISTRATION_NOT_REQUIRED, "当前版本无需报名");
     }
