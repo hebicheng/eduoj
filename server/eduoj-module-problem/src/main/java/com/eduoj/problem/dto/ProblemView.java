@@ -1,5 +1,7 @@
 package com.eduoj.problem.dto;
 
+import com.eduoj.judge.lang.LanguageCatalog;
+import com.eduoj.judge.lang.LanguageNormalizer;
 import com.eduoj.problem.entity.ProblemEntity;
 import lombok.Builder;
 import lombok.Data;
@@ -150,9 +152,10 @@ public class ProblemView {
     private static List<String> allowedLanguagesFrom(ProblemEntity p) {
         Map<String, Object> jc = p.getJudgeConfig();
         if (jc != null && jc.get("allowedLanguages") instanceof List<?> l) {
-            return l.stream().map(String::valueOf).toList();
+            // 归一化：统一 key 下发前端
+            return l.stream().map(String::valueOf).map(LanguageNormalizer::normalize).distinct().toList();
         }
-        return List.of("c", "cpp17", "java17", "python3", "go");
+        return LanguageCatalog.keys();
     }
 
     private static String strFromJc(ProblemEntity p, String key, String def) {

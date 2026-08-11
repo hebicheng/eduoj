@@ -8,10 +8,12 @@ import { api, type TagStatusMap } from '../api';
  * - 输入防抖联想标签库候选（仅 approved），点击/回车添加
  * - 审核状态区分：approved 普通样式 / pending 虚线橙边（待审核）/ rejected 虚线红边（已驳回）
  */
-export function TagInput({ value, onChange, placeholder = '输入标签后回车添加' }: {
+export function TagInput({ value, onChange, placeholder = '输入标签后回车添加', tone }: {
   value: string[];
   onChange: (tags: string[]) => void;
   placeholder?: string;
+  /** 色调：'ac' = 绿色（白名单/允许类语义，且不显示审核状态旗标） */
+  tone?: 'ac';
 }) {
   const [input, setInput] = useState('');
   const [statusMap, setStatusMap] = useState<TagStatusMap>({});
@@ -67,10 +69,15 @@ export function TagInput({ value, onChange, placeholder = '输入标签后回车
         const st = statusMap[t];
         const rejected = st === 'rejected';
         const pending = !rejected && st !== 'approved'; // pending 或库中不存在（未保存的新标签）
+        const approved = st === 'approved'; // 标签库中已存在的标签 → 主题色
+        // 白名单等 tone 场景：绿色 chip，不显示审核状态
+        const plain = tone === 'ac';
         return (
-          <span key={t} className={`tag muted${pending ? ' pending' : ''}${rejected ? ' rejected' : ''}`}>
+          <span
+            key={t}
+            className={`tag muted${tone ? ` tone-${tone}` : ''}${approved && !plain ? ' brand' : ''}${!plain && pending ? ' pending' : ''}${!plain && rejected ? ' rejected' : ''}`}
+          >
             {t}
-            {rejected ? <i className="tag-flag rejected" title="已驳回，审核通过前不在外部展示" /> : pending ? <i className="tag-flag" title="待审核" /> : null}
             <button
               type="button"
               className="tag-x"
@@ -86,6 +93,8 @@ export function TagInput({ value, onChange, placeholder = '输入标签后回车
         value={input}
         onChange={(e) => onInput(e.target.value)}
         onKeyDown={(e) => {
+          // IME 组合中（中文输入法确认候选的回车/逗号、删拼音的退格）一律不触发提交逻辑
+          if (e.nativeEvent.isComposing) return;
           if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(input); }
           else if (e.key === 'Backspace' && !input && value.length) onChange(value.slice(0, -1));
         }}

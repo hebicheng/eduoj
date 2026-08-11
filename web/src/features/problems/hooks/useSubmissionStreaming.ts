@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../../shared/api';
 import type { AckView, Problem, Submission, TestcaseResult } from '../../../shared/types';
 import { useJudgeStreamView } from '../stream/useJudgeStream';
-import { JUDGER_KEY_MAP } from '../utils/code';
+import { toJudgerKey } from '../utils/code';
 import type { ProblemMode } from '../utils/routing';
 import { mergeCasePlaceholders } from '../utils/submission';
 
@@ -193,7 +193,7 @@ export function useSubmissionStreaming(opts: {
         problem.id,
         solveMode,
         contextId,
-        problem.type === 'blank' ? undefined : JUDGER_KEY_MAP[language] || language,
+        problem.type === 'blank' ? undefined : toJudgerKey(language),
         problem.type === 'blank' ? undefined : currentCode,
         problem.type === 'blank' ? currentCode : undefined,
       );

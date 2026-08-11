@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Maximize2, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ContestRollboard } from '../../../../shared/types';
+import { Avatar } from '../../../../shared/ui';
 import { BalloonIcon } from '../../components/BalloonIcon';
 import { fmtMin } from '../../utils/contest';
 import {
@@ -76,10 +77,7 @@ export function RollingBoard({
   /** 题头是否显示气球（ACM 配置开关；undefined 视为不显示） */
   showOnBoard?: boolean;
 }) {
-  // 题号列：mock 直接下发 problemLabels；真实后端未下发时回退用比赛题目
-  const cols = roll.problemLabels?.length ? roll.problemLabels : probLabels;
-
-  const [state, setState] = useState<RollboardState>(() => buildRollboardState(roll, cols));
+  const [state, setState] = useState<RollboardState>(() => buildRollboardState(roll, probLabels));
   const [history, setHistory] = useState<Snapshot[]>([]);
   /** 正在闪烁、结果尚未公开的格子 */
   const [pendingReveal, setPendingReveal] = useState<PendingReveal | null>(null);
@@ -258,7 +256,7 @@ export function RollingBoard({
                 <th className="lft" style={{ minWidth: 200 }}>选手</th>
                 <th style={{ width: 58 }}>解题</th>
                 <th style={{ width: 70 }}>罚时</th>
-                {cols.map((label) => (
+                {probLabels.map((label) => (
                   <th key={label} style={{ width: 66 }}>
                     <span className="board-problem-head">
                       {showOnBoard && balloonColors?.[label] ? (
@@ -313,7 +311,11 @@ function RollRowView({
       <td className="rk"><span className="rank">{index + 1}</span></td>
       <td className="player">
         <div className="pwrap">
-          <span className={`avatar sm ${row.tone}`}>{row.avatar}</span>
+          {row.avatarUrl ? (
+            <Avatar name={row.name} avatarUrl={row.avatarUrl} size="sm" />
+          ) : (
+            <span className={`avatar sm ${row.tone}`}>{row.avatar}</span>
+          )}
           <div>
             <b>{row.name}{row.virtual ? ' · 虚拟' : ''}</b>
             <small>{row.cls || '—'}</small>

@@ -137,7 +137,7 @@ export function BalloonsTab({ contest, problems, toast }: {
                   </td>
                   <td>
                     <span className="flex items-center gap-8">
-                      <Avatar name={balloon.realName || balloon.username || undefined} size="sm" />
+                      <Avatar name={balloon.realName || balloon.username || undefined} avatarUrl={balloon.avatarUrl} size="sm" />
                       <span>{balloon.username || `ID ${balloon.userId}`}</span>
                     </span>
                   </td>

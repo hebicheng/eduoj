@@ -161,6 +161,7 @@ public class ContestBalloonService {
                     .userId(sub.getUserId())
                     .username(user == null ? null : user.getUsername())
                     .realName(user == null ? null : user.getRealName())
+                    .avatarUrl(user == null ? null : user.getAvatarUrl())
                     .problemId("P" + sub.getProblemId())
                     .problemLabel(label)
                     .color(colors.get(label))

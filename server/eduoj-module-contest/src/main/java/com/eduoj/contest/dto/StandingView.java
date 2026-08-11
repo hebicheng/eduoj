@@ -35,6 +35,7 @@ public class StandingView {
         private String realName;
         private String handle;
         private String avatarText;
+        private String avatarUrl;
         private String className;
         private boolean virtual;
         private Integer rank;

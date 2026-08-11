@@ -88,6 +88,19 @@ public class AuthService {
         return user;
     }
 
+    /**
+     * 校验目标用户存在且激活（用于查看他人公开数据，如他人主页统计/热力图）。
+     * 与 requireUser 不同：用户不存在返回 404 而非 401——
+     * 401 会被前端 http 层当作会话失效清 token 跳登录，而"目标用户不存在"应走统一 404 页。
+     */
+    public UserEntity requirePublicUser(Long userId) {
+        UserEntity user = userMapper.selectById(userId);
+        if (user == null || !"active".equals(user.getStatus())) {
+            throw new ApiException(ErrorCode.NOT_FOUND, "用户不存在");
+        }
+        return user;
+    }
+
     // ── 忘记密码 / 重置密码（06 §2 siteUrl + 邮件通知） ──
 
     /**

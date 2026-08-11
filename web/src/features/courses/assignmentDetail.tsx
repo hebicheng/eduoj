@@ -4,6 +4,7 @@ import { api } from '../../shared/api';
 import { Badge, Button, Card, CardHeader, EmptyState } from '../../shared/ui';
 import { SubmissionDetailDrawer } from '../../shared/components/SubmissionDetailDrawer';
 import { SubmissionTable } from '../../shared/components/SubmissionTable';
+import { ResourceNotFound } from '../../shared/components/ResourceNotFound';
 import { normalizeProblemIdLike, sameProblem } from '../../shared/lib/problemIdentity';
 import { ContestDetailPage } from '../contests/detail/ContestDetailPage';
 import { StandingTab } from '../contests/detail/components/StandingTab';
@@ -51,7 +52,7 @@ export function CourseExamDetailPage({ user, courseId, examId, toast }: {
       .catch(() => setFailed(true));
   }, [examId]);
 
-  if (failed) return <EmptyState title="考试不存在或未加入课程" detail="请联系课程教师。" />;
+  if (failed) return <ResourceNotFound title="考试不存在或未加入课程" detail="请联系课程教师，或检查链接是否正确。" backHref="/courses/browse" backLabel="返回课程列表" />;
   if (!activityId) return <EmptyState title="正在加载" detail="正在读取考试信息。" />;
   return (
     <ContestDetailPage

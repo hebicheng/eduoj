@@ -15,9 +15,10 @@ import {
   Users,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api } from '../../../shared/api';
+import { api, isNotFoundError } from '../../../shared/api';
 import { navigate } from '../../../shared/lib/router';
 import { normalizeProblemIdLike } from '../../../shared/lib/problemIdentity';
+import { ResourceNotFound } from '../../../shared/components/ResourceNotFound';
 import { Button, EmptyState, Modal } from '../../../shared/ui';
 import type { Contest, ContestAnnouncement, ContestBalloonConfig, ContestClarification, ContestProblemListItem, ContestRollboard, Submission, User } from '../../../shared/types';
 import { contestProblemHref, formatCountdown, formatContestPeriod } from '../utils/contest';
@@ -118,6 +119,9 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
 
   const [announcements, setAnnouncements] = useState<ContestAnnouncement[]>([]);
   const [clarifications, setClarifications] = useState<ContestClarification[]>([]);
+  /** 比赛不存在（接口 404）：渲染统一 404 视图并停止轮询 */
+  const [notFound, setNotFound] = useState(false);
+  const notFoundRef = useRef(false);
   /** ACM 气球配置（独立接口；驱动榜单题头颜色） */
   const [balloonConfig, setBalloonConfig] = useState<ContestBalloonConfig | null>(null);
   const [pwdOpen, setPwdOpen] = useState(false);
@@ -169,6 +173,8 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
     }
   }, [contestId]);
   const refreshContest = useCallback(() => {
+    // 已确认不存在：停止继续拉取（轮询/阶段切换都会经过这里）
+    if (notFoundRef.current) return Promise.resolve(undefined);
     return api.getContest(contestId).then((target) => {
       setContest(target);
       return target;
@@ -243,8 +249,16 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
     api.getContest(contestId).then((target) => {
       setContest(target);
       if (target.access?.canJoinVirtual) setIncludeVirtual(false);
-    }).catch((e) => toast('error', e instanceof Error ? e.message : String(e)));
-  }, [user, contestId]);
+    }).catch((e) => {
+      if (isNotFoundError(e)) {
+        // 资源不存在：置 404 视图，不再 toast 风暴；轮询经 notFoundRef 短路
+        notFoundRef.current = true;
+        setNotFound(true);
+        return;
+      }
+      toast('error', e instanceof Error ? e.message : String(e));
+    });
+  }, [contestId, toast]);
 
   useEffect(() => {
     if (!contest?.access?.canViewContent) {
@@ -381,6 +395,9 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
     });
   }, [loadStandings, refreshAnnouncements, refreshClarifications, refreshContest, refreshContestProblems, refreshSubmissions, status]);
 
+  if (notFound) {
+    return <ResourceNotFound title="比赛不存在" detail="比赛可能已被删除，或链接不正确。" backHref="/contests" backLabel="返回比赛列表" />;
+  }
   if (!contest) return <EmptyState title="正在加载比赛" />;
 
   const probs = contestProblems;

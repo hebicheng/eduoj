@@ -447,7 +447,7 @@ function AccountSection({ data, update, toast, mailEnabled }: {
       <Row label="注册邮箱域名白名单" desc="仅允许这些后缀的邮箱注册。支持精确域名与 *. 前缀子域通配（如 *.campus.edu.cn），留空 = 不限制">
         <div className="w-full">
           <TagInput value={data.registerDomainWhitelist}
-            onChange={(tags) => update({ registerDomainWhitelist: tags })} placeholder="输入域名后回车，如 campus.edu.cn" />
+            onChange={(tags) => update({ registerDomainWhitelist: tags })} placeholder="输入域名后回车，如 campus.edu.cn" tone="ac" />
         </div>
       </Row>
       <Row label="默认注册角色" desc="开放注册的新用户默认角色">

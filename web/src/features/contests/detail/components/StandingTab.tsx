@@ -1,5 +1,5 @@
 import { Expand, Info, Lock, Medal, RefreshCw, Trophy, UserRound } from 'lucide-react';
-import { Button, Card, CardHeader, EmptyState, Switch } from '../../../../shared/ui';
+import { Avatar, Button, Card, CardHeader, EmptyState, Switch } from '../../../../shared/ui';
 import type { Contest } from '../../../../shared/types';
 import { BalloonIcon } from '../../components/BalloonIcon';
 import { BOARD_COL, fmtMin } from '../../utils/contest';
@@ -50,12 +50,6 @@ export function StandingTab({
           icon={<Trophy style={{ color: 'var(--brand)' }} />}
           action={(
             <div className="flex items-center gap-8">
-              {/* 滚榜入口：管理员 + 比赛结束后可见 */}
-              {canRoll ? (
-                <Button className="btn-primary btn-sm" onClick={onRoll} disabled={loading}>
-                  <Trophy style={{ width: 14, height: 14 }} />滚榜
-                </Button>
-              ) : null}
               {/* 含虚拟仅对允许虚拟参赛且已结束的比赛有意义（虚拟参赛只能在赛后发起） */}
               {contest.allowVirtual && contest.status === 'ended' ? (
                 <label className="flex items-center gap-6 muted t-xs" style={{ cursor: 'pointer', userSelect: 'none' }}>
@@ -70,6 +64,12 @@ export function StandingTab({
               {onRefresh ? (
                 <Button className="btn-ghost btn-sm" icon={<RefreshCw />} disabled={loading} onClick={onRefresh}>
                   {loading ? '刷新中' : '刷新'}
+                </Button>
+              ) : null}
+              {/* 滚榜入口：管理员 + 比赛结束后可见；与刷新按钮同款样式，置于其右侧 */}
+              {canRoll ? (
+                <Button className="btn-ghost btn-sm" onClick={onRoll} disabled={loading}>
+                  <Trophy style={{ width: 14, height: 14 }} />滚榜
                 </Button>
               ) : null}
               {!pageFull ? (
@@ -133,7 +133,11 @@ export function StandingTab({
                     </td>
                     <td className="player">
                       <div className="pwrap">
-                        <span className={`avatar sm ${r.tone}`}>{r.avatar}</span>
+                        {r.avatarUrl ? (
+                          <Avatar name={r.name} avatarUrl={r.avatarUrl} size="sm" />
+                        ) : (
+                          <span className={`avatar sm ${r.tone}`}>{r.avatar}</span>
+                        )}
                         <div>
                           <b>{r.name}{r.virtual ? ' · 虚拟' : ''}</b>
                           <small>{r.cls || '—'}</small>

@@ -1,13 +1,14 @@
 import { ArrowLeft, Info, Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../../shared/api';
-import { currentAppRoute, navigate } from '../../../shared/lib/router';
+import { currentAppRoute, forceNavigate, navigate } from '../../../shared/lib/router';
 import { useLeaveGuard } from '../../../shared/hooks/useLeaveGuard';
 import { Badge, Button, ConfirmDialog, EmptyState } from '../../../shared/ui';
 import type { Assignment, AssignmentProblem, Course, User } from '../../../shared/types';
 import { assignmentStatusMeta } from '../components/courseManageCells';
 import { CreateFirstCard } from '../../../shared/components/CreateFirstCard';
 import { FirstRunGuide } from '../../../shared/components/FirstRunGuide';
+import { ResourceNotFound } from '../../../shared/components/ResourceNotFound';
 import { AssignmentEditTabs } from './components/AssignmentEditTabs';
 import { AssignmentProblemsEditor } from './components/AssignmentProblemsEditor';
 import { AssignmentScoresPanel } from './components/AssignmentScoresPanel';
@@ -167,7 +168,7 @@ export function AssignmentEditPage({
   };
 
   if (loading) return <EmptyState title="正在加载" detail="正在读取作业/考试信息。" />;
-  if (!draft) return <EmptyState title="内容不存在" detail="请返回课程检查链接是否正确。" />;
+  if (!draft) return <ResourceNotFound title="内容不存在" detail="作业/考试可能已被删除，或链接不正确。" backHref={`${superMode ? '/super' : '/teacher'}/courses/${courseId}/edit?tab=assignments`} backLabel="返回课程" />;
 
   const backPath = superMode
     ? `/super/courses/${courseId}/edit?tab=assignments`
@@ -224,7 +225,7 @@ export function AssignmentEditPage({
           />
         ) : (
           <>
-            <div className="edit-notes-bar"><Info /> 题目导入、移除与新建即时生效，无需保存。</div>
+            <div className="edit-notes-bar"><Info /> 题目的导入、移除、新建，以及题号、别名、可见性的修改均即时生效，无需保存。</div>
             <AssignmentProblemsEditor
               courseId={courseId}
               assignmentId={assignmentId}
@@ -272,7 +273,7 @@ export function AssignmentEditPage({
         onConfirm={() => {
           const target = leaveTarget;
           setLeaveTarget(null);
-          if (target) navigate(target);
+          if (target) forceNavigate(target);
         }}
       />
     </div>

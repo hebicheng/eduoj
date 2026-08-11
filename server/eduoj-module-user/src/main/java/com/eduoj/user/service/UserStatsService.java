@@ -31,7 +31,7 @@ public class UserStatsService {
      * 通过题数/难度分布/rating/排名本身即为公开口径。
      */
     public UserStatsView getStats(Long userId, boolean publicOnly) {
-        UserEntity user = authService.requireUser(userId);
+        UserEntity user = authService.requirePublicUser(userId);
         int totalSubmissions = defaultZero(publicOnly
                 ? userStatsMapper.countPublicSubmissions(userId)
                 : userStatsMapper.countFormalSubmissions(userId));
@@ -69,7 +69,7 @@ public class UserStatsService {
 
     /** 提交热度图（全量口径：热力图用户拍板不敏感，本人与他人看到一致） */
     public List<UserActivityPointView> getMyActivityHeatmap(Long userId) {
-        authService.requireUser(userId);
+        authService.requirePublicUser(userId);
         return userStatsMapper.selectDailyActivity(userId).stream()
                 .map(row -> new UserActivityPointView(toLocalDate(row.get("activityDate")), intVal(row.get("count"))))
                 .filter(item -> item.date() != null)
@@ -83,7 +83,7 @@ public class UserStatsService {
 
     /** 知识点掌握；publicOnly=true 时仅统计公开刷题提交的 AC */
     public List<UserTopicMasteryView> getTopicMastery(Long userId, boolean publicOnly) {
-        authService.requireUser(userId);
+        authService.requirePublicUser(userId);
         return (publicOnly
                 ? userStatsMapper.selectPublicTopicMastery(userId)
                 : userStatsMapper.selectTopicMastery(userId)).stream()

@@ -1,5 +1,5 @@
 import { Button, Modal, Switch } from '../../../shared/ui';
-import { toDisplayKey } from '../utils/code';
+import { toDisplayKey, toJudgerKey } from '../utils/code';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
 
@@ -44,10 +44,10 @@ export function EditorSettingsModal(props: {
         </div>
         <div className="field">
           <label>默认语言</label>
-          <select className="select" value={language} onChange={(event) => onChangeLanguage(event.target.value)}>
+          <select className="select" value={toJudgerKey(language)} onChange={(event) => onChangeLanguage(toDisplayKey(event.target.value))}>
             {allowedLanguages.map((key) => {
               const d = toDisplayKey(key);
-              return d ? <option key={key}>{d}</option> : null;
+              return d ? <option key={key} value={key}>{d}</option> : null;
             })}
           </select>
         </div>

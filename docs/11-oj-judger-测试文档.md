@@ -794,7 +794,7 @@ print(a + b)
 
 ---
 
-### 6.2 Java 17 — AC
+### 6.2 Java 21 — AC
 
 **源码**：
 ```java
@@ -809,7 +809,7 @@ public class Main {
 }
 ```
 
-**语言**：`java17`
+**语言**：`java21`
 
 **断言**：verdict = `AC`
 
@@ -1422,7 +1422,7 @@ JUDGER_URL="http://<server-ip>:5090" \
 JUDGER_TOKEN="<token>" \
 STRESS_TOTAL=200 \
 STRESS_CONCURRENCY=8 \
-STRESS_LANGS=cpp17,python3,java17,go \
+STRESS_LANGS=cpp17,python3,java21,go \
 ./test_stress.sh
 ```
 
@@ -1475,7 +1475,7 @@ SOAK_SECONDS=1800 \
 ```bash
 STRESS_TOTAL=100
 STRESS_CONCURRENCY=8
-STRESS_LANGS=cpp17,python3,java17,go
+STRESS_LANGS=cpp17,python3,java21,go
 SOAK_SECONDS=0
 ```
 

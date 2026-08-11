@@ -54,9 +54,9 @@ var builtinLanguages = map[string]LanguageDef{
 		TimeMultiplier:    1.0,
 		MemoryExtraMb:     0,
 	},
-	"java17": {
-		Key:               "java17",
-		DisplayName:       "Java 17",
+	"java21": {
+		Key:               "java21",
+		DisplayName:       "Java 21",
 		FileExtension:     ".java",
 		CompileCommand:    `/bin/sh -c "mkdir -p classes && javac -d classes {src} && tar -cf {exe} classes"`,
 		RunCommand:        `/bin/sh -c "tar -xf {exe} && exec java -cp classes -Xmx{memory}m Main"`,
@@ -154,7 +154,7 @@ func (l LanguageDef) NeedsCompile() bool {
 
 // SourceFileName returns the source file name for a submission.
 func (l LanguageDef) SourceFileName(submissionID string) string {
-	if l.Key == "java17" {
+	if l.Key == "java21" {
 		return "Main.java"
 	}
 	return submissionID + l.FileExtension
@@ -162,7 +162,7 @@ func (l LanguageDef) SourceFileName(submissionID string) string {
 
 // ExeFileName returns the executable file name for a submission.
 func (l LanguageDef) ExeFileName(submissionID string) string {
-	if l.Key == "java17" {
+	if l.Key == "java21" {
 		return "classes.tar"
 	}
 	return submissionID

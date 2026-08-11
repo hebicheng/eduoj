@@ -23,7 +23,7 @@ export const DEFAULT_FUNCTION_TEMPLATES: Record<string, FunctionTemplate> = {
     wrapperPre: '#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>',
     wrapperPost: 'int main() {\n\n    // 调用 solution() 并输出结果\n    printf("%d\\n", solution());\n    return 0;\n}',
   },
-  java17: {
+  java21: {
     skeleton: 'public int solution() {\n    // TODO: 请实现此函数\n    return 0;\n}',
     wrapperPre: 'import java.util.*;\nimport java.io.*;\n\npublic class Main {',
     wrapperPost: '    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        Main obj = new Main();\n        // 调用 solution() 并输出结果\n        System.out.println(obj.solution());\n    }\n}',
@@ -39,15 +39,3 @@ export const DEFAULT_FUNCTION_TEMPLATES: Record<string, FunctionTemplate> = {
     wrapperPost: 'func main() {\n    scanner := bufio.NewScanner(os.Stdin)\n    scanner.Scan()\n    // 调用 solution() 并输出结果\n    fmt.Println(solution())\n}',
   },
 };
-
-/** 语言 key → 显示名 */
-export const FUNCTION_LANG_LABELS: Record<string, string> = {
-  cpp17: 'C++17',
-  c: 'C',
-  java17: 'Java 17',
-  python3: 'Python 3',
-  go: 'Go',
-};
-
-/** 判题机支持的全部语言 key */
-export const ALL_JUDGER_LANGS = ['c', 'cpp17', 'java17', 'python3', 'go'] as const;

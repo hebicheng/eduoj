@@ -43,6 +43,7 @@ export interface RollRow {
   cls: string;
   tone: string;
   avatar: string;
+  avatarUrl?: string;
   solved: number;
   penalty: number;
   scoreTimeMs: number | null;
@@ -144,6 +145,7 @@ export function buildRollboardState(roll: ContestRollboard, problems: string[]):
       cls: row.className || '',
       tone: TONES[index % TONES.length],
       avatar: row.avatarText || displayName(row).slice(0, 1) || '?',
+      avatarUrl: row.avatarUrl || undefined,
       solved: row.solved ?? 0,
       penalty: row.penalty ?? 0,
       scoreTimeMs: row.scoreTimeMs ?? null,

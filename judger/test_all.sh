@@ -481,13 +481,13 @@ assert "Python RE / verdict" "$(echo "$FINAL" | j verdict)" "RE"
 
 # 7.3 Java AC
 info "7.3 Java AC..."
-SSE=$(judge '{"tcId":"tc-ac-001","submissionId":"java-ac-001","source":"import java.util.Scanner;\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        int a = sc.nextInt();\n        int b = sc.nextInt();\n        System.out.println(a + b);\n    }\n}","language":"java17","timeLimitMs":2000,"memoryLimitMb":512}')
+SSE=$(judge '{"tcId":"tc-ac-001","submissionId":"java-ac-001","source":"import java.util.Scanner;\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        int a = sc.nextInt();\n        int b = sc.nextInt();\n        System.out.println(a + b);\n    }\n}","language":"java21","timeLimitMs":2000,"memoryLimitMb":512}')
 FINAL=$(final_data "$SSE")
 assert "Java / verdict" "$(echo "$FINAL" | j verdict)" "AC"
 
 # 7.4 Java CE（类名错误）
 info "7.4 Java CE (类名错误)..."
-SSE=$(judge '{"tcId":"tc-ac-001","submissionId":"java-ce-001","source":"import java.util.Scanner;\npublic class WrongName {\n    public static void main(String[] args) {\n        System.out.println(new Scanner(System.in).nextInt() + new Scanner(System.in).nextInt());\n    }\n}","language":"java17","timeLimitMs":2000,"memoryLimitMb":512}')
+SSE=$(judge '{"tcId":"tc-ac-001","submissionId":"java-ce-001","source":"import java.util.Scanner;\npublic class WrongName {\n    public static void main(String[] args) {\n        System.out.println(new Scanner(System.in).nextInt() + new Scanner(System.in).nextInt());\n    }\n}","language":"java21","timeLimitMs":2000,"memoryLimitMb":512}')
 FINAL=$(final_data "$SSE")
 assert "Java CE / verdict" "$(echo "$FINAL" | j verdict)" "CE"
 

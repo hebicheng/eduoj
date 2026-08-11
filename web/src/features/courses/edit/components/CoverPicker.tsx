@@ -66,15 +66,17 @@ export function CoverPicker({ value, onChange, toast }: {
         )}
       </div>
       <div className="cover-actions">
-        <Button className="btn-sm btn-ghost" disabled={uploading} onClick={() => fileRef.current?.click()}>
-          {uploading ? <Loader2 size={13} className="spin" /> : <ImagePlus size={13} />}
-          {uploading ? '上传中…' : '上传封面'}
-        </Button>
-        <Button className="btn-sm btn-ghost" icon={<Images size={13} />} onClick={openPool}>从封面池选择</Button>
-        {value ? (
-          <Button className="btn-sm btn-ghost" icon={<Trash2 size={13} />} onClick={() => onChange(null)}>移除</Button>
-        ) : null}
-        <span className="muted t-sm">支持 JPG / PNG / WebP，≤ 5MB，建议 16:9</span>
+        <div className="cover-action-row">
+          <Button className="btn-sm btn-primary" disabled={uploading} onClick={() => fileRef.current?.click()}>
+            {uploading ? <Loader2 size={13} className="spin" /> : <ImagePlus size={13} />}
+            {uploading ? '上传中…' : '上传封面'}
+          </Button>
+          <Button className="btn-sm btn-ghost" icon={<Images size={13} />} onClick={openPool}>从封面池选择</Button>
+          {value ? (
+            <Button className="btn-sm btn-ghost danger" icon={<Trash2 size={13} />} onClick={() => onChange(null)}>移除</Button>
+          ) : null}
+        </div>
+        <span className="cover-hint">支持 JPG / PNG / WebP，≤ 5MB，建议 16:9</span>
       </div>
       <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden onChange={onUploadFile} />
 

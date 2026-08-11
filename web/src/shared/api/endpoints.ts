@@ -1,5 +1,5 @@
 import { http } from './http';
-import type { AckView, AuditLog, AuditLogPage, Comment, Contest, ContestListItem, ContestPersistPayload, Course, CourseAnnouncement, CourseStats, Discussion, Homework, JudgeNodesData, Problem, ProblemBankProgress, ProblemListMeta, ProblemSolveEnvelope, PublicSiteInfo, Role, RunResult, Solution, Submission, SubmissionSummary, SystemConfigGroup, SystemData, Testcase, TestcaseEntry, User, UserActivityPoint, ImportResult, UserImportItem, UserListResult, UserRecentProblem, UserRecommendedProblem, UserStats, UserSubmissionActivity, UserTopicMastery, Assignment, AssignmentProblem, CourseMember } from '../types';
+import type { AckView, AuditLog, AuditLogPage, Comment, Contest, ContestListItem, ContestPersistPayload, Course, CourseAnnouncement, CourseStats, Discussion, Homework, JudgeNodesData, LanguageOption, Problem, ProblemBankProgress, ProblemListMeta, ProblemSolveEnvelope, PublicSiteInfo, Role, RunResult, Solution, Submission, SubmissionSummary, SystemConfigGroup, SystemData, Testcase, TestcaseEntry, User, UserActivityPoint, ImportResult, UserImportItem, UserListResult, UserRecentProblem, UserRecommendedProblem, UserStats, UserSubmissionActivity, UserTopicMastery, Assignment, AssignmentProblem, CourseMember } from '../types';
 import { normalizeProblemIdLike } from '../lib/problemIdentity';
 
 /** 用户管理列表查询参数 */
@@ -503,6 +503,8 @@ export const api = {
   // ── 系统设置（06 系统管理，仅超管） ──
   /** 站点公开信息（匿名）：登录页/菜单栏品牌、备案版权、维护模式 */
   publicSite: () => http.get<PublicSiteInfo>('/api/system/public'),
+  /** 支持的编程语言目录（匿名）：前端下拉/语法高亮/文件后缀的唯一来源，最终对齐判题机 */
+  languages: () => http.get<LanguageOption[]>('/api/languages'),
   systemData: () => http.get<SystemData>('/api/system/config'),
   saveSystemConfig: (patch: Partial<SystemConfigGroup>) => http.patch<SystemData>('/api/system/config', patch),
   /** 评测机聚合状态（15s 轮询）：节点健康 + 队列深度 + 待判提交 */

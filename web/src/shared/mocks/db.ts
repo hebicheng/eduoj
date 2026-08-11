@@ -674,7 +674,7 @@ export const rules = {
       problemId,
       contextType,
       contextId,
-      language: language || 'C++17',
+      language: language || 'cpp17',
       codeLength: sourceCode.length,
       verdict: isCE ? 'CE' : isAC ? 'AC' : 'WA',
       score: isCE ? 0 : isAC ? 100 : testcaseResults.reduce((s, tc) => s + (tc.score ?? 0), 0),
@@ -1317,12 +1317,12 @@ function seedSubmissions() {
     { v: 'RE', score: 0, time: 5, mem: 3100 },
     { v: 'PA', score: 60, time: 65, mem: 7200 },
   ];
-  const languages = ['C++17', 'Python3', 'Java17'];
+  const languages = ['cpp17', 'python3', 'java21'];
   let seq = 0;
   const codeSnippets: Record<string, string> = {
-    'C++17': '#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    // solution\n    return 0;\n}',
-    'Python3': 'import sys\ninput = sys.stdin.readline\n\n# solution\n',
-    'Java17': 'import java.util.*;\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n    }\n}',
+    'cpp17': '#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    // solution\n    return 0;\n}',
+    'python3': 'import sys\ninput = sys.stdin.readline\n\n# solution\n',
+    'java21': 'import java.util.*;\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n    }\n}',
   };
 
   // 比赛提交：每个用户每题 1-3 条
@@ -1377,7 +1377,7 @@ function seedSubmissions() {
   // 公共题库提交
   ['P1001', 'P0002', 'P0003'].forEach((pId) => {
     seq++;
-    const lang = 'C++17';
+    const lang = 'cpp17';
     db.submissions.push({
       id: `sp-${seq}`, userId: 'u-stu', problemId: pId,
       contextType: 'public', language: lang,

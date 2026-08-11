@@ -5,6 +5,7 @@ import com.eduoj.common.security.ContextPolicy;
 import org.springframework.context.ApplicationEventPublisher;
 
 import com.eduoj.judge.config.JudgeProperties;
+import com.eduoj.judge.lang.LanguageNormalizer;
 import com.eduoj.judge.service.JudgerClient;
 import com.eduoj.problem.entity.ProblemEntity;
 import com.eduoj.problem.mapper.ProblemMapper;
@@ -183,7 +184,7 @@ public class JudgeWorker {
         // 5. 调用 judger
         try {
             judgerClient.judge(
-                    tcId, submissionId, code, mapLanguage(submission.getLanguage()),
+                    tcId, submissionId, code, LanguageNormalizer.normalize(submission.getLanguage()),
                     timeLimitMs, memoryLimitMb, 65536,
                     stopOnFirst, checker, spjLang, spjSrc,
                     listener
@@ -295,7 +296,7 @@ public class JudgeWorker {
             judgerClient.run(
                     runId,
                     code,
-                    mapLanguage(msg.language()),
+                    LanguageNormalizer.normalize(msg.language()),
                     runTestcases,
                     checker,
                     spjLanguage,
@@ -924,17 +925,6 @@ public class JudgeWorker {
     private record ScoreResult(String verdict, int score) {}
 
     private record SampleCase(int index, String input, String output) {}
-
-    private static String mapLanguage(String lang) {
-        if (lang == null) return "cpp17";
-        return switch (lang) {
-            case "c" -> "c";
-            case "cpp" -> "cpp17";
-            case "java" -> "java17";
-            case "python" -> "python3";
-            default -> lang;
-        };
-    }
 
     @SuppressWarnings("unchecked")
     private static String assembleFunctionCode(ProblemEntity problem, String language, String userCode) {

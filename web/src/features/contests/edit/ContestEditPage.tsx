@@ -1,13 +1,14 @@
 import { ArrowLeft, Info, Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../../shared/api';
-import { currentAppRoute, navigate } from '../../../shared/lib/router';
+import { currentAppRoute, forceNavigate, navigate } from '../../../shared/lib/router';
 import { useLeaveGuard } from '../../../shared/hooks/useLeaveGuard';
 import { Badge, Button, ConfirmDialog, EmptyState } from '../../../shared/ui';
 import type { Contest, User } from '../../../shared/types';
 import { contestStatusMeta, contestVisibilityMeta } from '../components/contestManageCells';
 import { AnnouncementManagePanel } from '../../../shared/components/AnnouncementManagePanel';
 import { CreateFirstCard } from '../../../shared/components/CreateFirstCard';
+import { ResourceNotFound } from '../../../shared/components/ResourceNotFound';
 import { FirstRunGuide } from '../../../shared/components/FirstRunGuide';
 import { BasicContestForm } from './components/BasicContestForm';
 import { ContestEditTabs } from './components/ContestEditTabs';
@@ -151,7 +152,7 @@ export function ContestEditPage({ contestId, user, toast, superMode = false }: {
   };
 
   if (loading) return <EmptyState title="正在加载比赛" detail="正在读取比赛配置。" />;
-  if (!draft) return <EmptyState title="比赛不存在" detail="请返回比赛列表检查链接是否正确。" />;
+  if (!draft) return <ResourceNotFound title="比赛不存在" detail="比赛可能已被删除，或链接不正确。" backHref={`/${superMode ? 'super' : 'admin'}/contests`} backLabel="返回比赛列表" />;
 
   const previewStatus = deriveContestStatusPreview(draft, contest?.status ?? 'waiting');
   const status = contestStatusMeta(previewStatus);
@@ -201,7 +202,7 @@ export function ContestEditPage({ contestId, user, toast, superMode = false }: {
         contest
           ? (
             <>
-              <div className="edit-notes-bar"><Info /> 赛题操作即时生效，无需点击保存。</div>
+              <div className="edit-notes-bar"><Info /> 赛题的导入、移除、新建，以及题号、别名、可见性、分值的修改均即时生效，无需保存。</div>
               <ContestProblemsEditor contest={contest} setContest={syncContest} toast={toast} superMode={superMode} />
             </>
           )
@@ -246,7 +247,7 @@ export function ContestEditPage({ contestId, user, toast, superMode = false }: {
         onConfirm={() => {
           const target = leaveTarget;
           setLeaveTarget(null);
-          if (target) navigate(target);
+          if (target) forceNavigate(target);
         }}
       />
     </div>

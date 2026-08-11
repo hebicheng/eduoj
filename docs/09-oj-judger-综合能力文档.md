@@ -490,7 +490,7 @@ curl -X DELETE http://localhost:5090/api/testcase/1234567890123456789 \
 | `tcId` | string | ✓ | 测试用例 ID（先通过 upload 上传） |
 | `submissionId` | string | ✓ | 提交 ID，用于日志关联和 tmpDir 隔离 |
 | `source` | string | ✓ | 用户源代码 |
-| `language` | string | ✓ | 语言 key：`c` / `cpp17` / `java17` / `python3` / `go` |
+| `language` | string | ✓ | 语言 key：`c` / `cpp17` / `java21` / `python3` / `go` |
 | `timeLimitMs` | int | ✓ | 单测试点 CPU 时间限制 (ms)。**OJ Backend 已乘过语言系数** |
 | `memoryLimitMb` | int | ✓ | 单测试点内存限制 (MB)。**OJ Backend 已加过额外内存** |
 | `outputLimitKb` | int | | stdout 输出限制 (KB)，默认 65536 (64MB) |
@@ -508,7 +508,7 @@ curl -X DELETE http://localhost:5090/api/testcase/1234567890123456789 \
 |------|------|:--:|------|
 | `runId` | string | | 测试运行 ID，不传则由 Judger 生成 |
 | `source` | string | ✓ | 用户源代码，最大 1MiB |
-| `language` | string | ✓ | 语言 key：`c` / `cpp17` / `java17` / `python3` / `go` |
+| `language` | string | ✓ | 语言 key：`c` / `cpp17` / `java21` / `python3` / `go` |
 | `testcases` | array | ✓ | 测试用例列表，至少 1 个 |
 | `testcases[].input` | string | ✓ | stdin 内容，最大 1MiB |
 | `testcases[].expectedOutput` | string | | 可选期望输出，最大 1MiB；不传则只判断程序是否正常运行 |
@@ -523,7 +523,7 @@ curl -X DELETE http://localhost:5090/api/testcase/1234567890123456789 \
 |-----|--------|:--:|---------|---------|---------|---------|
 | `c` | C | gcc -O2 -std=c11 | 10s | 256MB | 1.0× | 0MB |
 | `cpp17` | C++17 | g++ -O2 -std=c++17 | 10s | 256MB | 1.0× | 0MB |
-| `java17` | Java 17 | javac | 15s | 512MB | 2.0× | 256MB |
+| `java21` | Java 21 | javac | 15s | 512MB | 2.0× | 256MB |
 | `python3` | Python 3 | — (无需编译) | — | — | 3.0× | 64MB |
 | `go` | Go | go build | 10s | 512MB | 1.0× | 128MB |
 

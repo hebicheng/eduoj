@@ -630,6 +630,8 @@ export interface ContestStandingRow {
   realName?: string;
   handle?: string;
   avatarText?: string;
+  /** 头像图片 URL；存在时前端优先显示图片头像 */
+  avatarUrl?: string;
   className?: string;
   virtual?: boolean;
   rank?: number;
@@ -671,6 +673,8 @@ export interface ContestBalloon {
   userId: string;
   username?: string | null;
   realName?: string | null;
+  /** 头像图片 URL；无头像为 undefined（前端回退文字头像） */
+  avatarUrl?: string | null;
   problemId?: string | null;
   problemLabel: string;
   color?: string | null;
@@ -689,8 +693,6 @@ export interface ContestRollboard {
   penaltyMinutes?: number;
   /** CE 是否计入罚时（前端揭示计数需保持一致） */
   ceCountsPenalty?: boolean;
-  /** 题号列（A/B/C...）。mock 演示数据直接下发；真实后端可省略（前端回退用比赛题目推导） */
-  problemLabels?: string[];
   rows: ContestStandingRow[];
   reveals: Array<{
     userId: string;
@@ -1007,6 +1009,24 @@ export interface PublicSiteInfo {
   copyright: string;
   /** 开放注册开关（后端 register 仍强制校验，此处仅用于前端隐藏注册入口） */
   openRegister: boolean;
+}
+
+/**
+ * 支持的编程语言（匿名 GET /api/languages）。
+ * 后端 LanguageCatalog.java 下发，最终对齐判题机 registry.go；
+ * 判题链路只认 key，其余字段仅供界面展示与编辑器配置。
+ */
+export interface LanguageOption {
+  /** 判题链路唯一标识，提交/题目白名单都用它 */
+  key: string;
+  /** 界面展示名，如 "C++17" */
+  displayName: string;
+  /** Monaco 编辑器 language id */
+  monaco: string;
+  /** 源文件后缀，如 ".cpp" */
+  fileExtension: string;
+  /** 编译器/解释器说明，如 "g++ -O2 -std=c++17" */
+  compilerLabel: string;
 }
 
 export interface AccountConfig {

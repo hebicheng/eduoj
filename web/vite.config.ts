@@ -34,6 +34,7 @@ export default defineConfig({
       '/api/ranking': { target: 'http://localhost:8081', changeOrigin: true },
       '/api/search': { target: 'http://localhost:8081', changeOrigin: true },
       '/api/system': { target: 'http://localhost:8081', changeOrigin: true },
+      '/api/languages': { target: 'http://localhost:8081', changeOrigin: true },
     },
   },
 });

@@ -14,7 +14,9 @@ import { api } from '../../shared/api';
 import { Button, Badge, diffName } from '../../shared/ui';
 import type { Difficulty, Problem, Testcase, TestcaseEntry } from '../../shared/types';
 import { MarkdownToolbarEditor, CodeEditor, TagInput } from '../../shared/ui';
-import { DEFAULT_FUNCTION_TEMPLATES, FUNCTION_LANG_LABELS, ALL_JUDGER_LANGS } from './functionTemplates';
+import { DEFAULT_FUNCTION_TEMPLATES } from './functionTemplates';
+import { getLanguageKeys, judgerKeyToMonaco, toDisplayKey } from './utils/code';
+import { useLanguageCatalog } from './hooks/useLanguageCatalog';
 import { FormField } from './components/problemManageCells';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
@@ -57,8 +59,21 @@ interface EditForm {
   testcaseId: string | null;
 }
 
-const ALL_LANGS = ['c', 'cpp17', 'java17', 'python3', 'go'] as const;
-const LANG_LABELS: Record<string, string> = { c: 'C (gcc c11)', cpp17: 'C++17 (g++)', java17: 'Java 21', python3: 'Python 3', go: 'Go' };
+/** 集合语义字符串数组（顺序无关）：语言、标签等勾选型字段 */
+function sameStringSet(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const set = new Set(a);
+  return b.every((x) => set.has(x));
+}
+
+/** 表单脏比较：集合语义字段（allowedLanguages/tags）忽略顺序；
+ *  其余字段 JSON 比较（samples/hints 等顺序有意义，保持敏感）。 */
+function formsEqual(a: EditForm, b: EditForm): boolean {
+  if (!sameStringSet(a.allowedLanguages, b.allowedLanguages)) return false;
+  if (!sameStringSet(a.tags, b.tags)) return false;
+  const strip = ({ allowedLanguages: _l, tags: _t, ...rest }: EditForm) => rest;
+  return JSON.stringify(strip(a)) === JSON.stringify(strip(b));
+}
 
 const EMPTY_FORM: EditForm = {
   id: '',
@@ -76,7 +91,7 @@ const EMPTY_FORM: EditForm = {
   constraints: '',
   timeLimitMs: 1000,
   memoryLimitMb: 256,
-  allowedLanguages: [...ALL_LANGS],
+  allowedLanguages: [...getLanguageKeys()],
   checkerType: 'standard',
   spjCode: '',
   spjLanguage: 'cpp17',
@@ -122,6 +137,7 @@ const ProblemEditorImpl = ({
   showBottomActions = true,
   onSavingChange,
   onDirtyChange,
+  onLoadError,
 }: {
   problemId: string | null;
   active?: boolean;
@@ -133,6 +149,8 @@ const ProblemEditorImpl = ({
   showBottomActions?: boolean;
   onSavingChange?: (saving: boolean) => void;
   onDirtyChange?: (dirty: boolean) => void;
+  /** 题目加载失败（404 等）上报父级，由页面渲染统一 404 视图 */
+  onLoadError?: (error: unknown) => void;
 }, ref: ForwardedRef<ProblemEditorHandle>) => {
   const emptyFormForCreate = (): EditForm => ({
     ...EMPTY_FORM,
@@ -145,14 +163,18 @@ const ProblemEditorImpl = ({
           : createContext.sourceContextType === 'homework' ? '作业内创建' : '活动内创建')
       : EMPTY_FORM.source,
     samples: [{ input: '', output: '' }],
-    allowedLanguages: [...ALL_LANGS],
+    allowedLanguages: [...getLanguageKeys()],
     hints: [],
     templates: {},
   });
+  // 语言目录来自后端 GET /api/languages，接口返回后自动重渲染下拉/勾选项
+  const languages = useLanguageCatalog();
   const [form, setForm] = useState<EditForm>(() => emptyFormForCreate());
   // 已保存的表单快照：form 与之比较得到 dirty（仅编辑态存在；新建态为 null）
   const [savedForm, setSavedForm] = useState<EditForm | null>(null);
   const [testcase, setTestcase] = useState<Testcase | null>(null);
+  /** 已保存的测试点条目基准（与当前 tcEntries 比较，驱动测试点相关 dirty） */
+  const [tcSavedEntries, setTcSavedEntries] = useState<Partial<TestcaseEntry>[] | null>(null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [tcEntries, setTcEntries] = useState<Partial<TestcaseEntry>[]>([]);
@@ -162,15 +184,18 @@ const ProblemEditorImpl = ({
   const isEditingExisting = Boolean(problemId);
   const lockPracticeMode = isEditingExisting || createContext?.sourceContextType === 'contest';
   // 表单 dirty：与已保存快照比较（仅编辑态存在）；testcaseId 等字段变化也计入，提示用户保存后才会写回后端
-  const formDirty = Boolean(isEditingExisting && savedForm && JSON.stringify(form) !== JSON.stringify(savedForm));
+  const formDirty = Boolean(isEditingExisting && savedForm && !formsEqual(form, savedForm));
+  // 测试点 dirty：样例勾选/分值/条目修改计入（tcEntries 不在 form 里，需单独比较）
+  const tcDirty = Boolean(isEditingExisting && tcSavedEntries && JSON.stringify(tcEntries) !== JSON.stringify(tcSavedEntries));
+  const dirty = formDirty || tcDirty;
 
   useEffect(() => {
     onSavingChange?.(saving);
   }, [onSavingChange, saving]);
 
   useEffect(() => {
-    onDirtyChange?.(formDirty);
-  }, [onDirtyChange, formDirty]);
+    onDirtyChange?.(dirty);
+  }, [onDirtyChange, dirty]);
 
   useEffect(() => {
     if (!active) return;
@@ -178,7 +203,7 @@ const ProblemEditorImpl = ({
     setSpjTestResult(null);
     if (problemId) {
       api.getProblem(problemId).then((p) => {
-        const allowed = p.allowedLanguages?.length ? [...p.allowedLanguages] : [...ALL_LANGS];
+        const allowed = p.allowedLanguages?.length ? [...p.allowedLanguages] : [...getLanguageKeys()];
         const templates = normalizeTemplates(p.functionTemplates, allowed);
         const defaultLang = pickDefaultLang(templates, allowed[0] ?? 'cpp17');
         const current = templates[defaultLang] ?? { skeleton: '', wrapperPre: '', wrapperPost: '' };
@@ -226,7 +251,21 @@ const ProblemEditorImpl = ({
           api.getContestManage(createContext.sourceContextId).then((contest) => {
             const ref = contest.problems.find((item) => item.problemId === p.id);
             if (ref?.label) {
-              setForm((current) => current.id === p.id ? { ...current, displayIndex: ref.label } : current);
+              const patch = (current: EditForm) => current.id === p.id ? { ...current, displayIndex: ref.label } : current;
+              setForm(patch);
+              setSavedForm((prev) => (prev ? patch(prev) : prev));
+            }
+          }).catch(() => {});
+        }
+        // 作业/考试：从活动题目列表补题号（与比赛对称；活动复制题的 displayIndex 为空）
+        if ((createContext?.sourceContextType === 'homework' || createContext?.sourceContextType === 'exam')
+            && createContext.sourceContextId && !nextForm.displayIndex) {
+          api.listAssignmentProblems(createContext.sourceContextId).then((list) => {
+            const ref = list.find((item) => item.problemId === p.id);
+            if (ref?.label) {
+              const patch = (current: EditForm) => current.id === p.id ? { ...current, displayIndex: ref.label } : current;
+              setForm(patch);
+              setSavedForm((prev) => (prev ? patch(prev) : prev));
             }
           }).catch(() => {});
         }
@@ -234,17 +273,23 @@ const ProblemEditorImpl = ({
           api.getTestcase(p.testcaseId).then((tc) => {
             setTestcase(tc);
             setTcEntries(tc.entries.map((e) => ({ ...e })));
-          }).catch(() => { setTestcase(null); setTcEntries([]); });
+            setTcSavedEntries(tc.entries.map((e) => ({ ...e })));
+          }).catch(() => { setTestcase(null); setTcEntries([]); setTcSavedEntries(null); });
         } else {
           setTestcase(null);
           setTcEntries([]);
+          setTcSavedEntries(null);
         }
+      }).catch((e) => {
+        // 题目不存在/无权限等：上报父级渲染统一 404 视图（此前未捕获 rejection）
+        onLoadError?.(e);
       });
     } else {
       setForm(emptyFormForCreate());
       setSavedForm(null);
       setTestcase(null);
       setTcEntries([]);
+      setTcSavedEntries(null);
     }
   }, [active, createContext?.displayIndex, createContext?.practiceMode, createContext?.sourceContextId, createContext?.sourceContextType, createContext?.title, problemId]);
 
@@ -257,6 +302,7 @@ const ProblemEditorImpl = ({
       setForm((f) => ({ ...f, testcaseId: tc.id }));
       setTestcase(tc);
       setTcEntries(tc.entries.map((e) => ({ ...e })));
+      setTcSavedEntries(tc.entries.map((e) => ({ ...e })));
       toast('success', `已上传测试数据：${tc.caseCount} 个测试点`);
     } catch (e) {
       toast('error', `上传失败：${e instanceof Error ? e.message : String(e)}`);
@@ -385,8 +431,9 @@ const ProblemEditorImpl = ({
         });
       }
       toast('success', problemId ? '题目已更新' : '题目已创建');
-      // 保存成功后更新快照，清空 dirty
+      // 保存成功后更新快照，清空 dirty（含测试点条目基准）
       setSavedForm(structuredClone(form));
+      setTcSavedEntries(tcEntries.map((e) => ({ ...e })));
       // 新标签提示：不在标签库（待审核）的标签将在审核通过后生效
       if (tags.length) {
         api.listTagCandidates()
@@ -479,17 +526,17 @@ const ProblemEditorImpl = ({
         </FormField>
         <FormField label="允许的编程语言">
           <div className="flex gap-10 flex-wrap">
-            {ALL_LANGS.map((lang) => (
-              <label key={lang} className="switch-row">
-                <input type="checkbox" checked={form.allowedLanguages.includes(lang)}
+            {languages.map((lang) => (
+              <label key={lang.key} className="switch-row" title={lang.compilerLabel}>
+                <input type="checkbox" checked={form.allowedLanguages.includes(lang.key)}
                   onChange={() => setForm((f) => ({
                     ...f,
-                    allowedLanguages: f.allowedLanguages.includes(lang)
-                      ? f.allowedLanguages.filter((l) => l !== lang)
-                      : [...f.allowedLanguages, lang],
+                    allowedLanguages: f.allowedLanguages.includes(lang.key)
+                      ? f.allowedLanguages.filter((l) => l !== lang.key)
+                      : [...f.allowedLanguages, lang.key],
                   }))} />
                 <span className="switch-knob" />
-                <span className="t-sm">{LANG_LABELS[lang]}</span>
+                <span className="t-sm">{lang.displayName}</span>
               </label>
             ))}
           </div>
@@ -711,7 +758,7 @@ const ProblemEditorImpl = ({
 
         {form.type === 'function' ? (() => {
           const templateLangs = form.allowedLanguages.filter(
-            (l) => ALL_LANGS.includes(l as typeof ALL_LANGS[number]));
+            (l) => languages.some((lang) => lang.key === l));
           return (
             <>
               <h4 className="edit-section-title">函数题模板</h4>
@@ -742,7 +789,7 @@ const ProblemEditorImpl = ({
                             functionWrapperPost: next.wrapperPost,
                           };
                         })}>
-                        {FUNCTION_LANG_LABELS[l] ?? l}
+                        {toDisplayKey(l)}
                         {filled ? <i className="dot-filled" title="已配置" /> : null}
                       </button>
                     );
@@ -909,9 +956,7 @@ const pickDefaultLang = (
   return withContent.length > 0 ? withContent[0][0] : fallback;
 };
 
-const monacoLanguage = (judgerKey: string): string => {
-  return ({ cpp17: 'cpp', c: 'c', java17: 'java', python3: 'python', go: 'go' })[judgerKey] ?? 'plaintext';
-};
+const monacoLanguage = (judgerKey: string): string => judgerKeyToMonaco(judgerKey);
 
 const miniEditorOptions = {
   minimap: { enabled: false },

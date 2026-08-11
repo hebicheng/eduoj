@@ -3,9 +3,9 @@ package compiler
 import "testing"
 
 func TestJavaCommandUsesMainAndClassArchive(t *testing.T) {
-	lang, err := NewRegistry().Get("java17")
+	lang, err := NewRegistry().Get("java21")
 	if err != nil {
-		t.Fatalf("get java17: %v", err)
+		t.Fatalf("get java21: %v", err)
 	}
 
 	if got := lang.SourceFileName("sub-1"); got != "Main.java" {

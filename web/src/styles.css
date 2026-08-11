@@ -230,10 +230,8 @@
 .tag-input{position:relative;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:10px;background:#fff;min-height:38px;cursor:text;transition:border-color .12s,box-shadow .12s}
 .tag-input:focus-within{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
 .tag-input .tag{height:24px;min-height:24px;padding:0 6px 0 9px}
-.tag-input .tag.pending{border:1px dashed #e8920c;color:#e8920c;background:#fff8ec}
-.tag-input .tag.rejected{border:1px dashed #e5484d;color:#e5484d;background:#fdf0f0}
-.tag-input .tag-flag{width:6px;height:6px;border-radius:50%;background:#e8920c;flex:none}
-.tag-input .tag-flag.rejected{background:#e5484d}
+.tag.pending{border:1px dashed #e8920c;color:#e8920c;background:#fff8ec}
+.tag.rejected{border:1px dashed #e5484d;color:#e5484d;background:#fdf0f0}
 .tag-input .tag-x{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;border:none;background:transparent;color:inherit;opacity:.55;cursor:pointer;padding:0;margin-left:1px}
 .tag-input .tag-x:hover{opacity:1;background:rgba(0,0,0,.1)}
 
@@ -379,14 +377,13 @@
 .notif-hd{display:flex;align-items:center;justify-content:space-between;width:100%}
 .notif-hd .title-row{display:flex;align-items:center;gap:8px}
 .notif-badge{font-size:11px;font-weight:700;color:var(--brand-ink);background:var(--brand-soft);padding:2px 8px;border-radius:999px}
-.notif-list{display:flex;flex-direction:column}
-.notif-item{display:flex;gap:12px;padding:14px 18px;border:0;border-bottom:1px solid var(--line);background:#fff;text-align:left;width:100%;transition:.15s;cursor:pointer}
-.notif-item:last-child{border-bottom:0}
+.notif-list{display:flex;flex-direction:column;gap:8px;padding:8px}
+.notif-item{display:flex;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:#fff;text-align:left;width:100%;transition:.15s;cursor:pointer}
 .notif-item:hover{background:var(--panel-2)}
 .notif-item.unread{background:linear-gradient(180deg,rgba(99,102,241,.04),rgba(99,102,241,.07))}
 .notif-item.unread .rich-text{color:var(--ink)}
 /* 条目消失动画（点击/全部已读后折叠淡出） */
-.notif-item.leaving{opacity:0;transform:translateX(8px);max-height:0;padding-top:0;padding-bottom:0;border-bottom-width:0;transition:opacity .25s ease,transform .25s ease,max-height .3s ease,padding .3s ease,border-width .3s ease}
+.notif-item.leaving{opacity:0;transform:translateX(8px);max-height:0;padding-top:0;padding-bottom:0;border-width:0;transition:opacity .25s ease,transform .25s ease,max-height .3s ease,padding .3s ease,border-width .3s ease}
 /* 抽屉空态：图标 + 文案 + 引导按钮 */
 .notif-empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:44px 20px;text-align:center;color:var(--ink-2)}
 .notif-empty p{margin:0 0 6px}
@@ -753,10 +750,6 @@ span.identity-pill{cursor:default;background:#f7f8fa;border-color:var(--border);
 .right-doc-tabs .tab-close{margin-left:2px;width:18px;height:18px;border-radius:5px;display:grid;place-items:center;color:var(--ink-3)}
 .right-doc-tabs .tab-close:hover{background:#eef0f2;color:var(--ink)}
 .right-doc-tabs .tab-close svg{width:12px;height:12px}
-.lang-sel{position:relative;display:flex;align-items:center;border:1px solid var(--border);background:#fff;padding:0;border-radius:9px;font-size:13px;font-weight:650;color:var(--ink)}
-.lang-sel:hover{background:var(--panel-2)}
-.lang-sel select{appearance:none;border:0;background:transparent;outline:0;cursor:pointer;width:100%;height:100%;padding:7px 32px 7px 12px;font-size:13px;font-weight:650;color:var(--ink);font-family:inherit}
-.lang-sel::after{content:"";position:absolute;right:10px;top:50%;transform:translateY(-50%);width:14px;height:14px;pointer-events:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238b9199' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:center}
 .theme-toggle{display:flex;align-items:center;gap:2px;background:#eef0f2;border:1px solid var(--border);border-radius:9px;padding:2px}
 .theme-toggle button{font-size:12px;font-weight:650;color:var(--ink-2);border-radius:7px;padding:5px 9px}
 .theme-toggle button.active{background:#fff;color:var(--brand-ink);box-shadow:var(--shadow-xs)}
@@ -1314,11 +1307,13 @@ span.identity-pill{cursor:default;background:#f7f8fa;border-color:var(--border);
 .course-card .title-row::before{content:"";width:4px;height:17px;border-radius:2px;background:linear-gradient(180deg,#6d72ff,#4b4fd6);flex:none}
 .course-card h3{font-size:16px;font-weight:750;margin:0;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* 课程封面选择器（16:9 预览 + 封面池网格） */
-.cover-picker{display:flex;gap:16px;align-items:flex-start}
-.cover-preview{width:320px;max-width:100%;aspect-ratio:16/9;border-radius:12px;border:1px dashed var(--border);overflow:hidden;background:var(--panel-2);flex:none}
+.cover-picker{display:flex;gap:20px;align-items:flex-start}
+.cover-preview{width:340px;max-width:100%;aspect-ratio:16/9;border-radius:12px;border:1px dashed var(--border);overflow:hidden;background:var(--panel-2);flex:none;box-shadow:0 1px 4px rgba(20,24,40,.06)}
 .cover-preview img{width:100%;height:100%;object-fit:cover;display:block}
 .cover-empty{display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;height:100%;color:var(--ink-3);font-size:12.5px}
-.cover-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.cover-actions{display:flex;flex-direction:column;align-items:flex-start;gap:10px;min-width:0}
+.cover-action-row{display:flex;flex-wrap:wrap;gap:8px}
+.cover-hint{font-size:12px;color:var(--ink-3);line-height:1.5}
 .cover-pool-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-height:420px;overflow-y:auto}
 .cover-pool-grid button{border:2px solid transparent;border-radius:10px;overflow:hidden;padding:0;cursor:pointer;aspect-ratio:16/9;background:var(--panel-2);transition:border-color .12s}
 .cover-pool-grid button:hover{border-color:var(--brand-soft)}
@@ -1753,6 +1748,12 @@ span.identity-pill{cursor:default;background:#f7f8fa;border-color:var(--border);
 .select-menu-option:hover{background:var(--panel-2);color:var(--ink)}
 .select-menu-option.selected{color:var(--brand-ink);background:var(--brand-soft)}
 .select-menu-option:disabled{cursor:not-allowed;opacity:.55;background:transparent;color:var(--ink-3)}
+
+/* compact 变体：编辑器工具栏（solve 页语言选择）等紧凑场景 */
+.select-menu.compact{width:auto}
+.select-menu.compact .select-menu-trigger{height:32px;padding:0 9px;border-radius:8px;background:#fff;font-size:13px}
+.select-menu.compact .select-menu-value{font-weight:650;color:var(--ink)}
+.select-menu.compact .select-menu-list{min-width:150px;max-height:280px;overflow-y:auto}
 
 
 /* Secure exam workspace */

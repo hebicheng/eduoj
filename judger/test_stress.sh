@@ -2,7 +2,7 @@
 # Concurrency and soak tests for oj-judger.
 # Usage:
 #   JUDGER_URL=http://server:5090 JUDGER_TOKEN=... ./test_stress.sh
-#   STRESS_TOTAL=200 STRESS_CONCURRENCY=8 STRESS_LANGS=cpp17,python3,java17,go ./test_stress.sh
+#   STRESS_TOTAL=200 STRESS_CONCURRENCY=8 STRESS_LANGS=cpp17,python3,java21,go ./test_stress.sh
 #   SOAK_SECONDS=600 STRESS_TOTAL=40 STRESS_CONCURRENCY=4 ./test_stress.sh
 
 set -uo pipefail
@@ -17,7 +17,7 @@ RUN_ID="stress-$(date +%s)-$$"
 TC_ID="tc-$RUN_ID"
 STRESS_TOTAL="${STRESS_TOTAL:-100}"
 STRESS_CONCURRENCY="${STRESS_CONCURRENCY:-8}"
-STRESS_LANGS="${STRESS_LANGS:-cpp17,python3,java17,go}"
+STRESS_LANGS="${STRESS_LANGS:-cpp17,python3,java21,go}"
 SOAK_SECONDS="${SOAK_SECONDS:-0}"
 
 if ! [ "$STRESS_TOTAL" -gt 0 ] 2>/dev/null; then
@@ -43,7 +43,7 @@ a, b = map(int, input().split())
 print(a + b)
 PY
             ;;
-        java17)
+        java21)
             cat <<'JAVA'
 import java.util.Scanner;
 public class Main {
@@ -75,7 +75,7 @@ GO
 
 memory_for_lang() {
     case "$1" in
-        java17) echo 512 ;;
+        java21) echo 512 ;;
         go) echo 384 ;;
         python3) echo 320 ;;
         *) echo 256 ;;
@@ -85,7 +85,7 @@ memory_for_lang() {
 time_for_lang() {
     case "$1" in
         go) echo 5000 ;;
-        java17) echo 4000 ;;
+        java21) echo 4000 ;;
         python3) echo 3000 ;;
         *) echo 2000 ;;
     esac

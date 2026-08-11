@@ -8,11 +8,14 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError, api } from '../shared/api';
 import { session } from '../shared/auth';
-import { AppShell, Button, EmptyState, RichText, Toasts } from '../shared/ui';
+import { AppShell, Button, RichText, Toasts } from '../shared/ui';
+import { LoadingIndicator } from '../shared/components/LoadingIndicator';
+import { ResourceNotFound } from '../shared/components/ResourceNotFound';
 import {
   StudentDashboard,
 } from '../features/dashboard';
 import { ProblemsPage, ProblemSolvePage, TeacherProblemsPage, AdminProblemsPage, SuperProblemsPage, ProblemEditPage } from '../features/problems';
+import { setLanguageCatalog } from '../features/problems/utils/languageCatalog';
 import { ContestsPage, ContestDetailPage, AdminContestsPage, ContestEditPage } from '../features/contests';
 import { CourseListPage, CourseBrowsePage, CourseDetailPage, SuperCoursesPage, TeacherCoursesPage, AssignmentDetailPage, CourseExamDetailPage, CourseEditPage, AssignmentEditPage } from '../features/courses';
 import { SuperUsersPage } from '../features/users';
@@ -77,6 +80,12 @@ export function App() {
     return () => window.removeEventListener(SITE_CHANGED_EVENT, refreshSite);
   }, []);
 
+  // 语言目录：全站语言下拉/语法高亮的唯一来源，拉一次写入本地目录缓存；
+  // 失败时沿用内置兜底目录，不阻塞渲染（见 features/problems/utils/languageCatalog.ts）
+  useEffect(() => {
+    api.languages().then(setLanguageCatalog).catch(() => {});
+  }, []);
+
   // 网站图标：随配置立即生效（未配置回退默认 /favicon.svg）
   useEffect(() => {
     const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
@@ -111,7 +120,7 @@ export function App() {
     });
   };
 
-  if (!authChecked) return <EmptyState title="正在进入 EduOJ" detail="正在校验登录状态。" />;
+  if (!authChecked) return <RouteLoading />;
 
   // 维护模式：所有页面（含登录页）非超管一律显示维护公告；超管登录后可在系统设置关闭
   if (site?.maintenance && (!currentUser || !(currentUser.roles ?? []).includes('super'))) {
@@ -229,7 +238,7 @@ export function App() {
         </>
       );
     }
-    return <EmptyState title="正在进入 EduOJ" detail="未登录，正在跳转到登录页。" />;
+    return <RouteLoading />;
   }
 
   // 2. 课程相关页面(课程详情、作业详情、考试详情)
@@ -528,17 +537,12 @@ function PermissionDenied({ capability }: { capability: Capability }) {
 }
 
 function NotFoundPage() {
-  return (
-    <CardLike>
-      <ShieldAlertIcon />
-      <h2>页面不存在</h2>
-      <p>当前地址没有对应页面。请检查链接，或返回首页、题库继续操作。</p>
-      <div style={{ display: 'flex', gap: 12 }}>
-        <a className="btn btn-ghost" href="/">返回首页</a>
-        <a className="btn btn-primary" href="/problems">返回题库</a>
-      </div>
-    </CardLike>
-  );
+  return <ResourceNotFound />;
+}
+
+/** 路由切换/登录校验的轻量加载态：仅居中小转圈，避免大卡片闪烁干扰。 */
+function RouteLoading() {
+  return <LoadingIndicator />;
 }
 
 function LoginPage({ onLogin, toast, site }: {

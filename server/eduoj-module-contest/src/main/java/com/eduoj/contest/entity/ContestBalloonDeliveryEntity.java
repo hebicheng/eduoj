@@ -7,7 +7,7 @@ import lombok.Data;
 
 import java.time.OffsetDateTime;
 
-/** 比赛发气球确认状态表（V13__contest_balloon_deliveries.sql）。 */
+/** 比赛发气球确认状态表（已并入 V1__init_schema.sql 基线）。 */
 @Data
 @TableName("contest_balloon_deliveries")
 public class ContestBalloonDeliveryEntity {

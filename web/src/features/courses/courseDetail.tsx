@@ -5,6 +5,7 @@ import { AnnouncementList, AnnouncementDetailModal } from '../../shared/componen
 import type { AnnouncementListItem } from '../../shared/components/AnnouncementList';
 import { Badge, Button, Card, CardHeader, EmptyState, Modal, RichText } from '../../shared/ui';
 import { FavoriteButton } from '../../shared/components/FavoriteButton';
+import { ResourceNotFound } from '../../shared/components/ResourceNotFound';
 import { assignmentStatusMeta, courseStatusMeta } from './components/courseManageCells';
 import type { Assignment, Course, CourseAnnouncement, CourseStats, User } from '../../shared/types';
 
@@ -90,7 +91,7 @@ export function CourseDetailPage({ user, toast, courseId }: { user: User; toast:
   useEffect(() => { load(); }, [user, courseId]);
 
   if (notFound) {
-    return <EmptyState title="课程不存在或未加入" detail="请联系课程教师获取加课码。" />;
+    return <ResourceNotFound title="课程不存在或未加入" detail="请联系课程教师获取加课码，或检查链接是否正确。" backHref="/courses/browse" backLabel="返回课程列表" />;
   }
   if (!course) return <div className="muted" style={{ padding: 40 }}>加载中…</div>;
 

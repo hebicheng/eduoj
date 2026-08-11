@@ -67,6 +67,8 @@ public class SecurityConfig {
                                 "/api/auth/sso/**", "/api/auth/2fa/verify",
                                 "/api/users/me/email/confirm",
                                 "/api/system/public",
+                                // 语言目录：前端下拉/高亮的唯一来源，未登录浏览题目也需要
+                                "/api/languages",
                                 "/actuator/health",
                                 "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
                         .permitAll()

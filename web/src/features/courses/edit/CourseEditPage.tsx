@@ -1,7 +1,7 @@
 import { ArrowLeft, Info, Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type PageResult } from '../../../shared/api';
-import { currentAppRoute, navigate } from '../../../shared/lib/router';
+import { currentAppRoute, forceNavigate, navigate } from '../../../shared/lib/router';
 import { useLeaveGuard } from '../../../shared/hooks/useLeaveGuard';
 import { Badge, Button, ConfirmDialog, EmptyState } from '../../../shared/ui';
 import type { Assignment, Course, CourseAnnouncement, CourseMember, User } from '../../../shared/types';
@@ -9,6 +9,7 @@ import { courseStatusMeta } from '../components/courseManageCells';
 import { AnnouncementManagePanel } from '../../../shared/components/AnnouncementManagePanel';
 import { CreateFirstCard } from '../../../shared/components/CreateFirstCard';
 import { FirstRunGuide } from '../../../shared/components/FirstRunGuide';
+import { ResourceNotFound } from '../../../shared/components/ResourceNotFound';
 import { AssignmentListPanel } from './components/AssignmentListPanel';
 import { BasicCourseForm } from './components/BasicCourseForm';
 import { CourseEditTabs } from './components/CourseEditTabs';
@@ -167,7 +168,7 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
   };
 
   if (loading) return <EmptyState title="正在加载课程" detail="正在读取课程信息。" />;
-  if (!draft) return <EmptyState title="课程不存在" detail="请返回课程列表检查链接是否正确。" />;
+  if (!draft) return <ResourceNotFound title="课程不存在" detail="课程可能已被删除，或链接不正确。" backHref={superMode ? '/super/courses' : '/teacher/courses'} backLabel="返回课程列表" />;
 
   const status = courseStatusMeta(course?.status ?? 'draft');
   const backPath = superMode ? '/super/courses' : '/teacher/courses';
@@ -302,7 +303,7 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
         onConfirm={() => {
           const target = leaveTarget;
           setLeaveTarget(null);
-          if (target) navigate(target);
+          if (target) forceNavigate(target);
         }}
       />
     </div>

@@ -292,7 +292,7 @@ public class Main {
         System.out.println(a + b);
     }
 }"""
-r = judge(java_ac, "java17", "tc-debug-001", "java-ac-001", timeLimitMs=2000, memoryLimitMb=512)
+r = judge(java_ac, "java21", "tc-debug-001", "java-ac-001", timeLimitMs=2000, memoryLimitMb=512)
 if r.get("httpCode"):
     fail(f"Java → HTTP {r['httpCode']}")
 else:

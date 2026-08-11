@@ -13,6 +13,7 @@ export type StandingRow = {
   cls: string;
   tone: string;
   avatar: string;
+  avatarUrl?: string;
   solved: number;
   penalty: number;
   totalScore: number;
@@ -68,6 +69,7 @@ export function mapStandingBoard(board: ContestStandingBoard | null | undefined,
       cls: row.className || '',
       tone: TONES[index % TONES.length],
       avatar: row.avatarText || displayName(row).slice(0, 1) || '?',
+      avatarUrl: row.avatarUrl || undefined,
       solved: row.solved ?? 0,
       penalty: row.penalty ?? 0,
       totalScore: row.totalScore ?? 0,

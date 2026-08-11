@@ -1,8 +1,10 @@
 import { ArrowLeft, Loader2, Save } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Card, ConfirmDialog, EmptyState } from '../../shared/ui';
-import { navigate } from '../../shared/lib/router';
+import { forceNavigate, navigate } from '../../shared/lib/router';
 import { useLeaveGuard } from '../../shared/hooks/useLeaveGuard';
+import { isNotFoundError } from '../../shared/api';
+import { ResourceNotFound } from '../../shared/components/ResourceNotFound';
 import type { User } from '../../shared/types';
 import { ProblemEditor, type ProblemEditorHandle } from './ProblemEditor';
 import {
@@ -41,6 +43,8 @@ export function ProblemEditPage({
   // 表单 dirty（由 ProblemEditor 计算并通过 onDirtyChange 上报）
   const [dirty, setDirty] = useState(false);
   const [leaveTarget, setLeaveTarget] = useState<string | null>(null);
+  /** 题目加载 404：渲染统一 404 视图 */
+  const [notFound, setNotFound] = useState(false);
   const ctxType = createContext?.sourceContextType;
   const isContestProblem = ctxType === 'contest' && Boolean(createContext?.sourceContextId);
   const isCourseProblem = (ctxType === 'homework' || ctxType === 'exam') && Boolean(createContext?.sourceContextId);
@@ -79,6 +83,9 @@ export function ProblemEditPage({
   };
 
   if (!user) return <EmptyState title="未登录" detail="请先登录后再编辑题目。" />;
+  if (notFound) {
+    return <ResourceNotFound title="题目不存在" detail="题目可能已被删除，或链接不正确。" backHref={`/${scope}/problems`} backLabel="返回题库" />;
+  }
 
   return (
     <div className="problem-editor-page">
@@ -136,6 +143,7 @@ export function ProblemEditPage({
           showBottomActions={false}
           onSavingChange={setSaving}
           onDirtyChange={setDirty}
+          onLoadError={(e) => { if (isNotFoundError(e)) setNotFound(true); }}
         />
       </Card>
 
@@ -149,7 +157,7 @@ export function ProblemEditPage({
         onConfirm={() => {
           const target = leaveTarget;
           setLeaveTarget(null);
-          if (target) navigate(target);
+          if (target) forceNavigate(target);
         }}
       />
     </div>

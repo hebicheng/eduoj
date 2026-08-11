@@ -9,6 +9,7 @@ public record ContestBalloonView(
         Long userId,
         String username,
         String realName,
+        String avatarUrl,        // 用户头像图片 URL；无头像为 null（前端回退文字头像）
         String problemId,        // 形如 "P123"
         String problemLabel,     // A / B / C ...
         String color,            // 气球颜色 hex；未配置为 null

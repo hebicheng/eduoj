@@ -42,6 +42,8 @@ import type { ComponentProps } from 'react';
 import { api, ApiError } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
 import { Avatar, Badge, Button, EmptyState, Modal, verdictTone } from '../../shared/ui';
+import { ResourceNotFound } from '../../shared/components/ResourceNotFound';
+import { SelectMenu } from '../../shared/components/SelectMenu';
 import type { ContestProblemListItem, Problem, ProblemSolveEnvelope, Submission, User } from '../../shared/types';
 import { problemPublicCode } from '../../shared/lib/problemIdentity';
 
@@ -52,7 +54,7 @@ import {
   judgeStatusName,
   verdictClass,
 } from './utils/format';
-import { defaultCode, JUDGER_KEY_MAP, toJudgerKey, toDisplayKey } from './utils/code';
+import { defaultCode, toJudgerKey, toDisplayKey, getLanguageKeys } from './utils/code';
 import { problemHref, problemListHref, submissionProblemHref, normalizeProblemMode, problemContextNote, apiContextType } from './utils/routing';
 import { resultSummary, visibleSampleCases } from './utils/submission';
 import { CONSOLE_DEFAULT_HEIGHT, CONSOLE_MIN_HEIGHT, EDITOR_MIN_HEIGHT } from './utils/constants';
@@ -82,7 +84,7 @@ function resolveEditorBootstrap(
   draft?: { language: string; code: string } | null,
 ) {
   if (draft?.code != null && draft.language) {
-    return { language: draft.language, code: draft.code };
+    return { language: toDisplayKey(draft.language), code: draft.code };
   }
   let language = preferredLanguage || 'C++17';
   if (problem.type === 'function' && problem.functionTemplates) {
@@ -549,7 +551,7 @@ export function ProblemSolvePage({
       api.saveProblemDraft(problem.id, {
         contextType: apiMode === 'public' ? undefined : apiMode,
         contextId: contextId,
-        language,
+        language: toJudgerKey(language),
         code: currentCode,
       }).then(() => {
         setDraftSavedAt(new Date().toISOString());
@@ -873,11 +875,14 @@ export function ProblemSolvePage({
   // 加载失败（题不存在/权限不足等）显示具体错误，避免未捕获 Promise rejection
   if (loadError) {
     const isNotFound = loadError.status === 404;
+    if (isNotFound) {
+      return <ResourceNotFound title="题目不存在" detail={`找不到 ID 为 ${problemId} 的题目，请检查链接是否正确。`} backHref={contextListHref} backLabel={contextListLabel} />;
+    }
     return (
       <div className="flex col gap-12 items-center">
         <EmptyState
-          title={isNotFound ? '题目不存在' : '加载失败'}
-          detail={isNotFound ? `找不到 ID 为 ${problemId} 的题目，请检查链接是否正确。` : `${loadError.message || '请稍后重试或返回题库'}.`}
+          title="加载失败"
+          detail={`${loadError.message || '请稍后重试或返回题库'}.`}
         />
         <a className="btn btn-primary" href={contextListHref}>{contextListLabel}</a>
       </div>
@@ -888,7 +893,7 @@ export function ProblemSolvePage({
   // ── 函数题语言过滤 ──
   const isFunction = problem.type === 'function';
   const functionLangs = isFunction && problem.functionTemplates ? Object.keys(problem.functionTemplates) : [];
-  const allowedLanguages: string[] = isFunction ? functionLangs : (problem.allowedLanguages || ['c', 'cpp17', 'java17', 'python3']);
+  const allowedLanguages: string[] = isFunction ? functionLangs : (problem.allowedLanguages || getLanguageKeys());
 
   // ── 派生显示数据 ──
   const contextStatus = envelope?.myState?.contextStatus;
@@ -1178,14 +1183,12 @@ export function ProblemSolvePage({
               </div>
               {rightTab === 'editor' && !isBlank ? (
                 <>
-                  <label className="lang-sel">
-                    <select value={language} onChange={(event) => updateLanguage(event.target.value)}>
-                      {allowedLanguages.map((key) => {
-                        const display = JUDGER_KEY_MAP[key] ? key : toDisplayKey(key);
-                        return <option key={key}>{display}</option>;
-                      })}
-                    </select>
-                  </label>
+                  <SelectMenu
+                    className="compact"
+                    value={toJudgerKey(language)}
+                    options={allowedLanguages.map((key) => ({ value: key, label: toDisplayKey(key) }))}
+                    onChange={(key) => updateLanguage(toDisplayKey(key))}
+                  />
                   <div className="theme-toggle" aria-label="编辑器主题">
                     <button className={theme === 'dark' ? 'active' : ''} onClick={() => setTheme('dark')}>深色</button>
                     <button className={theme === 'light' ? 'active' : ''} onClick={() => setTheme('light')}>浅色</button>

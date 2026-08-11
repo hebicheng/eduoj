@@ -9,6 +9,8 @@ import com.eduoj.common.error.ErrorCode;
 import com.eduoj.common.security.ContextPolicy;
 import com.eduoj.common.security.ProblemSolveContextResult;
 import com.eduoj.judge.config.JudgeProperties;
+import com.eduoj.judge.lang.LanguageCatalog;
+import com.eduoj.judge.lang.LanguageNormalizer;
 import com.eduoj.judge.service.JudgerClient;
 import com.eduoj.problem.entity.ProblemEntity;
 import com.eduoj.problem.mapper.ProblemMapper;
@@ -151,6 +153,7 @@ public class SubmissionService {
         if (problem == null) {
             throw ApiException.notFound("题目不存在");
         }
+        validateLanguage(problem, language);
         ProblemSolveContextResult solveResult = contextResolver.resolveForSolve(userId, problemId, contextType, contextId);
         ContextPolicy policy = solveResult.getPolicy();
         if (!policy.isCanSubmit()) {
@@ -215,6 +218,7 @@ public class SubmissionService {
         if (problem == null) {
             throw ApiException.notFound("题目不存在");
         }
+        validateLanguage(problem, language);
         if ("blank".equals(problem.getType())) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "填空题不支持控制台运行");
         }
@@ -303,7 +307,7 @@ public class SubmissionService {
             JudgerClient.JudgeResult report = judgerClient.runSync(
                     runId,
                     runCode,
-                    mapLanguage(language),
+                    LanguageNormalizer.normalize(language),
                     runTestcases,
                     checker,
                     spjLanguageVar,
@@ -691,7 +695,7 @@ public class SubmissionService {
             throws java.io.IOException, InterruptedException {
         try {
             return judgerClient.judgeSync(
-                    tcId, submissionId, code, mapLanguage(language),
+                    tcId, submissionId, code, LanguageNormalizer.normalize(language),
                     timeLimitMs, memoryLimitMb, 65536,
                     stopOnFirst, checker, spjLanguage, spjSource
             );
@@ -701,18 +705,13 @@ public class SubmissionService {
             log.warn("judger testcase {} missing remotely; resync and retry submission {}", tcId, submissionId);
             testcaseService.resync(tcId);
             return judgerClient.judgeSync(
-                    tcId, submissionId, code, mapLanguage(language),
+                    tcId, submissionId, code, LanguageNormalizer.normalize(language),
                     timeLimitMs, memoryLimitMb, 65536,
                     stopOnFirst, checker, spjLanguage, spjSource
             );
         }
     }
 
-    /**
-     * 将 OJ Backend 的语言 key 映射为 oj-judger 的语言 key。
-     * 旧版 JudgeClient 使用 "c"/"cpp"/"java"/"python"，
-     * oj-judger 使用 "c"/"cpp17"/"java17"/"python3"。
-     */
     /**
      * 判定短路策略（ACM / OI 双维）
      *  - always  → 遇错短路
@@ -772,15 +771,31 @@ public class SubmissionService {
         return result;
     }
 
-    private String mapLanguage(String lang) {
-        if (lang == null) return "cpp17";
-        return switch (lang) {
-            case "c" -> "c";
-            case "cpp" -> "cpp17";
-            case "java" -> "java17";
-            case "python" -> "python3";
-            default -> lang;
-        };
+    /** 取出题目的语言白名单（judger key）。未配置返回空列表，表示全部允许。 */
+    @SuppressWarnings("unchecked")
+    private List<String> allowedLanguagesOf(ProblemEntity problem) {
+        Map<String, Object> jc = problem.getJudgeConfig();
+        if (jc != null && jc.get("allowedLanguages") instanceof List<?> l) {
+            // 与提交语言同口径归一化，避免历史 java17 白名单挡住 java21 提交
+            return l.stream().map(String::valueOf).map(LanguageNormalizer::normalize).toList();
+        }
+        return List.of();
+    }
+
+    /**
+     * 校验提交/运行的语言：先看是否为系统支持语言，再看是否在题目白名单内。
+     * 把判题机的 "unknown language" 400 提前到提交入口，错误信息对用户可读。
+     */
+    private void validateLanguage(ProblemEntity problem, String language) {
+        if ("blank".equals(problem.getType())) return; // 填空题不涉及编程语言
+        String key = LanguageNormalizer.normalize(language);
+        if (!LanguageCatalog.contains(key)) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "不支持的编程语言：" + language);
+        }
+        List<String> allowed = allowedLanguagesOf(problem);
+        if (!allowed.isEmpty() && !allowed.contains(key)) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "该题目不允许使用此语言：" + language);
+        }
     }
 
     private List<SampleCase> sampleCases(ProblemEntity problem) {

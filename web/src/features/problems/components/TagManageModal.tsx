@@ -140,7 +140,7 @@ export function TagManageModal({ open, onClose, toast }: {
             value={newName}
             placeholder="输入新标签名，回车添加"
             onChange={(e) => setNewName(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') create(); }}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) create(); }}
           />
           <Button className="btn-primary btn-sm" icon={<Plus size={13} />} disabled={creating || !newName.trim()} onClick={create}>
             {creating ? '创建中…' : '新建标签'}
@@ -194,9 +194,13 @@ export function TagManageModal({ open, onClose, toast }: {
                       {editing ? (
                         <input className="input" style={{ maxWidth: 180 }} value={editName}
                           autoFocus onChange={(e) => setEditName(e.target.value)}
-                          onKeyDown={(e) => { if (e.key === 'Enter') saveEdit(); if (e.key === 'Escape') setEditingId(null); }} />
+                          onKeyDown={(e) => {
+                            if (e.nativeEvent.isComposing) return;
+                            if (e.key === 'Enter') saveEdit();
+                            if (e.key === 'Escape') setEditingId(null);
+                          }} />
                       ) : (
-                        <span className="tag muted">{tag.name}</span>
+                        <span className={`tag muted${tag.status === 'approved' ? ' brand' : ''}${tag.status === 'pending' ? ' pending' : ''}${tag.status === 'rejected' ? ' rejected' : ''}`}>{tag.name}</span>
                       )}
                     </td>
                     <td><Badge tone={meta.tone}>{meta.label}</Badge></td>

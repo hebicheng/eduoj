@@ -1,10 +1,10 @@
-import { ChevronLeft, ChevronRight, FilePlus2, ListPlus, Plus, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FilePlus2, ListPlus, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../../../shared/api';
 import { navigate } from '../../../../shared/lib/router';
 import { Badge, Button, Card, CardHeader, ConfirmDialog, Drawer, EmptyState, Switch } from '../../../../shared/ui';
 import type { AssignmentProblem, Problem } from '../../../../shared/types';
-import { buildAssignmentProblemCreatePath } from '../../../problems/editorRoutes';
+import { buildAssignmentProblemCreatePath, buildAssignmentProblemEditPath } from '../../../problems/editorRoutes';
 import type { ToastFn } from '../types';
 
 const PAGE_SIZE = 10;
@@ -193,6 +193,14 @@ export function AssignmentProblemsEditor({
                     <td>
                       {canManage ? (
                         <div className="row-actions">
+                          <Button className="btn-icon btn-sm btn-ghost" icon={<Pencil />} title="编辑题面"
+                            onClick={() => navigate(buildAssignmentProblemEditPath(
+                              superMode ? 'super' : 'teacher',
+                              courseId,
+                              assignmentId,
+                              p.problemId,
+                              assignmentType,
+                            ))} />
                           <Button className="btn-icon btn-sm btn-ghost" icon={<Trash2 />} title="移除"
                             onClick={() => setRemoveTarget(p)} />
                         </div>

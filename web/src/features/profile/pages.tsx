@@ -25,6 +25,7 @@ import { Chart, registerables } from 'chart.js';
 import { api, type UserPublicProfile } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
 import { Heatmap } from '../../shared/components/Heatmap';
+import { ResourceNotFound } from '../../shared/components/ResourceNotFound';
 import { SubmissionDetailDrawer } from '../../shared/components/SubmissionDetailDrawer';
 import { SubmissionTable } from '../../shared/components/SubmissionTable';
 import { Avatar, Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Modal, roleName, useUpload } from '../../shared/ui';
@@ -248,7 +249,7 @@ export function ProfilePage({ user, toast }: { user: User; toast: (type: 'succes
   // 他人模式：公开资料卡 + 公开竞技数据（Rating 走势 / 最近公开提交），无编辑/私密数据
   if (!isSelf) {
     if (pubLoading && !publicProfile) return <EmptyState title="正在加载用户资料" detail="请稍候…" />;
-    if (!publicProfile) return <EmptyState title="用户不存在或已注销" detail="无法查看该用户的主页。" />;
+    if (!publicProfile) return <ResourceNotFound title="用户不存在或已注销" detail="无法查看该用户的主页，或链接不正确。" backHref="/profile" backLabel="返回个人主页" />;
     return (
       <div className="profile-page">
         <Card className="mb-16">

@@ -2,16 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../../shared/api';
 import type { AckView, Problem, RunResult, TestcaseResult } from '../../../shared/types';
 import { useJudgeStreamView } from '../stream/useJudgeStream';
-import { JUDGER_KEY_MAP } from '../utils/code';
+import { toJudgerKey } from '../utils/code';
 import { mergeCasePlaceholders, visibleSampleCases, resultSummary } from '../utils/submission';
 import type { ProblemMode } from '../utils/routing';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
-
-/** 前端显示名 → 后端 judger key（包装便于上层直传） */
-function toJudgerKey(display: string): string {
-  return JUDGER_KEY_MAP[display] || display;
-}
 
 /**
  * 运行样例 + SSE 流判题。

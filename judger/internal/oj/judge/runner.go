@@ -444,6 +444,10 @@ func (r *Runner) runTestcase(
 	runCmd := lang.BuildRunCommand(srcFileName, exeName, req.MemoryLimitMb)
 	runCmd = resolveCmd(runCmd)
 
+	// 实际时限/内存：应用语言倍率与额外内存（registry 中定义，后端已按原始值传入）
+	effectiveTimeMs := int(float64(req.TimeLimitMs) * lang.TimeMultiplier)
+	effectiveMemMb := req.MemoryLimitMb + lang.MemoryExtraMb
+
 	// Test case input → stdin
 	inputPath := r.testcaseMgr.FilePath(req.TcID, tc.InputFile)
 
@@ -458,10 +462,10 @@ func (r *Runner) runTestcase(
 				&worker.Collector{Name: "stderr", Max: 64 * 1024},                              // stderr
 			},
 			CopyIn:        copyIn,
-			CPULimit:      time.Duration(req.TimeLimitMs) * time.Millisecond,
-			ClockLimit:    time.Duration(req.TimeLimitMs)*2*time.Millisecond + 2*time.Second,
-			MemoryLimit:   envexec.Size(req.MemoryLimitMb) * 1024 * 1024,
-			StackLimit:    envexec.Size(req.MemoryLimitMb) * 1024 * 1024,
+			CPULimit:      time.Duration(effectiveTimeMs) * time.Millisecond,
+			ClockLimit:    time.Duration(effectiveTimeMs)*2*time.Millisecond + 2*time.Second,
+			MemoryLimit:   envexec.Size(effectiveMemMb) * 1024 * 1024,
+			StackLimit:    envexec.Size(effectiveMemMb) * 1024 * 1024,
 			OutputLimit:   envexec.Size(req.OutputLimitKb) * 1024,
 			ProcLimit:     runProcLimit(lang),
 			OpenFileLimit: 256,
@@ -911,7 +915,7 @@ func truncateString(s string, maxLen int) string {
 
 func runProcLimit(lang compiler.LanguageDef) uint64 {
 	switch lang.Key {
-	case "java17":
+	case "java21":
 		return 80
 	case "go":
 		return 50

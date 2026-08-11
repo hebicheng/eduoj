@@ -19,6 +19,11 @@ export class ApiError extends Error {
   }
 }
 
+/** 判断是否为"资源不存在"（404）：详情页据此渲染统一 ResourceNotFound */
+export function isNotFoundError(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404;
+}
+
 type Query = Record<string, string | number | boolean | undefined>;
 
 interface RequestOptions {

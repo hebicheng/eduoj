@@ -191,11 +191,11 @@ function dashboardDateLabel(now = new Date()) {
 }
 
 export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }) {
-  const [tasks, setTasks] = useState<DashboardTask[] | null>(null);
-  const [runningContests, setRunningContests] = useState<ContestListItem[] | null>(null);
-  const [stats, setStats] = useState<UserStats | null>(null);
-  const [recommended, setRecommended] = useState<UserRecommendedProblem[] | null>(null);
-  const [activity, setActivity] = useState<UserSubmissionActivity[] | null>(null);
+  const [tasks, setTasks] = useState<DashboardTask[]>([]);
+  const [runningContests, setRunningContests] = useState<ContestListItem[]>([]);
+  const [stats, setStats] = useState<UserStats>(EMPTY_STATS);
+  const [recommended, setRecommended] = useState<UserRecommendedProblem[]>([]);
+  const [activity, setActivity] = useState<UserSubmissionActivity[]>([]);
   const [dailyProblem, setDailyProblem] = useState<Problem | null>(null);
   const [annOpen, setAnnOpen] = useState(false);
   const [selectedAnnouncement, setSelectedAnnouncement] = useState<AnnouncementListItem | null>(null);
@@ -251,7 +251,6 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
       setActivityDay(activityItems[activityItems.length - 1]?.dayLabel || '今天');
     });
   }, [user]);
-  if (!tasks || !runningContests || !stats || !recommended || !activity) return <EmptyState title="正在加载工作台" />;
   // 待办统一列表：作业/考试 + 已参赛比赛，按时间升序（作业=截止；比赛=未开始用开始/进行中用结束）
   const todoItems = [...tasks, ...runningContests.map(buildContestTask)]
     .sort((a, b) => (a.sortAt ?? Infinity) - (b.sortAt ?? Infinity));

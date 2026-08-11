@@ -16,6 +16,7 @@ export function SelectMenu<T extends string>({
   placeholder = '请选择',
   icon,
   disabled = false,
+  className = '',
 }: {
   value: T;
   options: Array<SelectMenuOption<T>>;
@@ -23,6 +24,8 @@ export function SelectMenu<T extends string>({
   placeholder?: string;
   icon?: ReactNode;
   disabled?: boolean;
+  /** 透传给根容器，用于尺寸/风格变体（如 compact 编辑器工具栏） */
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -38,7 +41,7 @@ export function SelectMenu<T extends string>({
   }, [open]);
 
   return (
-    <div className={`select-menu ${open ? 'open' : ''} ${disabled ? 'disabled' : ''}`} ref={ref}>
+    <div className={`select-menu ${open ? 'open' : ''} ${disabled ? 'disabled' : ''} ${className}`} ref={ref}>
       <button type="button" className="select-menu-trigger" disabled={disabled} onClick={() => setOpen((value) => !value)}>
         {icon ? <span className="select-menu-icon">{icon}</span> : null}
         <span className="select-menu-value">{selected?.label ?? placeholder}</span>
