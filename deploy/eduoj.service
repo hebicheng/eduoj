@@ -1,0 +1,20 @@
+# ============================================================
+# EduOJ 后端 systemd 服务
+# 配置集中在 /etc/eduoj/eduoj-backend.env，本文件一般无需修改
+# ============================================================
+[Unit]
+Description=EduOJ Backend
+After=network.target postgresql.service redis-server.service rabbitmq-server.service
+Wants=postgresql.service redis-server.service rabbitmq-server.service
+
+[Service]
+User=eduoj
+Group=eduoj
+WorkingDirectory=/opt/eduoj
+EnvironmentFile=/etc/eduoj/eduoj-backend.env
+ExecStart=/usr/bin/java -jar /opt/eduoj/eduoj-app.jar
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

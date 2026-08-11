@@ -1,0 +1,22 @@
+# ============================================================
+# oj-judger 判题机 systemd 服务
+# 配置集中在 /etc/eduoj/oj-judger.env（token/并行度/目录/日志模式），
+# 本文件 ExecStart 只保留必须显式传入的沙箱配置路径。
+# ============================================================
+[Unit]
+Description=OJ Judger
+After=network.target
+
+[Service]
+User=root
+WorkingDirectory=/opt/eduoj-judger
+EnvironmentFile=/etc/eduoj/oj-judger.env
+ExecStart=/opt/eduoj-judger/oj-judger \
+  -http-addr=:5090 \
+  -mount-conf=/opt/eduoj-judger/mount.yaml \
+  -seccomp-conf=/opt/eduoj-judger/seccomp.yaml
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
