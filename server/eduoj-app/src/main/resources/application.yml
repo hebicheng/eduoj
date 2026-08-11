@@ -2,15 +2,15 @@ spring:
   application:
     name: eduoj
   profiles:
-    active: dev
+    active: ${SPRING_PROFILES_ACTIVE:dev}
   threads:
     virtual:
       enabled: true          # Java 21 虚拟线程(00-技术栈 §3.1:SSE/long-poll 依赖)
   datasource:
     # stringtype=unspecified:让 PG 对 varchar 参数做类型推断,JacksonTypeHandler 写 jsonb 列必需
-    url: jdbc:postgresql://localhost:5432/eduoj?stringtype=unspecified
-    username: eduoj
-    password: eduoj_dev
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/eduoj?stringtype=unspecified}
+    username: ${SPRING_DATASOURCE_USERNAME:eduoj}
+    password: ${SPRING_DATASOURCE_PASSWORD:eduoj_dev}
     driver-class-name: org.postgresql.Driver
   flyway:
     enabled: true
@@ -19,15 +19,15 @@ spring:
     validate-on-migrate: false
   data:
     redis:
-      host: localhost
-      port: 6379
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
 
   # RabbitMQ 判题队列（见 docs/02-提交与判题模块需求文档.md §6.5）
   rabbitmq:
-    host: localhost
-    port: 5672
-    username: eduoj
-    password: ${EDUOJ_RABBITMQ_PASSWORD:eduoj_dev}
+    host: ${SPRING_RABBITMQ_HOST:localhost}
+    port: ${SPRING_RABBITMQ_PORT:5672}
+    username: ${SPRING_RABBITMQ_USERNAME:eduoj}
+    password: ${SPRING_RABBITMQ_PASSWORD:eduoj_dev}
     virtual-host: /
     # publisher-confirms + returns 避免"判题消息丢了"查不出来
     publisher-confirm-type: correlated
@@ -59,7 +59,7 @@ mybatis-plus:
     banner: false
 
 server:
-  port: 8081   # 8080 常被本机其他服务占用
+  port: ${SERVER_PORT:8081}   # 8080 常被本机其他服务占用
 
 management:
   endpoints:

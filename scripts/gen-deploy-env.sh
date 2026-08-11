@@ -36,7 +36,7 @@ MQ_PASSWORD="$(openssl rand -hex 12)"
 cp "$DEPLOY_DIR/eduoj-backend.env.example" "$ETC_DIR/eduoj-backend.env"
 sed -i.bak \
   -e "s|EDUOJ_JWT_SECRET=<替换：openssl rand -hex 32>|EDUOJ_JWT_SECRET=${JWT_SECRET}|" \
-  -e "s|EDUOJ_RABBITMQ_PASSWORD=<替换>|EDUOJ_RABBITMQ_PASSWORD=${MQ_PASSWORD}|" \
+  -e "s|SPRING_RABBITMQ_PASSWORD=<替换>|SPRING_RABBITMQ_PASSWORD=${MQ_PASSWORD}|" \
   -e "s|EDUOJ_AUDIT_IP_HASH_SECRET=<替换：openssl rand -hex 16>|EDUOJ_AUDIT_IP_HASH_SECRET=${AUDIT_SALT}|" \
   -e "s|EDUOJ_JUDGER_ENDPOINT=http://<judger服务器IP>:5090|EDUOJ_JUDGER_ENDPOINT=http://127.0.0.1:5090|" \
   -e "s|EDUOJ_JUDGER_TOKEN=<替换：与 judger 一致>|EDUOJ_JUDGER_TOKEN=${JUDGER_TOKEN}|" \
@@ -59,7 +59,7 @@ echo ""
 echo "⚠️  还需手动修改 eduoj-backend.env："
 echo "  1. EDUOJ_JUDGER_ENDPOINT  → judger 实际 IP（本机则保持 127.0.0.1）"
 echo "  2. COS_SECRET_ID / COS_SECRET_KEY / COS_BUCKET / STORAGE_PUBLIC_BASE_URL"
-echo "  3. 如 RabbitMQ 密码用了自定的，改 EDUOJ_RABBITMQ_PASSWORD"
+echo "  3. 如 RabbitMQ 密码用了自定的，改 SPRING_RABBITMQ_PASSWORD"
 echo ""
 echo "下一步：把 deploy/eduoj.service 与 deploy/oj-judger.service 拷到"
 echo "  /etc/systemd/system/ 后 systemctl daemon-reload && enable --now"
