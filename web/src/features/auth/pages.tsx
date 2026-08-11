@@ -21,7 +21,7 @@ function AuthShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** 忘记密码：提交账号 → 系统向绑定邮箱发送重置链接（用户不存在也提示成功，防枚举） */
+/** 忘记密码：提交账号 → 系统向绑定邮箱发送重置链接。接口返回 sent 表示是否真正发出（防枚举，失败不区分原因） */
 export function ForgotPasswordPage({ toast }: { toast: ToastFn }) {
   const [account, setAccount] = useState('');
   const [busy, setBusy] = useState(false);
@@ -31,8 +31,9 @@ export function ForgotPasswordPage({ toast }: { toast: ToastFn }) {
     if (!account.trim()) { toast('error', '请输入账号或邮箱'); return; }
     setBusy(true);
     try {
-      await api.forgotPassword(account.trim());
-      setSent(true);
+      const res = await api.forgotPassword(account.trim());
+      if (res.sent) { setSent(true); return; }
+      toast('error', '暂时无法发送重置邮件，请联系管理员协助');
     } catch (e) {
       toast('error', e instanceof Error ? e.message : '发送失败，请稍后再试');
     } finally {
@@ -122,7 +123,7 @@ export function ResetPasswordPage({ token, toast }: { token: string; toast: Toas
         </div>
       ) : (
         <>
-          <p className="muted">为账号设置一个新密码（至少 8 位，需包含字母与数字）。</p>
+          <p className="muted" style={{ marginBottom: 18 }}>设置一个新密码（至少 8 位，需包含字母与数字）。</p>
           <div className="field">
             <label>新密码</label>
             <input className="input" type="password" autoComplete="new-password" value={password}
@@ -146,7 +147,7 @@ export function ResetPasswordPage({ token, toast }: { token: string; toast: Toas
   );
 }
 
-/** 注册：开放注册需平台开启（开关 + 域名白名单 + 密码强度由服务端校验） */
+/** 注册：开放注册需平台开启（开关 + 域名白名单 + 密码强度由服务端校验）。注册成功提示按接口返回的 activation 区分 */
 export function RegisterPage({ openRegister, toast }: { openRegister: boolean; toast: ToastFn }) {
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -177,8 +178,11 @@ export function RegisterPage({ openRegister, toast }: { openRegister: boolean; t
     if (password !== confirm) { toast('error', '两次输入的密码不一致'); return; }
     setBusy(true);
     try {
-      await api.register({ username: username.trim(), email: email.trim(), password });
-      toast('success', '注册成功');
+      const res = await api.register({ username: username.trim(), email: email.trim(), password });
+      const msg = res.activation === 'email' ? '注册成功，请查收激活邮件完成验证'
+        : res.activation === 'manual' ? '注册成功，账号激活后方可登录，请联系管理员'
+        : '注册成功';
+      toast('success', msg);
       navigate('/login', { replace: true });
     } catch (e) {
       toast('error', e instanceof Error ? e.message : '注册失败，请稍后再试');
@@ -226,10 +230,14 @@ export function ActivatePage({ token, toast }: { token: string; toast: ToastFn }
 
   useEffect(() => {
     if (!token) { setStatus('fail'); setMessage('激活链接无效，请从邮件中打开完整链接'); return; }
+    let cancelled = false;
     api.activate(token)
-      .then(() => { setStatus('ok'); toast('success', '账号已激活，请登录'); })
-      .catch((e) => { setStatus('fail'); setMessage(e instanceof Error ? e.message : '激活失败，链接可能已过期'); });
-  }, [token, toast]);
+      .then(() => { if (!cancelled) { setStatus('ok'); toast('success', '账号已激活，请登录'); } })
+      .catch((e) => { if (!cancelled) { setStatus('fail'); setMessage(e instanceof Error ? e.message : '激活失败，链接可能已过期'); } });
+    return () => { cancelled = true; };
+    // toast 引用不稳定，从依赖中移除以避免重复调用激活接口
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
 
   return (
     <AuthShell>
@@ -243,6 +251,42 @@ export function ActivatePage({ token, toast }: { token: string; toast: ToastFn }
             <Button className="btn-primary btn-lg btn-block" onClick={() => navigate('/login', { replace: true })}>前往登录</Button></>
         ) : (
           <><ShieldAlert size={40} style={{ color: 'var(--wa)' }} /><b>激活失败</b>
+            <p className="muted">{message}</p>
+            <Button className="btn-ghost btn-lg btn-block" onClick={() => navigate('/login', { replace: true })}>返回登录</Button></>
+        )}
+      </div>
+    </AuthShell>
+  );
+}
+
+/** 改邮箱确认：一次性 token 来自确认邮件，成功后新邮箱生效 */
+export function VerifyEmailPage({ token, toast }: { token: string; toast: ToastFn }) {
+  const [status, setStatus] = useState<'loading' | 'ok' | 'fail'>('loading');
+  const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    if (!token) { setStatus('fail'); setMessage('验证链接无效，请从邮件中打开完整链接'); return; }
+    let cancelled = false;
+    api.confirmEmailChange(token)
+      .then(() => { if (!cancelled) { setStatus('ok'); toast('success', '新邮箱已验证，已生效'); } })
+      .catch((e) => { if (!cancelled) { setStatus('fail'); setMessage(e instanceof Error ? e.message : '验证失败，链接可能已过期'); } });
+    return () => { cancelled = true; };
+    // toast 引用不稳定，从依赖中移除以避免重复调用确认接口
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
+
+  return (
+    <AuthShell>
+      <h2>验证新邮箱</h2>
+      <div className="auth-result">
+        {status === 'loading' ? (
+          <><Loader2 size={40} className="spin" style={{ color: 'var(--brand)' }} /><b>正在验证…</b></>
+        ) : status === 'ok' ? (
+          <><CheckCircle2 size={40} style={{ color: 'var(--ac)' }} /><b>新邮箱验证成功</b>
+            <p className="muted">你的绑定邮箱已更新为新地址，即刻生效。</p>
+            <Button className="btn-primary btn-lg btn-block" onClick={() => navigate('/login', { replace: true })}>前往登录</Button></>
+        ) : (
+          <><ShieldAlert size={40} style={{ color: 'var(--wa)' }} /><b>验证失败</b>
             <p className="muted">{message}</p>
             <Button className="btn-ghost btn-lg btn-block" onClick={() => navigate('/login', { replace: true })}>返回登录</Button></>
         )}

@@ -63,6 +63,9 @@ public class ContextPolicy {
     /** 是否开放当前上下文题目的题解与讨论；null 表示采用题目模块默认策略。 */
     private Boolean problemDiscussionEnabled;
 
+    /** 比赛结束后是否允许查看他人提交代码（赛后互看代码开关，仅正式参赛者）。 */
+    private boolean canViewCodeOthers;
+
     /** 时间窗(可选,null 表示无时间限制) */
     private TimeWindow timeWindow;
 

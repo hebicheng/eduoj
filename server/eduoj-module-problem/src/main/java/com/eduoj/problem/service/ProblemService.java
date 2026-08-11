@@ -39,6 +39,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 题目服务(01 §5/§6)。P1 覆盖:题库列表(筛选/搜索)、详情、随机、CRUD、发布/下架/审核。
@@ -60,13 +61,19 @@ public class ProblemService {
     private final DraftService draftService;
     private final UserMapper userMapper;
     private final ContestProblemScoreSyncService contestProblemScoreSyncService;
+    private final TagService tagService;
+    private final com.eduoj.infra.notification.service.NotificationService notificationService;
+    private final com.eduoj.favorite.service.FavoriteService favoriteService;
 
     public ProblemService(ProblemMapper problemMapper, @Lazy TestcaseService testcaseBinder,
                           JudgerClient judgerClient, UserProblemStateMapper userProblemStateMapper,
                           ProblemSolveContextResolver contextResolver,
                           DraftService draftService,
                           UserMapper userMapper,
-                          ContestProblemScoreSyncService contestProblemScoreSyncService) {
+                          ContestProblemScoreSyncService contestProblemScoreSyncService,
+                          TagService tagService,
+                          com.eduoj.infra.notification.service.NotificationService notificationService,
+                          com.eduoj.favorite.service.FavoriteService favoriteService) {
         this.problemMapper = problemMapper;
         this.testcaseBinder = testcaseBinder;
         this.judgerClient = judgerClient;
@@ -75,6 +82,9 @@ public class ProblemService {
         this.draftService = draftService;
         this.userMapper = userMapper;
         this.contestProblemScoreSyncService = contestProblemScoreSyncService;
+        this.tagService = tagService;
+        this.notificationService = notificationService;
+        this.favoriteService = favoriteService;
     }
 
     /** 题库列表。query 参数对齐前端 ProblemQuery:owner/status/type/difficulty/tag/source/search/assetScope/ownerType/reviewStatus/pageNo/pageSize。
@@ -136,7 +146,13 @@ public class ProblemService {
         }
         Map<Integer, Boolean> solvedMap = userId == null ? Collections.emptyMap() : batchSolveStatus(userId, problems);
         List<ProblemView> views = problems.stream()
-                .map(p -> userId == null ? ProblemView.from(p) : ProblemView.from(p, solvedMap.get(p.getId()), solvedMap.containsKey(p.getId())))
+                .map(p -> {
+                    ProblemView v = userId == null ? ProblemView.fromList(p, null, null)
+                            : ProblemView.fromList(p, solvedMap.get(p.getId()), solvedMap.containsKey(p.getId()));
+                    // 列表/筛选场景一律仅展示审核通过的标签（pending/rejected 仅在编辑页回显与标签管理中可见）
+                    v.setTags(tagService.approvedNamesByIds(p.getTagIds()));
+                    return v;
+                })
                 .toList();
         List<ProblemView> filtered;
         if (memoryStatusFilter) {
@@ -149,10 +165,44 @@ public class ProblemService {
             filtered = views;
         }
         enrichOwnerDisplay(filtered);
+        decorateReferenceCounts(filtered);
+        if (userId != null && !filtered.isEmpty()) {
+            Set<String> favIds = favoriteService.favoritedIds(userId, "problem",
+                    filtered.stream().map(ProblemView::getIdInt).filter(java.util.Objects::nonNull).map(String::valueOf).toList());
+            filtered.forEach(v -> v.setFavorited(v.getIdInt() != null && favIds.contains(String.valueOf(v.getIdInt()))));
+        } else {
+            filtered.forEach(v -> v.setFavorited(false));
+        }
         Map<String, Object> meta = buildProblemListMeta(filtered);
         meta.put("counts", buildProblemTabCounts(userId, canManageAll, owner, manageScope));
         if (pageSize <= 0) pageSize = Math.max(1, filtered.size());
         return new ProblemListResult(filtered, pageNo, pageSize, total, meta);
+    }
+
+    /** 按 id 批量取题目视图（我的收藏页用；含 solved/tried/favorited 状态） */
+    public List<ProblemView> listByIds(Long userId, boolean canManageAll, List<Integer> ids) {
+        if (ids == null || ids.isEmpty()) return List.of();
+        List<ProblemEntity> problems = problemMapper.selectBatchIds(ids);
+        if (problems.isEmpty()) return List.of();
+        Map<Integer, Boolean> solvedMap = userId == null ? Collections.emptyMap() : batchSolveStatus(userId, problems);
+        List<ProblemView> views = problems.stream()
+                .map(p -> {
+                    ProblemView v = userId == null ? ProblemView.fromList(p, null, null)
+                            : ProblemView.fromList(p, solvedMap.get(p.getId()), solvedMap.containsKey(p.getId()));
+                    v.setTags(tagService.approvedNamesByIds(p.getTagIds()));
+                    return v;
+                })
+                .toList();
+        if (userId != null) {
+            Set<String> favIds = favoriteService.favoritedIds(userId, "problem",
+                    views.stream().map(ProblemView::getIdInt).filter(java.util.Objects::nonNull).map(String::valueOf).toList());
+            views.forEach(v -> v.setFavorited(v.getIdInt() != null && favIds.contains(String.valueOf(v.getIdInt()))));
+        } else {
+            views.forEach(v -> v.setFavorited(false));
+        }
+        enrichOwnerDisplay(views);
+        decorateReferenceCounts(views);
+        return views;
     }
 
     /** 是否走内存状态过滤（solved/tried/todo 依赖 solved 状态，无法 SQL 表达） */
@@ -265,7 +315,8 @@ public class ProblemService {
                     if (isSolved) midSolved++;
                 }
             }
-            for (String tag : normalizedTags(problem)) {
+            // 知识点聚合只统计审核通过的标签（pending/rejected 对用户不可见，筛选候选也不应出现）
+            for (String tag : tagService.approvedNamesByIds(problem.getTagIds())) {
                 int[] stat = byKnowledge.computeIfAbsent(tag, key -> new int[2]);
                 stat[1]++;
                 if (isSolved) stat[0]++;
@@ -317,10 +368,19 @@ public class ProblemService {
         if (has(assetScope) && !"all".equals(assetScope)) w.eq(ProblemEntity::getAssetScope, assetScope);
         if (has(practiceMode) && !"all".equals(practiceMode)) w.eq(ProblemEntity::getPracticeMode, practiceMode);
         if (has(source) && !"all".equals(source)) w.eq(ProblemEntity::getSource, source);
-        if (has(tag) && !"all".equals(tag)) w.apply("tags::text like {0}", "%\"" + tag + "\"%");
+        // 标签筛选遵守严格审核语义：仅 approved 标签可筛选（pending/rejected 不对外）
+        if (has(tag) && !"all".equals(tag)) {
+            Long tagId = tagService.approvedIdByName(tag);
+            if (tagId == null) {
+                w.last("LIMIT 0");
+            } else {
+                // 注意用 {0} 占位（MyBatis-Plus apply 不支持裸 ?，否则报 sql not contains {0}）
+                w.apply("tag_ids @> {0}::jsonb", "[" + tagId + "]");
+            }
+        }
         if (has(search)) w.and(x -> x.like(ProblemEntity::getTitle, search)
                 .or().apply("problems.id::text LIKE {0}", "%" + search + "%")
-                .or().apply("tags::text like {0}", "%" + search + "%"));
+                .or().apply("EXISTS (SELECT 1 FROM tags tg WHERE tg.name LIKE {0} AND tg.id::text IN (SELECT jsonb_array_elements_text(problems.tag_ids)))", "%" + search + "%"));
     }
 
     private boolean has(String s) {
@@ -389,7 +449,7 @@ public class ProblemService {
     }
 
     private Map<LocalDate, Integer> publicDailySubmissionCounts(Long userId) {
-        List<Map<String, Object>> rows = userProblemStateMapper.selectPublicDailySubmissionCounts(userId);
+        List<Map<String, Object>> rows = userProblemStateMapper.selectDailySubmissionCounts(userId);
         Map<LocalDate, Integer> counts = new HashMap<>();
         for (Map<String, Object> row : rows) {
             LocalDate date = toLocalDate(row.get("submissionDate"));
@@ -405,7 +465,8 @@ public class ProblemService {
         List<Integer> cells = new ArrayList<>(days);
         for (int i = days - 1; i >= 0; i--) {
             LocalDate date = today.minusDays(i);
-            cells.add(toStreakLevel(dailyCounts.getOrDefault(date, 0)));
+            // 真实提交次数（颜色分级由前端按次数区间映射，提示文案展示真实次数）
+            cells.add(dailyCounts.getOrDefault(date, 0));
         }
         return cells;
     }
@@ -420,14 +481,6 @@ public class ProblemService {
         return days;
     }
 
-    private int toStreakLevel(int count) {
-        if (count <= 0) return 0;
-        if (count == 1) return 1;
-        if (count <= 3) return 2;
-        if (count <= 6) return 3;
-        return 4;
-    }
-
     private LocalDate toLocalDate(Object value) {
         if (value instanceof LocalDate localDate) return localDate;
         if (value instanceof java.sql.Date sqlDate) return sqlDate.toLocalDate();
@@ -440,10 +493,6 @@ public class ProblemService {
         return null;
     }
 
-    private List<String> normalizedTags(ProblemEntity problem) {
-        return normalizedTags(problem.getTags());
-    }
-
     private List<String> normalizedTags(List<String> tags) {
         if (tags == null || tags.isEmpty()) return List.of();
         return tags.stream()
@@ -451,6 +500,43 @@ public class ProblemService {
                 .map(String::trim)
                 .distinct()
                 .toList();
+    }
+
+    /**
+     * 标签可见性（严格审核语义，题目存 tag_ids，展示时按 id join 名字）：
+     * - 列表/筛选/他人视角：仅 approved 名字
+     * - 编辑回显（作者本人 / 超管）：完整名字（approved + pending + rejected）
+     */
+    private void decorateTags(ProblemView view, ProblemEntity p, Long userId, boolean canManageAll) {
+        boolean self = p.getOwnerId() != null && p.getOwnerId().equals(userId);
+        view.setTags(self || canManageAll
+                ? tagService.namesByIds(p.getTagIds())
+                : tagService.approvedNamesByIds(p.getTagIds()));
+    }
+
+    /**
+     * 引用数实时统计：该题被多少活动（比赛/课程作业/考试）克隆引用的次数。
+     * 引用即克隆——源题被克隆出的题（source_context_type 非空且 origin_problem_id 指向源题）数量。
+     * 不维护冗余计数字段（删除引用时自动准确）。
+     */
+    /** 题目公开审核人：仅 SUPER（problem.review.public 默认只授予超管；ADMIN 额外授权不在 token 内无法查询） */
+    private List<Long> problemModeratorIds() {
+        return userMapper.selectList(new LambdaQueryWrapper<UserEntity>()
+                        .apply("roles::text LIKE '%SUPER%'"))
+                .stream().map(UserEntity::getId).toList();
+    }
+
+    private void decorateReferenceCounts(List<ProblemView> views) {
+        List<Integer> ids = views.stream().map(ProblemView::getIdInt)
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) return;
+        Map<Integer, Long> refs = problemMapper.selectList(new LambdaQueryWrapper<ProblemEntity>()
+                        .in(ProblemEntity::getOriginProblemId, ids)
+                        .isNotNull(ProblemEntity::getSourceContextType)
+                        .select(ProblemEntity::getOriginProblemId))
+                .stream()
+                .collect(Collectors.groupingBy(ProblemEntity::getOriginProblemId, Collectors.counting()));
+        views.forEach(v -> v.setReferenceCount((int) (long) refs.getOrDefault(v.getIdInt(), 0L)));
     }
 
     public ProblemView get(Long userId, boolean canManageAll, Integer id) {
@@ -461,8 +547,14 @@ public class ProblemService {
         if (!publicReadable && !canManageAll && !ownerReadable) {
             throw ApiException.notFound("题目不存在");
         }
-        ProblemView view = ProblemView.from(p);
+        // 管理/拥有者视角返回完整判题配置（编辑页需要 spjCode/答案等）；普通用户返回用户面视图（剥离机密）
+        ProblemView view = (canManageAll || ownerReadable)
+                ? ProblemView.from(p)
+                : ProblemView.fromPublic(p, null, null);
+        decorateTags(view, p, userId, canManageAll);
+        decorateReferenceCounts(List.of(view));
         enrichOwnerDisplay(view);
+        view.setFavorited(userId != null && favoriteService.isFavorite(userId, "problem", String.valueOf(id)));
         return view;
     }
 
@@ -486,7 +578,9 @@ public class ProblemService {
                     .toList();
             if (!unsolved.isEmpty()) pool = unsolved;
         }
-        ProblemView view = ProblemView.from(pool.get((int) (System.nanoTime() % pool.size())));
+        ProblemEntity picked = pool.get((int) (System.nanoTime() % pool.size()));
+        ProblemView view = ProblemView.fromPublic(picked, null, null);
+        decorateTags(view, picked, userId, false);
         enrichOwnerDisplay(view);
         return view;
     }
@@ -518,21 +612,38 @@ public class ProblemService {
         p.setSourceContextId(sourceContextId);
         p.setVisibility(resolveVisibility(kind, ownerType, assetScope, sourceContextType, p.getCourseId()));
         p.setCreatorId(userId);
-        p.setTags(List.of());
+        // 标签：同步新标签入库（pending），剔除 rejected，题目存 tag_ids（id 关联，重命名自动跟随）
+        List<String> rawTags = normalizedTags(toStringList(payload.get("tags")));
+        p.setTagIds(tagService.syncProblemTags(userId, rawTags));
         p.setSource(str(payload, "source", "自建"));
         p.setPracticeMode(normalizedPracticeMode(str(payload, "practiceMode", "acm")));
-        p.setTimeLimitMs(1000);
-        p.setMemoryLimitMb(256);
+        p.setTimeLimitMs(intVal(payload, "timeLimitMs", 1000));
+        p.setMemoryLimitMb(intVal(payload, "memoryLimitMb", 256));
         p.setTestcaseVersion(1);
         p.setSamples(samplesFromPayload(payload));
         p.setConstraints(str(payload, "constraints", null));
         p.setJudgeConfig(judgeConfigFromPayload(payload, null));
         p.setBlankScore(intVal(payload, "blankScore", 100));
+        // 题面字段：create 支持一步完整创建（避免 create 壳 + update 补的两步不一致，
+        // 例如 practiceMode 创建期定案却由 update 修改触发校验）
+        p.setStatement(str(payload, "statement", null));
+        p.setInputDescription(str(payload, "inputDescription", null));
+        p.setOutputDescription(str(payload, "outputDescription", null));
+        p.setSampleInput(str(payload, "sampleInput", null));
+        p.setSampleOutput(str(payload, "sampleOutput", null));
         p.setSubmissionCount(0);
         p.setAcceptedCount(0);
         p.setReferenceCount(0);
         problemMapper.insert(p);
+        // testcaseId 绑定（对齐 update：走 TestcaseService.bind 对账绑定/解绑；id 由 insert 回填）
+        if (payload.containsKey("testcaseId")) {
+            String newTcId = str(payload, "testcaseId", null);
+            testcaseBinder.bind(p.getId(), newTcId, userId);
+            p.setTestcaseId(newTcId);
+            problemMapper.updateById(p);
+        }
         ProblemView view = ProblemView.from(p);
+        decorateTags(view, p, userId, canManageAll);
         enrichOwnerDisplay(view);
         return view;
     }
@@ -616,7 +727,10 @@ public class ProblemService {
         }
         if (patch.containsKey("timeLimitMs")) p.setTimeLimitMs(intVal(patch, "timeLimitMs", p.getTimeLimitMs() == null ? 1000 : p.getTimeLimitMs()));
         if (patch.containsKey("memoryLimitMb")) p.setMemoryLimitMb(intVal(patch, "memoryLimitMb", p.getMemoryLimitMb() == null ? 256 : p.getMemoryLimitMb()));
-        if (patch.containsKey("tags")) p.setTags(toStringList(patch.get("tags")));
+        if (patch.containsKey("tags")) {
+            List<String> rawTags = normalizedTags(toStringList(patch.get("tags")));
+            p.setTagIds(tagService.syncProblemTags(userId, rawTags));   // 新标签自动入库 pending；rejected 剔除；存 id
+        }
         // testcaseId：由 TestcaseService.bind() 处理绑定/解绑对账，不在这里直改
         if (patch.containsKey("testcaseId")) {
             String newTcId = str(patch, "testcaseId", null);
@@ -627,6 +741,7 @@ public class ProblemService {
         problemMapper.updateById(p);
         contestProblemScoreSyncService.syncByProblem(p);
         ProblemView view = ProblemView.from(p);
+        decorateTags(view, p, userId, canManageAll);
         enrichOwnerDisplay(view);
         return view;
     }
@@ -734,6 +849,7 @@ public class ProblemService {
         p.setVisibility(resolveVisibility(currentKind(p), currentOwnerType(p), currentAssetScope(p), p.getSourceContextType(), p.getCourseId()));
         problemMapper.updateById(p);
         ProblemView view = ProblemView.from(p);
+        decorateTags(view, p, userId, canManageAll);
         enrichOwnerDisplay(view);
         return view;
     }
@@ -743,6 +859,7 @@ public class ProblemService {
         p.setStatus("retired");
         problemMapper.updateById(p);
         ProblemView view = ProblemView.from(p);
+        decorateTags(view, p, userId, canManageAll);
         enrichOwnerDisplay(view);
         return view;
     }
@@ -764,7 +881,13 @@ public class ProblemService {
         }
         p.setReviewStatus("pending");
         problemMapper.updateById(p);
+        // 通知管理员/超管：题目公开申请待审核（跳超管题目管理页审核 tab）
+        String title = p.getTitle() == null ? "" : p.getTitle();
+        notificationService.notifyMany(problemModeratorIds(), "audit",
+                "题目《" + title + "》提交了公开审核申请", null,
+                "/super/problems?tab=review", "problem", String.valueOf(p.getId()), userId);
         ProblemView view = ProblemView.from(p);
+        decorateTags(view, p, userId, canManageAll);
         enrichOwnerDisplay(view);
         return view;
     }
@@ -788,7 +911,18 @@ public class ProblemService {
             p.setVisibility(resolveVisibility(currentKind(p), currentOwnerType(p), currentAssetScope(p), p.getSourceContextType(), p.getCourseId()));
         }
         problemMapper.updateById(p);
+        // 审核结果通知申请者：通过→我的题目「已公开」tab，驳回→「全部」tab（docs/20）
+        Long applicant = p.getCreatorId() != null ? p.getCreatorId() : p.getOwnerId();
+        if (applicant != null) {
+            String verdict = pass ? "已通过审核，已进入公共题库" : "未通过审核";
+            String pTitle = p.getTitle() == null ? "" : p.getTitle();
+            notificationService.notify(applicant, "audit_result",
+                    "题目《" + pTitle + "》" + verdict,
+                    null, pass ? "/admin/problems?tab=public" : "/admin/problems?tab=all",
+                    "problem", String.valueOf(p.getId()), null);
+        }
         ProblemView view = ProblemView.from(p);
+        decorateTags(view, p, null, true); // 审核视角 = 管理视角：展示完整标签
         enrichOwnerDisplay(view);
         return view;
     }
@@ -815,6 +949,7 @@ public class ProblemService {
         }
         problemMapper.updateById(p);
         ProblemView view = ProblemView.from(p);
+        decorateTags(view, p, null, canManageAll); // 超管视角：仅超管时展示完整标签
         enrichOwnerDisplay(view);
         return view;
     }
@@ -924,7 +1059,10 @@ public class ProblemService {
         if (p == null) throw ApiException.notFound("题目不存在");
         ContextPolicy policy = resolved.getPolicy();
 
-        ProblemView problem = ProblemView.from(p);
+        ProblemView problem = ProblemView.fromPublic(p, null, null);
+        // 严格标签语义：做题页（用户端）非作者视角仅展示审核通过的标签
+        decorateTags(problem, p, userId, false);
+        problem.setFavorited(userId != null && favoriteService.isFavorite(userId, "problem", String.valueOf(problemId)));
 
         // 用户状态（未登录则全为 none）
         ProblemSolveEnvelope.UserProblemState state = userId != null

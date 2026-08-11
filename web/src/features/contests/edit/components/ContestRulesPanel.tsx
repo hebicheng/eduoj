@@ -244,7 +244,7 @@ export function ContestRulesPanel({
           </div>
           <div className="sp" />
           <div className="flex items-center gap-8">
-            <Badge tone="brand">即时生效</Badge>
+            {contest ? <Badge tone="brand">即时生效</Badge> : <Badge tone="gray">创建后生效</Badge>}
             <Switch
               checked={frozen}
               onChange={setRuntimeFreeze}

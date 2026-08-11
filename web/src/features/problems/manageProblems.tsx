@@ -1,17 +1,14 @@
-import { Eye, EyeOff, FileText, Layers, Plus, ShieldCheck, SquarePen, Tags, Upload, X } from 'lucide-react';
+import { Eye, EyeOff, FileText, Layers, Link2, Plus, Send, ShieldCheck, SquarePen, Tags, TrendingUp, Upload, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
 import { FilterSelect } from '../../shared/components/FilterSelect';
 import { Button, Card, CardHeader, ConfirmDialog, EmptyState, Pagination, SearchBox, TagList, useSearchKeywordState } from '../../shared/ui';
 import type { Problem, User } from '../../shared/types';
-import { problemCanonicalId } from '../../shared/lib/problemIdentity';
+import { problemCanonicalId, problemPublicCode } from '../../shared/lib/problemIdentity';
 import { TagManageModal } from './components/TagManageModal';
 import {
-  ProblemIdentityCell,
   ProblemMetric,
-  ProblemMetrics,
-  ProblemOwnerCell,
   ProblemStatus,
   canSubmitPublicReview,
 } from './components/problemManageCells';
@@ -203,50 +200,34 @@ export function ManageProblems({ config, user, toast }: Props) {
 
       {/* ── Split / Table ── */}
       <div>
-        <Card>
+        <Card className="card-list-card">
           <CardHeader title="题目列表" icon={<Layers style={{ color: 'var(--brand)' }} />} />
           <div className="problem-manage-table-wrap">
             {logic.items.length > 0 ? (
-              <table className="table problem-manage-table">
-                <colgroup>
-                  <col className="col-problem" />
-                  <col className="col-tags" />
-                  <col className="col-owner" />
-                  <col className="col-diff" />
-                  <col className="col-status" />
-                  <col className="col-domain" />
-                  <col className="col-metrics" />
-                  <col className="col-actions" />
-                </colgroup>
-                <thead>
-                  <tr>
-                    <th>题目</th>
-                    <th style={{ width: 200 }}>标签</th>
-                    <th>归属用户</th>
-                    <th>难度</th>
-                    <th>状态</th>
-                    <th>{config.domainColumnLabel}</th>
-                    <th>概览</th>
-                    <th className="num">操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {logic.items.map((problem) => (
-                    <tr key={problem.id}>
-                      <td><ProblemIdentityCell problem={problem} /></td>
-                      <td><TagList tags={problem.tags} /></td>
-                      <td><ProblemOwnerCell problem={problem} /></td>
-                      <td><span className={`diff ${problem.difficulty}`}>{diffName(problem.difficulty)}</span></td>
-                      <td><ProblemStatus problem={problem} /></td>
-                      <td>{config.renderDomainCell(problem)}</td>
-                      <td><ProblemMetrics problem={problem} /></td>
-                      <td>
-                        <ProblemActions problem={problem} config={config} toast={toast} refresh={logic.refresh} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="card-row-list">
+                {logic.items.map((problem) => (
+                  <div key={problem.id} className="card-row">
+                    <div className="card-row-main">
+                      <div className="card-row-title">
+                        <a className="title" href={`/problems/${problemCanonicalId(problem)}`}>{problem.title}</a>
+                        <span className={`diff ${problem.difficulty}`}>{diffName(problem.difficulty)}</span>
+                      </div>
+                      <div className="card-row-meta">
+                        <span className="mono muted">{problemPublicCode(problem)}</span>
+                        {config.renderDomainCell(problem)}
+                        {problem.tags?.length ? <TagList tags={problem.tags} /> : null}
+                        <span className="card-meta-item"><Send size={13} />{problem.submissions} 提交</span>
+                        <span className="card-meta-item"><TrendingUp size={13} />{problem.acceptance.toFixed(1)}% 通过率</span>
+                        <span className="card-meta-item"><Link2 size={13} />{problem.referenceCount ?? 0} 引用</span>
+                      </div>
+                    </div>
+                    <div className="card-row-side">
+                      <ProblemStatus problem={problem} />
+                      <ProblemActions problem={problem} config={config} toast={toast} refresh={logic.refresh} />
+                    </div>
+                  </div>
+                ))}
+              </div>
             ) : (
               <EmptyState title={emptyStateTitle} detail={emptyStateDetail} />
             )}
@@ -282,14 +263,6 @@ function ProblemActions({
   return (
     <>
       <div className="row-actions">
-        <Button className="btn-icon btn-sm btn-ghost" title="查看" icon={<Eye />}
-          onClick={() => { navigate(`/problems/${problemCanonicalId(problem)}`); }} />
-
-        {capabilities.canEdit(problem) ? (
-          <Button className="btn-icon btn-sm btn-ghost" title="编辑" icon={<SquarePen />}
-            onClick={() => navigate(buildProblemEditPath(config.scope, problem.id))} />
-        ) : null}
-
         {capabilities.canPublish && problem.status === 'draft' ? (
           <Button className="btn-sm btn-ac" icon={<FileText />}
             onClick={() => runAction(
@@ -331,7 +304,7 @@ function ProblemActions({
         ) : null}
 
         {config.scope === 'super' && problem.kind === 'asset' && problem.status === 'published' && problem.reviewStatus !== 'pending' ? (
-          <Button className={problem.assetScope === 'public' ? 'btn-sm btn-ghost' : 'btn-sm btn-soft'} icon={problem.assetScope === 'public' ? <EyeOff /> : <Eye />}
+          <Button className="btn-sm btn-ghost" icon={problem.assetScope === 'public' ? <EyeOff /> : <Eye />}
             onClick={() => runAction(
               problem.assetScope === 'public' ? '移出公共题库' : '设为公共可见',
               problem.assetScope === 'public'
@@ -347,6 +320,12 @@ function ProblemActions({
             )}>
             {problem.assetScope === 'public' ? '隐藏公共可见性' : '设为公共可见'}
           </Button>
+        ) : null}
+
+        <Button className="btn-sm btn-ghost" icon={<Eye />} onClick={() => { navigate(`/problems/${problemCanonicalId(problem)}`); }}>查看</Button>
+        {capabilities.canEdit(problem) ? (
+          <Button className="btn-sm btn-ghost" icon={<SquarePen />}
+            onClick={() => navigate(buildProblemEditPath(config.scope, problem.id))}>编辑</Button>
         ) : null}
       </div>
 

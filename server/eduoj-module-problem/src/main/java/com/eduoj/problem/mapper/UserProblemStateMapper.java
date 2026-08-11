@@ -267,17 +267,18 @@ public interface UserProblemStateMapper {
                                                                     @Param("problemIds") java.util.List<Integer> problemIds);
 
     /**
-     * 查询用户在公开练习中的每日提交次数。
-     * 首版仍直接读 submissions 表；后续切到 user_daily_activity 聚合表。
+     * 查询用户每日提交次数（连续打卡口径）。
+     * 与工作台 submissionActivity 保持一致：按东八区截断日期、统计全部上下文、排除重判行，
+     * 避免 DATE(submitted_at) 走 DB 会话时区（UTC）导致凌晨提交归到前一天。
      */
     @Select("""
-            SELECT DATE(submitted_at) AS "submissionDate",
-                   COUNT(*)           AS "count"
+            SELECT DATE(submitted_at AT TIME ZONE 'Asia/Shanghai') AS "submissionDate",
+                   COUNT(*)                                       AS "count"
             FROM submissions
             WHERE user_id = #{userId}
-              AND context_type = 'public'
-            GROUP BY DATE(submitted_at)
-            ORDER BY DATE(submitted_at) ASC
+              AND (rejudge_run_kind = 'submit' OR rejudge_run_kind IS NULL)
+            GROUP BY DATE(submitted_at AT TIME ZONE 'Asia/Shanghai')
+            ORDER BY 1 ASC
             """)
-    java.util.List<java.util.Map<String, Object>> selectPublicDailySubmissionCounts(@Param("userId") Long userId);
+    java.util.List<java.util.Map<String, Object>> selectDailySubmissionCounts(@Param("userId") Long userId);
 }

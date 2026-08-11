@@ -138,6 +138,22 @@ export function ProblemSolvePage({
   const [examProblems, setExamProblems] = useState<ContestProblemListItem[]>([]);
   const [examSessionEnded, setExamSessionEnded] = useState(false);
   const examSessionEndedNotified = useRef(false);
+  // 离开考试上报（浏览器返回/刷新/关闭）：keepalive 尽力送达；1s 去重避免
+  // pagehide 与 React unmount 双报（后端按 clientEventId 幂等，双保险）
+  const leaveCtxRef = useRef<{ examContextId: string; clientInstanceId: string; problemId: string } | null>(null);
+  const leaveEndedRef = useRef(false);
+  const lastLeaveAtRef = useRef(0);
+  const reportLeave = () => {
+    const ctx = leaveCtxRef.current;
+    if (!ctx || leaveEndedRef.current) return;
+    const now = Date.now();
+    if (now - lastLeaveAtRef.current < 1000) return;
+    lastLeaveAtRef.current = now;
+    api.recordContestExamEventsKeepalive(ctx.examContextId, {
+      clientInstanceId: ctx.clientInstanceId,
+      events: [{ eventId: crypto.randomUUID(), type: 'page_unloaded', problemId: ctx.problemId }],
+    });
+  };
   // 考试自动收卷提示：会话被服务端结束（时间到自动交卷/被踢）时提示一次；
   // 手动交卷已单独提示，置 notified 跳过
   useEffect(() => {
@@ -161,7 +177,8 @@ export function ProblemSolvePage({
     setRightTab('editor');
     setConsoleTab('cases');
     setActiveCase(1);
-    setTab((current) => (current === 'solution' || current === 'discussion' ? 'statement' : current));
+    // 切题/切模式时无条件回到题面（无论之前在哪个 tab）
+    setTab('statement');
     setEditorBootKey((key) => key + 1);
 
     let cancelled = false;
@@ -219,13 +236,19 @@ export function ProblemSolvePage({
   // 管理员/课程负责人验题模式（contestRunKind=admin_test）：可看题可提交验题，
   // 但不参与考试会话——不发心跳/事件、不显示交卷（后端也会拒绝管理员入场/交卷）
   const isAdminTest = envelope?.policy?.contestRunKind === 'admin_test';
-  const examRemaining = useMemo(() => {
+  const examSecondsLeft = useMemo(() => {
     const endAt = envelope?.context?.timeWindowEnd ? new Date(envelope.context.timeWindowEnd).getTime() : Number.NaN;
-    if (!Number.isFinite(endAt)) return '--:--:--';
-    const seconds = Math.max(0, Math.floor((endAt - contextNow) / 1000));
+    if (!Number.isFinite(endAt)) return null;
+    return Math.max(0, Math.floor((endAt - contextNow) / 1000));
+  }, [contextNow, envelope?.context?.timeWindowEnd]);
+  const examRemaining = useMemo(() => {
+    if (examSecondsLeft == null) return '--:--:--';
+    const seconds = examSecondsLeft;
     return [Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60), seconds % 60]
       .map((value) => String(value).padStart(2, '0')).join(':');
-  }, [contextNow, envelope?.context?.timeWindowEnd]);
+  }, [examSecondsLeft]);
+  // 考试剩余 ≤10 分钟：倒计时转红 + 脉冲提醒
+  const examUrgent = examSecondsLeft != null && examSecondsLeft <= 600;
   const answeredCount = useMemo(
     () => examProblems.filter((item) => {
       const status = item.myStatus;
@@ -296,13 +319,23 @@ export function ProblemSolvePage({
 
 
   useEffect(() => {
-    if (!examMode || !contextId || !problem || examSessionEnded) return;
+    if (!examMode || !contextId || !problem || examSessionEnded) {
+      // 已交卷/考试结束：不再上报"离开"（会话已结束）
+      if (examSessionEnded) leaveEndedRef.current = true;
+      return;
+    }
     // 管理员验题模式不参与考试会话（后端拒绝管理员入场，心跳/事件必然 403），静默跳过
     if (isAdminTest) return;
-    const storageKey = `contest-exam-client:${contextId}`;
+    // 客户端身份键与进入页(ContestDetailPage 用活动 id)保持一致：课程考试的 contextId 是
+    // assignment id、与活动 id 不同，若按 contextId 取 localStorage 会生成第二个 clientInstanceId，
+    // 后端会误判为"多端同时在线"。统一用 examContextId(活动 id)。
+    const storageKey = `contest-exam-client:${examContextId}`;
     const clientInstanceId = localStorage.getItem(storageKey) || crypto.randomUUID();
     localStorage.setItem(storageKey, clientInstanceId);
     const problemKey = String(problem.id).replace(/^P/i, '');
+    // 供组件卸载（返回/导航离开）与 pagehide 上报当前考试上下文
+    leaveCtxRef.current = { examContextId: examContextId!, clientInstanceId, problemId: problemKey };
+    leaveEndedRef.current = false;
     const base = () => ({
       clientInstanceId,
       currentProblemId: problemKey,
@@ -371,7 +404,7 @@ export function ProblemSolvePage({
     const onPaste = () => record('paste_detected', 1000);
     const onOffline = () => record('network_offline', 5000);
     const onOnline = () => { record('network_online', 5000); pulse(); };
-    const onPageHide = () => record('page_unloaded', 0);
+    const onPageHide = () => reportLeave();
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('blur', onBlur);
     window.addEventListener('focus', onFocus);
@@ -391,6 +424,13 @@ export function ProblemSolvePage({
       window.removeEventListener('pagehide', onPageHide);
     };
   }, [contextId, examContextId, examMode, examSessionEnded, isAdminTest, problem]);
+
+  // 组件真正卸载（浏览器返回 / 导航离开考试工作台）：上报离开事件。
+  // 刷新场景由 pagehide 覆盖（keepalive），两者经 reportLeave 1s 去重。
+  useEffect(() => {
+    return () => reportLeave();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if ((apiMode !== 'contest' && solveMode !== 'exam') || !envelope?.context?.timeWindowEnd || contestPhase === 'ended') return;
@@ -577,7 +617,7 @@ export function ProblemSolvePage({
   const { discussions, setDiscussions, post: postDiscussion, vote: voteDiscussion, refresh: refreshDiscussions } =
     useDiscussion(problemId, apiMode, contextId, discussionEnabled);
   const problemOwnerId = problem?.ownerId ?? problem?.creatorId ?? null;
-  const discussionByAdmin = user.role === 'admin' || user.role === 'super' || (problemOwnerId != null && String(problemOwnerId) === user.id);
+  const discussionByAdmin = (user.roles ?? []).some((r) => r === 'admin' || r === 'super') || (problemOwnerId != null && String(problemOwnerId) === user.id);
   const isCreator = problemOwnerId != null && String(problemOwnerId) === user.id;
   // ── 题解(唯一官方) ──
   const { solution, loading: solutionLoading, save: saveSolution, remove: deleteSolution, load: loadSolution } =
@@ -684,15 +724,19 @@ export function ProblemSolvePage({
     }
   }, [problem, language, initialCode, replaceCode]);
 
-  // ── 提交后切 tab ──
+  // ── 提交后切 tab：成功 → 提交详情；失败 → 若当前在提交详情（内容已清空）则跳提交记录，否则保留原 tab ──
   const wrappedSubmit = useCallback(async () => {
     if (anonymousViewer) {
       toast('info', '登录后才可以提交');
       navigate('/login');
       return;
     }
-    setTab('submissionDetail');
-    await streaming.submitCode();
+    const ok = await streaming.submitCode();
+    if (ok) {
+      setTab('submissionDetail');
+    } else {
+      setTab((current) => (current === 'submissionDetail' ? 'submissions' : current));
+    }
   }, [anonymousViewer, streaming, toast]);
 
   // ── 打开历史提交（右侧） ──
@@ -856,8 +900,8 @@ export function ProblemSolvePage({
     ? !solved && ['tried', 'partial', 'submitted', 'hidden'].includes(contextStatus ?? 'none')
     : !solved && Boolean(problem?.tried || envelope?.myState?.practiceStatus === 'tried' || submissionList.submissions.length > 0);
   const latestSubmission = submissionList.submissions[0];
-  const availableScores = submissionList.submissions.flatMap((item) => typeof item.score === 'number' ? [item.score] : []);
-  const bestScore = availableScores.length ? Math.max(...availableScores) : null;
+  // 最佳得分用后端聚合值（全量提交口径），不用本地列表 max——列表分页时本地 max 会偏小
+  const bestScore = typeof envelope?.myState?.bestScore === 'number' ? envelope.myState.bestScore : null;
   const problemNo = envelope?.context?.label || (problem ? problemPublicCode(problem) : '');
   const isBlank = problem.type === 'blank';
   const currentProblemHref = problemHref(solveMode, problem.id, contextId, courseId);
@@ -885,14 +929,14 @@ export function ProblemSolvePage({
           <span className="pname exam-pnav-name" title={envelope?.context?.contextTitle || '考试'}>
             {envelope?.context?.contextTitle || '考试'}
           </span>
-          <Badge tone={examSessionEnded || contestPhase === 'ended' ? 'gray' : 'wa'}>
+          <Badge tone={examSessionEnded || contestPhase === 'ended' ? 'gray' : 'ac'}>
             {examSessionEnded || contestPhase === 'ended' ? '已结束' : '监考中'}
           </Badge>
           <div className="sp" />
           <div className="timerbox" title="本场已作答题数">
             已答 <span className="t">{answeredCount}/{examProblems.length || 0}</span>
           </div>
-          <div className="timerbox" title="距离考试结束">
+          <div className={`timerbox exam-timer${examUrgent ? ' urgent' : ''}`} title="距离考试结束">
             <Clock3 />剩余 <span className="t">{examRemaining}</span>
           </div>
           {!examSessionEnded && contestPhase !== 'ended' && !isAdminTest ? (
@@ -1370,7 +1414,8 @@ export function ProblemSolvePage({
             <Button className="btn-ghost" disabled={handInBusy} onClick={() => setHandInOpen(false)}>继续答题</Button>
             <Button className="btn-danger" disabled={handInBusy} onClick={() => {
               if (!contextId || !problem) return;
-              const storageKey = `contest-exam-client:${contextId}`;
+              // 与心跳同键：课程考试 contextId=assignment id，须用活动 id 避免生成第二个客户端身份
+              const storageKey = `contest-exam-client:${examContextId}`;
               const clientInstanceId = localStorage.getItem(storageKey) || crypto.randomUUID();
               localStorage.setItem(storageKey, clientInstanceId);
               setHandInBusy(true);

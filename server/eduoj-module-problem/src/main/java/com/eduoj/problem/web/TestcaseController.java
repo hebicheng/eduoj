@@ -55,6 +55,6 @@ public class TestcaseController {
     public ApiResponse<TestcaseView> updateConfig(@AuthenticationPrincipal AuthPrincipal me,
                                                    @PathVariable("id") String id,
                                                    @RequestBody Map<String, Object> config) {
-        return ApiResponse.ok(testcaseService.updateConfig(me.userId(), id, config));
+        return ApiResponse.ok(testcaseService.updateConfig(me.userId(), me.can(Capability.PROBLEM_MANAGE_ALL), id, config));
     }
 }

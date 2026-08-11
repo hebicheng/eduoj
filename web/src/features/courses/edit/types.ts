@@ -24,4 +24,6 @@ export type AssignmentDraft = {
   hidden: boolean;
   /** 封榜强度：隐藏选手封榜后的判题结果（仅考试；手动封榜时生效） */
   freezeHideOwnResult: boolean;
+  /** 创建即封榜：仅创建态使用（assignment 为 null 时记录勾选，随创建提交 freeze.active）；编辑态由 assignment.frozen 控制 */
+  freezeActive: boolean;
 };

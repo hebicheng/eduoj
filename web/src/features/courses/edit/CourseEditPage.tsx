@@ -1,7 +1,8 @@
 import { ArrowLeft, Info, Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { api } from '../../../shared/api';
+import { api, type PageResult } from '../../../shared/api';
 import { currentAppRoute, navigate } from '../../../shared/lib/router';
+import { useLeaveGuard } from '../../../shared/hooks/useLeaveGuard';
 import { Badge, Button, ConfirmDialog, EmptyState } from '../../../shared/ui';
 import type { Assignment, Course, CourseAnnouncement, CourseMember, User } from '../../../shared/types';
 import { courseStatusMeta } from '../components/courseManageCells';
@@ -32,6 +33,10 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
   const [tab, setTab] = useState<CourseEditTab>(routeTab);
   const [assignType, setAssignType] = useState<'all' | 'homework' | 'exam'>('all');
   const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [assignTotal, setAssignTotal] = useState(0);
+  const [assignPage, setAssignPage] = useState(1);
+  const [assignPageSize] = useState(20);
+  const [assignCounts, setAssignCounts] = useState<{ all: number; homework: number; exam: number }>({ all: 0, homework: 0, exam: 0 });
   const [members, setMembers] = useState<CourseMember[]>([]);
   const [announcements, setAnnouncements] = useState<CourseAnnouncement[]>([]);
   const [loading, setLoading] = useState(true);
@@ -46,13 +51,35 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
     setTab(routeTab);
   }, [routeTab]);
 
+  // 作业/考试：服务端分页（管理端课程编辑页）。counts 供全部/作业/考试 tab 徽标。
+  const applyAssignmentPage = (r: PageResult<Assignment>) => {
+    const total = r.total ?? 0;
+    const totalPages = Math.max(1, Math.ceil(total / assignPageSize));
+    // 当前页越过末页（如删除末页最后一项）：回退到末页，由下方 effect 重拉
+    if (assignPage > totalPages && total > 0) { setAssignPage(totalPages); return; }
+    setAssignments(r.items ?? []);
+    setAssignTotal(total);
+    const c = r.counts ?? {};
+    setAssignCounts({ all: total, homework: c.homework ?? 0, exam: c.exam ?? 0 });
+  };
+
   const reload = () => {
     if (isNew) return;
     api.getCourse(courseId).then(setCourse).catch(() => {});
-    api.listAssignments(courseId).then(setAssignments).catch(() => {});
     api.listCourseMembers(courseId).then(setMembers).catch(() => {});
     api.listCourseAnnouncements(courseId).then(setAnnouncements).catch(() => {});
+    api.listAssignmentsPage(courseId, { type: assignType, pageNo: assignPage, pageSize: assignPageSize })
+      .then(applyAssignmentPage).catch(() => {});
   };
+
+  useEffect(() => {
+    if (isNew) return;
+    api.listAssignmentsPage(courseId, { type: assignType, pageNo: assignPage, pageSize: assignPageSize })
+      .then(applyAssignmentPage)
+      .catch((e) => toast('error', `加载作业失败：${e instanceof Error ? e.message : String(e)}`));
+    // 不把 toast 放进依赖：避免其身份变化触发重复拉取（与比赛列表接法一致）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [courseId, isNew, assignType, assignPage, assignPageSize]);
 
   useEffect(() => {
     setLoading(true);
@@ -73,7 +100,6 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
           const loadedDraft = toDraft(loaded);
           setDraft(loadedDraft);
           setSavedDraft(structuredClone(loadedDraft));
-          api.listAssignments(courseId).then(setAssignments).catch(() => {});
           api.listCourseMembers(courseId).then(setMembers).catch(() => {});
           api.listCourseAnnouncements(courseId).then(setAnnouncements).catch(() => {});
           return null;
@@ -85,9 +111,9 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
 
   const canSave = Boolean(draft?.name.trim());
   const canManage = superMode || course?.myRole === 'owner' || course?.myRole === 'teacher';
-  const homeworkList = assignments.filter((a) => a.type === 'homework');
-  const examList = assignments.filter((a) => a.type === 'exam');
   const dirty = Boolean(!isNew && draft && savedDraft && isDirty(draft, savedDraft));
+  // 全局离开守卫：浏览器后退 / 站内 navigate 离开时拦截（刷新/关闭由 beforeunload 覆盖）
+  useLeaveGuard(dirty);
 
   // 未保存离开保护：浏览器刷新/关闭时拦截
   useEffect(() => {
@@ -118,7 +144,8 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
         : await api.updateCourse(courseId, normalizeDraftPatch(draft));
       setCourse(saved);
       setDraft(toDraft(saved));
-      setSavedDraft(structuredClone(draft));
+      // 快照取后端返回的规范化视图（title trim、空值归一），确保保存后 dirty 立即清零
+      setSavedDraft(structuredClone(toDraft(saved)));
       if (isNew) {
         toast('success', '课程已创建，去配置作业吧');
         // 新建后回到当前操作域（超管→/super，教师→/teacher），避免跨域跳转
@@ -181,7 +208,7 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
 
       <CourseEditTabs
         active={tab}
-        counts={{ assignments: assignments.length, members: members.length, announcements: announcements.length }}
+        counts={{ assignments: assignCounts.all, members: members.length, announcements: announcements.length }}
         lockedKeys={isNew ? ['assignments', 'members', 'announcements'] : []}
         onChange={setTab}
       />
@@ -198,21 +225,25 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
             onGoBasic={() => setTab('basic')}
           />
         ) : (
-          <div className="flex col gap-16">
-            <div className="edit-notes-bar"><Info /> 作业与考试的创建、发布、关闭即时生效，无需保存。</div>
+          <div className="flex col gap-12">
+            <div className="edit-notes-bar" style={{ marginBottom: 0 }}><Info /> 作业与考试的创建、发布、关闭即时生效，无需保存。</div>
             {canManage ? (
               <div className="flex items-center gap-8">
                 <div className="segmented">
-                  <button className={assignType === 'all' ? 'active' : ''} onClick={() => setAssignType('all')}>全部 <span className="cnt">{assignments.length}</span></button>
-                  <button className={assignType === 'homework' ? 'active' : ''} onClick={() => setAssignType('homework')}>作业 <span className="cnt">{homeworkList.length}</span></button>
-                  <button className={assignType === 'exam' ? 'active' : ''} onClick={() => setAssignType('exam')}>考试 <span className="cnt">{examList.length}</span></button>
+                  <button className={assignType === 'all' ? 'active' : ''} onClick={() => { setAssignType('all'); setAssignPage(1); }}>全部 <span className="cnt">{assignCounts.all}</span></button>
+                  <button className={assignType === 'homework' ? 'active' : ''} onClick={() => { setAssignType('homework'); setAssignPage(1); }}>作业 <span className="cnt">{assignCounts.homework}</span></button>
+                  <button className={assignType === 'exam' ? 'active' : ''} onClick={() => { setAssignType('exam'); setAssignPage(1); }}>考试 <span className="cnt">{assignCounts.exam}</span></button>
                 </div>
               </div>
             ) : null}
             <AssignmentListPanel
               courseId={courseId}
               type={assignType}
-              assignments={assignType === 'all' ? assignments : assignType === 'exam' ? examList : homeworkList}
+              assignments={assignments}
+              total={assignTotal}
+              page={assignPage}
+              pageSize={assignPageSize}
+              onPageChange={setAssignPage}
               canManage={canManage}
               toast={toast}
               reload={reload}

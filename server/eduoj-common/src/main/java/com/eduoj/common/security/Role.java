@@ -27,9 +27,8 @@ public enum Role {
         return switch (role) {
             case USER -> common;
             case TEACHER -> union(common, Set.of(
-                    Capability.PROBLEM_CREATE_OWN, Capability.PROBLEM_UPDATE_OWN,
-                    Capability.PROBLEM_DELETE_OWN, Capability.PROBLEM_PUBLISH_OWN,
-                    Capability.PROBLEM_TESTCASE_MANAGE_OWN,
+                    // 教师域题目入口收敛：教师无通用建题权（PROBLEM_*_OWN），仅教师域题目管理
+                    // （PROBLEM_COURSE_CREATE/UPDATE，/teacher/problems）；建题由 resolveOwnerTypeForCreate 按角色判定。
                     Capability.PROBLEM_COURSE_CREATE, Capability.PROBLEM_COURSE_UPDATE,
                     Capability.COURSE_CREATE_OWN, Capability.COURSE_UPDATE_OWN,
                     Capability.COURSE_STUDENT_LIST_OWN, Capability.COURSE_STUDENT_IMPORT_OWN,
@@ -42,19 +41,21 @@ public enum Role {
                     Capability.USER_RESET_COURSE));
             case ADMIN -> union(common, Set.of(
                     // 注:公共题库管理权(problem.review.public / problem.manage.all)不在默认模板,
-                    // 由超管按人授予(01 §3 ▲、05 §2.1)
+                    // 由超管按人授予(01 §3 ▲、05 §2.1)。用户管理权（USER_LIST_ALL 等）仅在 SUPER 模板，
+                    // 管理员无用户管理权（与前端 policy.ts 一致）。
                     Capability.PROBLEM_CREATE_OWN, Capability.PROBLEM_UPDATE_OWN,
                     Capability.PROBLEM_DELETE_OWN, Capability.PROBLEM_PUBLISH_OWN,
                     Capability.PROBLEM_TESTCASE_MANAGE_OWN,
                     Capability.CONTEST_CREATE_OWN, Capability.CONTEST_UPDATE_OWN,
                     Capability.CONTEST_DELETE_OWN, Capability.CONTEST_FREEZE_OWN,
-                    Capability.CONTEST_EXPORT_OWN,
-                    Capability.USER_LIST_ALL, Capability.USER_CREATE_ALL,
-                    Capability.USER_UPDATE_ALL, Capability.USER_DISABLE_ALL));
+                    Capability.CONTEST_EXPORT_OWN));
             case SUPER -> union(defaultCapabilities(ADMIN), Set.of(
                     Capability.PROBLEM_REVIEW_PUBLIC, Capability.PROBLEM_MANAGE_ALL,
                     Capability.CONTEST_MANAGE_ALL, Capability.COURSE_MANAGE_ALL,
                     Capability.EXAM_MANAGE_ALL,
+                    // 用户管理权仅在超级管理员（USER_LIST_ALL 等），管理员无（与前端 policy.ts 一致）
+                    Capability.USER_LIST_ALL, Capability.USER_CREATE_ALL,
+                    Capability.USER_UPDATE_ALL, Capability.USER_DISABLE_ALL,
                     Capability.ROLE_ASSIGN,
                     Capability.SYSTEM_CONFIG_MANAGE, Capability.JUDGE_NODE_MANAGE,
                     Capability.AUDIT_READ_ALL, Capability.BACKUP_MANAGE));

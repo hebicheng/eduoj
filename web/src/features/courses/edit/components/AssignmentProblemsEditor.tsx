@@ -2,7 +2,7 @@ import { ChevronLeft, ChevronRight, FilePlus2, ListPlus, Plus, Trash2 } from 'lu
 import { useEffect, useState } from 'react';
 import { api } from '../../../../shared/api';
 import { navigate } from '../../../../shared/lib/router';
-import { Badge, Button, Card, CardHeader, ConfirmDialog, Drawer, EmptyState } from '../../../../shared/ui';
+import { Badge, Button, Card, CardHeader, ConfirmDialog, Drawer, EmptyState, Switch } from '../../../../shared/ui';
 import type { AssignmentProblem, Problem } from '../../../../shared/types';
 import { buildAssignmentProblemCreatePath } from '../../../problems/editorRoutes';
 import type { ToastFn } from '../types';
@@ -64,6 +64,18 @@ export function AssignmentProblemsEditor({
 
   const existingIds = new Set(problems.map((p) => Number(p.problemId.replace(/\D/g, '')) || 0));
 
+  // 行内编辑副本（题号/别名受控输入）；父级刷新后同步
+  const [rows, setRows] = useState<AssignmentProblem[]>(problems);
+  useEffect(() => { setRows(problems); }, [problems]);
+
+  /** 编辑题目引用（题号/别名/可见性），提交后刷新 */
+  const updateRef = (problemId: string, patch: Record<string, unknown>) => {
+    if (!canManage) return;
+    api.updateAssignmentProblem(assignmentId, problemId, patch)
+      .catch((e) => toast('error', e instanceof Error ? e.message : String(e)))
+      .finally(() => reload());
+  };
+
   useEffect(() => {
     if (!libraryOpen) return;
     setLoading(true);
@@ -71,7 +83,9 @@ export function AssignmentProblemsEditor({
     const modeQuery = modeFilter === 'all' ? {} : { practiceMode: modeFilter as 'acm' | 'oi' };
     const query = libraryTab === 'public'
       ? { ...base, ...modeQuery, assetScope: 'public' as const }
-      : { ...base, ...modeQuery, owner: 'mine' as const, manageScope: 'admin' as const, assetScope: 'personal' as const };
+      // 个人题库：当前用户所有域的题（teacher/admin 并集，不按 manageScope 过滤）——
+      // 教师域建的题也应能在课程作业/考试中导入
+      : { ...base, ...modeQuery, owner: 'mine' as const, assetScope: 'personal' as const };
     api.listProblemsPage(query)
       .then((res) => { setItems(res.data ?? []); setTotal(res.page?.total ?? res.data.length); })
       .catch(() => { toast('error', '题库加载失败'); setItems([]); setTotal(0); })
@@ -118,22 +132,63 @@ export function AssignmentProblemsEditor({
         />
         <div className="contest-problem-table-wrap">
           {problems.length ? (
-            <table className="table">
+            <table className="table contest-problem-table">
               <thead><tr>
-                <th style={{ width: 56 }}>题号</th>
+                <th style={{ width: 64 }}>题号</th>
                 <th>题目</th>
+                <th>别名</th>
                 <th style={{ width: 80 }}>模式</th>
-                <th style={{ width: 90 }}>满分</th>
+                <th style={{ width: 96 }}>满分</th>
+                <th style={{ width: 96 }}>可见</th>
                 <th style={{ width: 64 }} />
               </tr></thead>
               <tbody>
-                {problems.map((p, i) => (
+                {rows.map((p, i) => (
                   <tr key={i}>
-                    <td className="muted">{p.label}</td>
+                    <td>
+                      {canManage ? (
+                        <input
+                          className="input"
+                          style={{ width: 56 }}
+                          value={p.label}
+                          onChange={(e) => setRows(rows.map((r, j) => (j === i ? { ...r, label: e.target.value.toUpperCase() } : r)))}
+                          onBlur={() => updateRef(p.problemId, { label: (rows[i]?.label || '').trim().toUpperCase() })}
+                        />
+                      ) : (
+                        <span className="muted">{p.label}</span>
+                      )}
+                    </td>
                     <td>{p.title || `题目 ${p.label}`}</td>
+                    <td>
+                      {canManage ? (
+                        <input
+                          className="input"
+                          style={{ minWidth: 140 }}
+                          value={p.aliasTitle ?? ''}
+                          placeholder="可选"
+                          onChange={(e) => setRows(rows.map((r, j) => (j === i ? { ...r, aliasTitle: e.target.value } : r)))}
+                          onBlur={() => updateRef(p.problemId, { aliasTitle: (rows[i]?.aliasTitle ?? '').trim() || null })}
+                        />
+                      ) : (
+                        <span className="muted">{p.aliasTitle ?? '-'}</span>
+                      )}
+                    </td>
                     <td><ProblemModeBadge mode={p.practiceMode} /></td>
                     <td>
-                      <span className="badge ghost">{p.score ?? 100} 分</span>
+                      <span className={`contest-score-chip ${typeof p.score === 'number' ? '' : 'pending'}`}>
+                        {typeof p.score === 'number' ? `${p.score} 分` : '待配置'}
+                      </span>
+                    </td>
+                    <td>
+                      {canManage ? (
+                        <Switch
+                          checked={Boolean(p.released)}
+                          onChange={(checked) => updateRef(p.problemId, { released: checked })}
+                          label={p.released ? '可见' : '隐藏'}
+                        />
+                      ) : (
+                        <span className="muted t-sm">{p.released === false ? '隐藏' : '可见'}</span>
+                      )}
                     </td>
                     <td>
                       {canManage ? (

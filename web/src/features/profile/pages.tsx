@@ -8,8 +8,11 @@ import {
   GraduationCap,
   History,
   LineChart,
+  Loader2,
+  MailCheck,
   Medal,
   PieChart,
+  RefreshCw,
   Send,
   Settings2,
   Target,
@@ -24,7 +27,7 @@ import { navigate } from '../../shared/lib/router';
 import { Heatmap } from '../../shared/components/Heatmap';
 import { SubmissionDetailDrawer } from '../../shared/components/SubmissionDetailDrawer';
 import { SubmissionTable } from '../../shared/components/SubmissionTable';
-import { Avatar, Badge, Button, Card, CardHeader, EmptyState, Modal, roleName, useUpload } from '../../shared/ui';
+import { Avatar, Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Modal, roleName, useUpload } from '../../shared/ui';
 import type { Problem, RatingRecord, Role, Submission, User, UserActivityPoint, UserStats, UserTopicMastery } from '../../shared/types';
 
 Chart.register(...registerables);
@@ -87,6 +90,36 @@ export function ProfilePage({ user, toast }: { user: User; toast: (type: 'succes
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [pwd, setPwd] = useState({ old: '', next: '', confirm: '' });
   const [pwdBusy, setPwdBusy] = useState(false);
+  // 已保存的资料快照：profile 与之比较得到 dirty；保存成功后更新
+  const [savedProfile, setSavedProfile] = useState({ ...profile });
+  // 编辑态 dirty：资料字段或密码输入任一变化；关闭编辑弹窗时需确认
+  const profileDirty = profile.realName !== savedProfile.realName
+    || profile.email !== savedProfile.email
+    || profile.className !== savedProfile.className
+    || profile.avatarUrl !== savedProfile.avatarUrl;
+  const editDirty = profileDirty || Boolean(pwd.old || pwd.next || pwd.confirm);
+  const [editLeaveOpen, setEditLeaveOpen] = useState(false);
+  // 改邮箱邮件确认：待确认新邮箱（Redis 30min 窗口，与确认 token 同生命周期）
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
+  const [resending, setResending] = useState(false);
+  useEffect(() => {
+    if (!isSelf) return;
+    api.pendingEmailChange().then((r) => setPendingEmail(r.pendingEmail ?? null)).catch(() => {});
+  }, [isSelf]);
+
+  const resendEmailChange = async () => {
+    if (resending || !pendingEmail) return;
+    setResending(true);
+    try {
+      const res = await api.requestEmailChange(pendingEmail);
+      if (res.sent) toast('success', '已重新发送确认邮件，请查收');
+      else toast('error', '邮件服务不可用，无法发送确认邮件，请联系管理员');
+    } catch (e) {
+      toast('error', e instanceof Error && e.message ? e.message : '发送失败，请稍后再试');
+    } finally {
+      setResending(false);
+    }
+  };
 
   const changePassword = async () => {
     if (pwdBusy) return;
@@ -109,14 +142,45 @@ export function ProfilePage({ user, toast }: { user: User; toast: (type: 'succes
     if (saving) return;
     setSaving(true);
     try {
-      await api.updateMe({
-        realName: profile.realName.trim(),
-        email: profile.email.trim() || undefined,
-        className: profile.className.trim() || undefined,
-        avatarUrl: profile.avatarUrl ?? undefined,
-      });
-      toast('success', '资料已保存');
+      // 1. 非邮箱字段（姓名/班级/头像）：如有变化立即保存
+      const nonEmailChanged = profile.realName.trim() !== (savedProfile.realName ?? '')
+        || (profile.className.trim() || '') !== (savedProfile.className || '')
+        || (profile.avatarUrl ?? null) !== (savedProfile.avatarUrl ?? null);
+      if (nonEmailChanged) {
+        await api.updateMe({
+          realName: profile.realName.trim(),
+          className: profile.className.trim() || undefined,
+          avatarUrl: profile.avatarUrl ?? undefined,
+        });
+      }
+
+      // 2. 邮箱：如有变化走邮件确认流程（独立处理，失败不影响资料保存）
+      const emailChanged = profile.email.trim().toLowerCase() !== (user.email ?? '').toLowerCase();
+      if (emailChanged) {
+        const newEmail = profile.email.trim();
+        const base = nonEmailChanged ? '资料已保存；' : '';
+        try {
+          const res = await api.requestEmailChange(newEmail);
+          setPendingEmail(newEmail.toLowerCase());
+          if (res.sent) {
+            toast('success', `${base}确认邮件已发送至 ${newEmail}，请查收完成验证`);
+          } else {
+            toast('error', `${base}邮件服务不可用，邮箱修改待验证，请联系管理员`);
+          }
+        } catch (e) {
+          toast('error', `${base}邮箱修改失败：${e instanceof Error && e.message ? e.message : '请稍后再试'}`);
+        }
+        // 邮箱保持旧值展示，避免误以为已改成功；弹窗不关闭，展示"待验证"状态
+        const kept = { ...profile, email: user.email ?? '' };
+        setProfile(kept);
+        setSavedProfile(structuredClone(kept));
+        return;
+      }
+
+      // 3. 无邮箱修改：保存完成即关闭
+      setSavedProfile(structuredClone(profile));
       setEditOpen(false);
+      if (nonEmailChanged) toast('success', '资料已保存');
     } catch (e) {
       toast('error', e instanceof Error && e.message ? e.message : '保存失败，请重试');
     } finally {
@@ -297,6 +361,9 @@ export function ProfilePage({ user, toast }: { user: User; toast: (type: 'succes
           <div className="flex gap-8">
             <Button className="btn-ghost btn-sm" icon={<Bookmark />} onClick={() => navigate('/favorites')}>我的收藏</Button>
             <Button className="btn-soft btn-sm" icon={<Settings2 />} onClick={() => setEditOpen(true)}>编辑资料</Button>
+            {pendingEmail && (
+              <Button className="btn-ghost btn-sm ep-entry" icon={<MailCheck />} title={`待验证邮箱：${pendingEmail}`} onClick={() => setEditOpen(true)}>邮箱待验证</Button>
+            )}
           </div>
         </div>
         <div className="kstats">
@@ -372,9 +439,12 @@ export function ProfilePage({ user, toast }: { user: User; toast: (type: 'succes
       <Modal
         title="编辑资料"
         open={editOpen}
-        onClose={() => setEditOpen(false)}
+        onClose={() => {
+          if (editDirty) { setEditLeaveOpen(true); return; }
+          setEditOpen(false);
+        }}
         footer={
-          <Button className="btn-primary" disabled={saving} onClick={saveProfile}>
+          <Button className="btn-primary" disabled={saving || !profileDirty} onClick={saveProfile}>
             {saving ? '保存中…' : '保存资料'}
           </Button>
         }
@@ -396,7 +466,23 @@ export function ProfilePage({ user, toast }: { user: User; toast: (type: 'succes
         </div>
         <div className="profile-edit-fields">
           <div className="field"><label>姓名</label><input className="input" value={profile.realName} onChange={(event) => setProfile((old) => ({ ...old, realName: event.target.value }))} /></div>
-          <div className="field"><label>邮箱</label><input className="input" value={profile.email} onChange={(event) => setProfile((old) => ({ ...old, email: event.target.value }))} /></div>
+          <div className="field">
+            <label>邮箱</label>
+            <input className="input" value={profile.email} onChange={(event) => setProfile((old) => ({ ...old, email: event.target.value }))} />
+            {pendingEmail && (
+              <div className="email-pending">
+                <MailCheck size={15} className="ep-ic" />
+                <div className="ep-txt">
+                  <div className="ep-title">邮箱修改待验证：{pendingEmail}</div>
+                  <div className="ep-sub">请查收确认邮件完成验证，若未收到可重新发送</div>
+                </div>
+                <Button className="btn-soft btn-sm" disabled={resending} onClick={resendEmailChange}
+                  icon={resending ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}>
+                  {resending ? '发送中…' : '重新发送'}
+                </Button>
+              </div>
+            )}
+          </div>
           <div className="field"><label>班级 / 院系</label><input className="input" value={profile.className} onChange={(event) => setProfile((old) => ({ ...old, className: event.target.value }))} /></div>
         </div>
         <div className="pwd-section">
@@ -412,6 +498,15 @@ export function ProfilePage({ user, toast }: { user: User; toast: (type: 'succes
           </div>
         </div>
       </Modal>
+      <ConfirmDialog
+        open={editLeaveOpen}
+        title="有未保存的修改"
+        detail="关闭后，本次编辑的资料与密码输入将丢失。"
+        confirmText="放弃修改并关闭"
+        danger
+        onCancel={() => setEditLeaveOpen(false)}
+        onConfirm={() => { setEditLeaveOpen(false); setEditOpen(false); }}
+      />
     </div>
   );
 }

@@ -120,10 +120,67 @@ public final class ContestAccess {
         contest.setFrozen(freezeActive(contest));
     }
 
+    // ---------- 气球（ACM 发气球）配置：competitive_config.balloon ----------
+    // 结构：{ "colors": { "A": "#e5484d", ... }, "showOnBoard": true }
+    private static final String BALLOON = "balloon";
+
+    /** 返回 balloon 配置 map（不存在则空 map，不注入默认值，避免把空配置写回 competitive_config）。 */
+    public static Map<String, Object> balloonConfig(ContestEntity contest) {
+        Map<String, Object> competitive = contest == null ? null : contest.getCompetitiveConfig();
+        Object raw = competitive == null ? null : competitive.get(BALLOON);
+        if (raw instanceof Map<?, ?> map) {
+            Map<String, Object> result = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> e : map.entrySet()) {
+                if (e.getKey() != null) result.put(String.valueOf(e.getKey()), e.getValue());
+            }
+            return result;
+        }
+        return Map.of();
+    }
+
+    /** 每题气球颜色（label -> 颜色 hex），未配置的题不包含。 */
+    public static Map<String, String> balloonColors(ContestEntity contest) {
+        Object colors = balloonConfig(contest).get("colors");
+        if (colors instanceof Map<?, ?> map) {
+            Map<String, String> result = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> e : map.entrySet()) {
+                if (e.getKey() != null && e.getValue() != null && !String.valueOf(e.getValue()).isBlank()) {
+                    result.put(String.valueOf(e.getKey()), String.valueOf(e.getValue()));
+                }
+            }
+            return result;
+        }
+        return Map.of();
+    }
+
+    /** 榜单题头是否显示气球颜色（默认开）。 */
+    public static boolean balloonShowOnBoard(ContestEntity contest) {
+        return bool(balloonConfig(contest).get("showOnBoard"), true);
+    }
+
+    /** 写回 balloon 配置（整个 balloon map 覆盖，保留 freeze 等其他配置）。 */
+    public static void putBalloonConfig(ContestEntity contest, Map<String, Object> balloonPatch) {
+        if (contest == null) return;
+        Map<String, Object> competitive = contest.getCompetitiveConfig() == null
+                ? new LinkedHashMap<>()
+                : new LinkedHashMap<>(contest.getCompetitiveConfig());
+        Map<String, Object> balloon = balloonConfig(contest);
+        for (Map.Entry<String, Object> e : balloonPatch.entrySet()) {
+            if (e.getKey() != null) balloon.put(e.getKey(), e.getValue());
+        }
+        competitive.put(BALLOON, balloon);
+        contest.setCompetitiveConfig(competitive);
+    }
+
     private static boolean bool(Object raw) {
         if (raw instanceof Boolean b) return b;
         if (raw == null) return false;
         return Boolean.parseBoolean(String.valueOf(raw));
+    }
+
+    private static boolean bool(Object raw, boolean def) {
+        if (raw == null) return def;
+        return bool(raw);
     }
 
     private static int intOr(Object raw, int def) {

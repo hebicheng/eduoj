@@ -32,4 +32,10 @@ public interface CourseActivityAccess {
      * activityId 无对应作业/考试时默认拒绝（安全默认）。
      */
     SubmitDecision decideSubmit(long userId, String activityId);
+
+    /**
+     * 解析课程活动对应的作业/考试 id（提交落库为 homework/exam + assignmentId，
+     * 比赛题目列表按此归集课程提交以计算做题状态）。activityId 无对应作业时返回 null。
+     */
+    Long resolveAssignmentId(String activityId);
 }

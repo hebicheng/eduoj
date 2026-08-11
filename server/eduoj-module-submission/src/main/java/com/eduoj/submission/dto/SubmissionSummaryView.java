@@ -10,6 +10,4 @@ public class SubmissionSummaryView {
     private int accepted;
     private double acceptanceRate;
     private int today;
-    private int thisMonth;
-    private int pending;
 }

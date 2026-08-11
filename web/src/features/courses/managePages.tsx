@@ -1,9 +1,9 @@
-import { Archive, BookOpen, GraduationCap, Send, Users } from 'lucide-react';
+import { Archive, BookOpen, GraduationCap, KeyRound, Send, UserRound, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
 import { Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
-import { courseStatusMeta } from './components/courseManageCells';
+import { courseStatusMeta, CourseThumb } from './components/courseManageCells';
 import type { Course, User } from '../../shared/types';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
@@ -27,7 +27,7 @@ export function SuperCoursesPage({ user, toast }: { user: User; toast: ToastFn }
       setTotal(result.total);
       setMemberTotal(result.memberTotal ?? 0);
       const c = result.counts ?? {};
-      setCounts({ all: result.total, draft: c.draft ?? 0, published: c.published ?? 0, archived: c.archived ?? 0 });
+      setCounts({ all: c.all ?? result.total, draft: c.draft ?? 0, published: c.published ?? 0, archived: c.archived ?? 0 });
     }).catch(() => toast('error', '课程加载失败'));
   };
   useEffect(() => { load(); }, [user, status, keyword, page]);
@@ -85,35 +85,46 @@ export function SuperCoursesPage({ user, toast }: { user: User; toast: ToastFn }
           />
         </div>
       </div>
-      <Card className="mt-16">
+      <Card className="card-list-card">
         <CardHeader title="课程列表" icon={<BookOpen style={{ color: 'var(--brand)' }} />} />
-        <table className="table">
-          <thead><tr><th>课程</th><th>教师</th><th>成员</th><th>状态</th><th>加课码</th><th className="num">操作</th></tr></thead>
-          <tbody>
+        {visible.length ? (
+          <div className="card-row-list">
             {visible.map((course) => {
               const statusMeta = courseStatusMeta(course.status);
               return (
-                <tr key={course.id}>
-                  <td><a className="title" href={`/super/courses/${course.id}/edit`}>{course.name}</a></td>
-                  <td>{course.ownerName || '-'}</td>
-                  <td className="num">{course.memberCount}</td>
-                  <td><Badge tone={statusMeta.tone}>{statusMeta.label}</Badge></td>
-                  <td className="mono muted">{course.joinCode}</td>
-                  <td>
+                <div key={course.id} className="card-row">
+                  <CourseThumb course={course} />
+                  <div className="card-row-main">
+                    <div className="card-row-title">
+                      <a className="title" href={`/super/courses/${course.id}/edit`}>{course.name}</a>
+                    </div>
+                    <div className="card-row-meta">
+                      <span className="card-meta-item"><UserRound size={13} />{course.ownerName || '-'}</span>
+                      <span className="card-meta-item"><Users size={13} />{course.memberCount} 人</span>
+                      <span className="card-meta-item"><KeyRound size={13} />加课码 {course.joinCode}</span>
+                    </div>
+                  </div>
+                  <div className="card-row-side">
+                    <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
                     <div className="row-actions">
-                      <a className="btn btn-sm btn-ghost" href={`/super/courses/${course.id}/edit`}>管理</a>
+                      {course.status === 'draft' ? (
+                        <Button className="btn-sm btn-ghost" icon={<Send />}
+                          onClick={() => setConfirm({ title: '发布课程', detail: `发布「${course.name}」后学生即可通过加课码/公开加入进入课程。`, action: async () => { await api.publishCourse(course.id); toast('success', '课程已发布'); load(); } })}>发布</Button>
+                      ) : null}
                       {course.status === 'published' ? (
                         <Button className="btn-icon btn-sm btn-ghost" icon={<Archive />} title="归档"
                           onClick={() => setConfirm({ title: '归档课程', detail: `归档「${course.name}」后进入只读状态，学生仍可查看但不可加入。`, action: async () => { await api.archiveCourse(course.id); toast('success', '课程已归档'); load(); } })} />
                       ) : null}
+                      <a className="btn btn-sm btn-ghost" href={`/super/courses/${course.id}/edit`}>管理</a>
                     </div>
-                  </td>
-                </tr>
+                  </div>
+                </div>
               );
             })}
-          </tbody>
-        </table>
-        {!visible.length ? <EmptyState title="没有匹配的课程" detail="调整筛选条件后再试。" /> : null}
+          </div>
+        ) : (
+          <EmptyState title="没有匹配的课程" detail="调整筛选条件后再试。" />
+        )}
       </Card>
       <Pagination page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} total={total} pageSize={pageSize} onChange={setPage} />
 

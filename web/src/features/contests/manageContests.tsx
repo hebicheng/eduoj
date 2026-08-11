@@ -1,4 +1,4 @@
-import { Archive, BarChart3, Copy, Download, Eye, Flag, History, MoreHorizontal, Pin, Plus, Trash2, Trophy } from 'lucide-react';
+import { Archive, BarChart3, Calendar, Copy, Download, Eye, FileText, Flag, History, MoreHorizontal, Pin, Plus, Timer, Trash2, Trophy, Users } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../../shared/api';
@@ -6,7 +6,13 @@ import { getToken } from '../../shared/auth/token';
 import { navigate } from '../../shared/lib/router';
 import { Badge, Button, Card, CardHeader, ConfirmDialog, Modal, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
 import type { ContestAuditLog, ContestListItem, User } from '../../shared/types';
-import { ContestIdentityCell, ContestStatusCell } from './components/contestManageCells';
+import {
+  contestFormatMeta,
+  contestIsFrozen,
+  contestStatusMeta,
+  contestVisibilityMeta,
+} from './components/contestManageCells';
+import { contestDuration, formatContestPeriod } from './utils/contest';
 import type { ContestManageConfig } from './manageContestsConfig';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
@@ -27,7 +33,7 @@ export function ManageContests({ config, user, toast }: { config: ContestManageC
         setContests(result.items);
         setTotal(result.total);
         const c = result.counts ?? {};
-        setCounts({ all: result.total, running: c.running ?? 0, waiting: c.waiting ?? 0, ended: c.ended ?? 0, archived: c.archived ?? 0 });
+        setCounts({ all: c.all ?? result.total, running: c.running ?? 0, waiting: c.waiting ?? 0, ended: c.ended ?? 0, archived: c.archived ?? 0 });
       })
       .catch((e) => toast('error', `加载失败：${e instanceof Error ? e.message : String(e)}`));
   };
@@ -51,7 +57,7 @@ export function ManageContests({ config, user, toast }: { config: ContestManageC
       </div>
 
       <div className="metric-grid">
-        {config.metrics(contests).map((metric) => (
+        {config.metrics(counts).map((metric) => (
           <div key={metric.label} className="metric">
             <div className="label">{metric.icon}{metric.label}</div>
             <div className="value">{metric.value}</div>
@@ -78,52 +84,59 @@ export function ManageContests({ config, user, toast }: { config: ContestManageC
         </div>
       </div>
 
-      <Card>
+      <Card className="card-list-card">
         <CardHeader title="比赛列表" icon={<Trophy style={{ color: 'var(--brand)' }} />} />
-        <div className="contest-manage-table-wrap">
-          {filtered.length > 0 ? (
-            <table className="table contest-manage-table">
-              <colgroup>
-                <col className="col-contest" />
-                <col className="col-meta" />
-                <col className="col-status" />
-                <col className="col-participants" />
-                <col className="col-schedule" />
-                <col className="col-actions" />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th>比赛</th>
-                  <th>赛制与可见性</th>
-                  <th>状态</th>
-                  <th>规模</th>
-                  <th>赛程</th>
-                  <th className="num">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((contest) => (
-                  <tr key={contest.id}>
-                    <td><ContestIdentityCell contest={contest} /></td>
-                    <td>{config.renderMetaCell(contest)}</td>
-                    <td><ContestStatusCell contest={contest} /></td>
-                    <td>{config.renderParticipationCell(contest)}</td>
-                    <td>{config.renderScheduleCell(contest)}</td>
-                    <td><ContestActions contest={contest} toast={toast} refresh={refresh} superMode={config.scope === 'super'} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <div className="empty-state">
-              <Trophy />
-              <b>{emptyTitle(tab)}</b>
-              <span>{emptyDetail(tab, config.scope)}</span>
-            </div>
-          )}
-        </div>
+        {filtered.length > 0 ? (
+          <div className="card-row-list">
+            {filtered.map((contest) => (
+              <ContestCard key={contest.id} contest={contest} config={config} toast={toast} refresh={refresh} />
+            ))}
+          </div>
+        ) : (
+          <div className="empty-state">
+            <Trophy />
+            <b>{emptyTitle(tab)}</b>
+            <span>{emptyDetail(tab, config.scope)}</span>
+          </div>
+        )}
       </Card>
       <Pagination page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} total={total} pageSize={pageSize} onChange={setPage} />
+    </div>
+  );
+}
+
+/** 比赛条目行（Linear 风格单列列表）：标题+徽章+meta+描述（左），状态+操作（右），整行 hover 高亮 */
+function ContestCard({ contest, config, toast, refresh }: {
+  contest: ContestListItem;
+  config: ContestManageConfig;
+  toast: ToastFn;
+  refresh: () => void;
+}) {
+  const status = contestStatusMeta(contest.status);
+  const format = contestFormatMeta(contest.format);
+  const visibility = contestVisibilityMeta(contest.visibility);
+  return (
+    <div className="card-row">
+      <div className="card-row-main">
+        <div className="card-row-title">
+          <a className="title" href={`/contests/${contest.id}`}>{contest.title}</a>
+          {contest.examMode ? <Badge tone="exam">考试</Badge> : null}
+          {contest.pinned ? <Badge tone="tle">置顶</Badge> : null}
+        </div>
+        <div className="card-row-meta">
+          <Badge tone={format.tone}>{format.label}</Badge>
+          <Badge tone={visibility.tone}>{visibility.label}</Badge>
+          <span className="card-meta-item"><FileText size={13} />{contest.problemCount ?? 0} 题</span>
+          <span className="card-meta-item"><Users size={13} />{contest.participants} 人</span>
+          <span className="card-meta-item"><Calendar size={13} />{formatContestPeriod(contest.startAt, contest.endAt)}</span>
+          <span className="card-meta-item"><Timer size={13} />{contestDuration(contest.startAt, contest.endAt)}</span>
+        </div>
+      </div>
+      <div className="card-row-side">
+        {contestIsFrozen(contest) ? <Badge tone="tle">封榜</Badge> : null}
+        <Badge tone={status.tone}>{status.label}</Badge>
+        <ContestActions contest={contest} toast={toast} refresh={refresh} superMode={config.scope === 'super'} />
+      </div>
     </div>
   );
 }

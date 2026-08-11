@@ -52,6 +52,7 @@ export function ContestsPage({ user, toast }: { user: User | null; toast: ToastF
   })();
   const [contests, setContests] = useState<ContestListItem[]>([]);
   const [total, setTotal] = useState(0);
+  const [counts, setCounts] = useState<Record<string, number>>({});
   const [filter, setFilter] = useState('all');
   const [format, setFormat] = useState('all');
   const { inputValue: keywordInput, keyword, setInputValue: setKeywordInput, commitKeyword } = useSearchKeywordState(urlKeyword);
@@ -97,6 +98,7 @@ export function ContestsPage({ user, toast }: { user: User | null; toast: ToastF
     }).then((result) => {
       setContests(result.items);
       setTotal(result.total);
+      setCounts(result.counts ?? {});
     }).catch(() => toast('error', '比赛加载失败'));
   }, [user?.id, filter, keyword, format, page]);
 
@@ -105,9 +107,10 @@ export function ContestsPage({ user, toast }: { user: User | null; toast: ToastF
   const running = contests.filter((c) => c.status === 'running');
   const pageItems = contests;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const myCount = contests.filter((c) => c.access?.hasEntered).length;
-  const runningCount = contests.filter((c) => c.status === 'running').length;
-  const waitingCount = contests.filter((c) => c.status === 'waiting').length;
+  // 统计用后端全量 counts（服务端 scope 口径），不再对当前页过滤导致"已参赛 N 场"不准确
+  const myCount = counts.my ?? 0;
+  const runningCount = counts.running ?? 0;
+  const waitingCount = counts.waiting ?? 0;
 
   return (
     <div>

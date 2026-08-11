@@ -10,7 +10,8 @@ const roleCapabilities: Record<Role, Capability[]> = {
   teacher: [
     'auth.login', 'auth.logout', 'profile.read.own', 'profile.update.own', 'notification.read', 'search.global',
     'problem.list.public', 'problem.read.public', 'problem.submit', 'problem.run',
-    'problem.create.own', 'problem.update.own', 'problem.delete.own', 'problem.publish.own', 'problem.testcase.manage.own',
+    // 教师域题目入口收敛：无通用建题权（problem.*.own），仅教师域题目管理（/teacher/problems）；
+    // 后端建题按角色判定，删除不影响建题能力。
     'problem.course.create', 'problem.course.update',
     'contest.list.public', 'contest.register', 'contest.enter', 'contest.submit', 'contest.standing.read', 'contest.virtual.join',
     'course.read.joined', 'course.create.own', 'course.update.own', 'course.student.list.own', 'course.student.import.own', 'course.student.remove.own', 'course.analytics.read.own',

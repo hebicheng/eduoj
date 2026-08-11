@@ -511,6 +511,17 @@ public class JudgeWorker {
                 }
                 submissionMapper.updateById(e);
 
+                // 重判完成：把 rejudge_run_kind 恢复为 'submit'（不新增行，原地覆盖同一行），
+                // 使该提交重新计入个人统计/全站排行/题目 solved 标记等统计口径。
+                // 注意不能提前改 e（否则下方 recalc 判断走错分支），且恢复值用 'submit' 而非 null
+                // （MyBatis-Plus updateById 默认忽略 null 字段）。
+                if (!"submit".equals(e.getRejudgeRunKind())) {
+                    SubmissionEntity restore = new SubmissionEntity();
+                    restore.setId(e.getId());
+                    restore.setRejudgeRunKind("submit");
+                    submissionMapper.updateById(restore);
+                }
+
                 // 题目统计：新提交增量 +1；重判(rejudge_run_kind='rejudge')不新增提交行但verdict可能翻转，全量重算
                 // 注意：rejudge_run_kind 有 DB 默认值 'submit'，新提交为 'submit'/'submit'，不能用 null 判断
                 if ("admin_test".equals(e.getContestRunKind())) {
@@ -533,7 +544,8 @@ public class JudgeWorker {
                             e.getScore(),
                             e.getSubmittedAt() == null ? null : e.getSubmittedAt().toString(),
                             e.getJudgedAt() == null ? null : e.getJudgedAt().toString(),
-                            !"submit".equals(e.getRejudgeRunKind())
+                            !"submit".equals(e.getRejudgeRunKind()),
+                            e.getContestRunKind()
                     ));
                 } catch (Exception pubEx) {
                     log.warn("publish SubmissionJudgedEvent failed submissionId={}: {}", submissionId, pubEx.getMessage());

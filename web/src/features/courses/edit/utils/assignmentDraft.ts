@@ -13,6 +13,7 @@ export function defaultAssignmentDraft(type: 'homework' | 'exam'): AssignmentDra
     maxSubmissions: null,
     hidden: false,
     freezeHideOwnResult: false,
+    freezeActive: false,
   };
 }
 
@@ -27,6 +28,7 @@ export function toAssignmentDraft(a: Assignment): AssignmentDraft {
     maxSubmissions: a.maxSubmissions ?? null,
     hidden: a.hidden === true,
     freezeHideOwnResult: a.freezeHideOwnResult === true,
+    freezeActive: a.frozen === true,
   };
 }
 
@@ -43,6 +45,8 @@ export function normalizeAssignmentDraftPatch(draft: AssignmentDraft): Record<st
     hidden: draft.hidden,
     freeze: {
       hideOwnResult: draft.freezeHideOwnResult,
+      // 创建时随 freeze.active 提交；编辑态后端强制保留运行时封榜状态，不会误覆盖
+      active: draft.freezeActive,
     },
   };
 }
@@ -57,7 +61,16 @@ export function toDatetimeLocal(value: string) {
 
 /** 表单 dirty 检测：作业/考试 draft 全为表单字段（题目/成绩独立管理；封榜状态来自 assignment.frozen 不在此列），直接深度比较 */
 export function isDirty(draft: AssignmentDraft, saved: AssignmentDraft): boolean {
-  return JSON.stringify(draft) !== JSON.stringify(saved);
+  // 时间字段归一化：fromDatetimeLocal 用 toISOString()（带 .000Z 毫秒），与后端原始 ISO 字符串不同
+  // 会导致"没改时间却恒 dirty"。统一按瞬时值比较，消除格式差异。
+  const norm = (s?: string) => {
+    if (!s) return '';
+    const d = new Date(s);
+    return Number.isNaN(d.getTime()) ? s : d.toISOString();
+  };
+  const a = { ...draft, startsAt: norm(draft.startsAt), endsAt: norm(draft.endsAt) };
+  const b = { ...saved, startsAt: norm(saved.startsAt), endsAt: norm(saved.endsAt) };
+  return JSON.stringify(a) !== JSON.stringify(b);
 }
 
 export function fromDatetimeLocal(value: string) {

@@ -65,6 +65,15 @@ export function BasicAssignmentForm({
     }
   };
 
+  /** 创建态仅记录勾选（随创建提交 freeze.active）；编辑态走即时封榜 API */
+  const toggleFreeze = (next: boolean) => {
+    if (assignment) {
+      void setRuntimeFreeze(next);
+    } else {
+      setDraft({ ...draft, freezeActive: next });
+    }
+  };
+
   return (
     <div className="flex col gap-16">
       <Card className="card-pad contest-edit-card">
@@ -208,20 +217,26 @@ export function BasicAssignmentForm({
           <div className="work-item mt-8">
             <div>
               <b>当前封榜</b>
-              <p className="muted">开启后立即按上方强度封榜；关闭后解封并重放榜单。</p>
+              <p className="muted">
+                {assignment
+                  ? '开启后立即按上方强度封榜；关闭后解封并重放榜单。'
+                  : '勾选后创建即封榜（闭卷）：考试期间学生提交只显示「已提交」不返回结果；发布成绩后自动解封。'}
+              </p>
             </div>
             <div className="sp" />
             <div className="flex items-center gap-8">
-              <Badge tone="brand">即时生效</Badge>
+              {assignment ? <Badge tone="brand">即时生效</Badge> : <Badge tone="gray">创建后生效</Badge>}
               <Switch
-                checked={frozen}
-                onChange={setRuntimeFreeze}
-                label={freezeBusy ? '处理中' : frozen ? '已封榜' : '未封榜'}
+                checked={assignment ? frozen : Boolean(draft.freezeActive)}
+                onChange={toggleFreeze}
+                label={assignment
+                  ? (freezeBusy ? '处理中' : frozen ? '已封榜' : '未封榜')
+                  : (draft.freezeActive ? '创建即封榜' : '创建后不封榜')}
               />
             </div>
           </div>
 
-          {!frozen ? (
+          {assignment && !frozen ? (
             <label className="form-field mt-8">
               <span>本次封榜截断时间</span>
               <input

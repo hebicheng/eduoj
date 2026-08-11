@@ -15,7 +15,7 @@ export function useSubmissionList(problemId: string, user: { id: string }, mode:
     const sig = `${problemId}|${mode}|${contextId ?? ''}|${user.id}`;
     if (sig === lastLoadSig.current) return;
     lastLoadSig.current = sig;
-    api.listSubmissions({ problemId, contextType: mode, contextId, userId: user.id }).then((res) => {
+    api.listSubmissions({ problemId, contextType: mode, contextId, userId: user.id, pageSize: 100 }).then((res) => {
       setSubmissions(res.data ?? []);
     });
   }, [problemId, user, mode, contextId]);

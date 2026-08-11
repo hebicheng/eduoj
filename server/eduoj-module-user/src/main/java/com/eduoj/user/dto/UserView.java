@@ -17,6 +17,7 @@ public record UserView(
         String handle,
         String realName,
         String avatarText,
+        String avatarUrl,          // 头像图片 URL（COS avatar 目录；无则前端回退文字头像）
         String email,
         String studentNo,
         String className,
@@ -40,7 +41,7 @@ public record UserView(
         List<String> roles = u.getRoles().stream().map(String::toLowerCase).toList();
         return new UserView(
                 String.valueOf(u.getId()), u.getUsername(), u.getHandle(), u.getRealName(),
-                u.getAvatarText(), u.getEmail(), u.getStudentNo(), u.getClassName(), u.getDepartment(),
+                u.getAvatarText(), u.getAvatarUrl(), u.getEmail(), u.getStudentNo(), u.getClassName(), u.getDepartment(),
                 roles.isEmpty() ? "user" : roles.get(0), roles, u.getStatus(),
                 u.getRating(), u.getSolved(), u.getSubmissions(),
                 u.getRegisteredAt() == null ? null : u.getRegisteredAt().toString(),

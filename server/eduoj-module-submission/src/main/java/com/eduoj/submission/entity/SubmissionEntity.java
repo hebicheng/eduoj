@@ -44,6 +44,8 @@ public class SubmissionEntity {
     @TableField(typeHandler = JacksonTypeHandler.class)
     private List<Map<String, Object>> testcaseResults;
     private String ip;
+    /** 作业逾期提交标记（截止后提交= true；考试/其他恒 false） */
+    private Boolean late;
     private OffsetDateTime submittedAt;
     private OffsetDateTime judgedAt;
 }

@@ -1,7 +1,12 @@
 import { http } from 'msw';
 import type { Difficulty, ProblemType } from '../../types';
-import { rules, userFromOptionalToken, userFromToken } from '../db';
+import { db, rules, userFromOptionalToken, userFromToken } from '../db';
 import { guarded, ok } from '../respond';
+
+/** 发气球演示内存态：key = `${contestId}:${userId}:${label}` → confirmed */
+const balloonDeliveries = new Map<string, boolean>();
+/** 气球配置演示内存态（独立接口 balloon-config） */
+const balloonConfigStore = new Map<string, { colors: Record<string, string>; showOnBoard: boolean }>();
 
 export const contestHandlers = [
   http.get('/api/contests', async ({ request }) => guarded(async () => {
@@ -149,6 +154,89 @@ export const contestHandlers = [
     const user = userFromToken(request.headers.get('Authorization'));
     return ok(rules.removeContestProblemEntry(user, params.id as string, params.problemId as string));
   })),
+
+  // ── ACM 发气球（演示：仅 ct-week7 生成首次 AC；确认状态为内存态） ──
+  http.get('/api/contests/:id/balloons', async ({ request, params }) => guarded(async () => {
+    const user = userFromOptionalToken(request.headers.get('Authorization'));
+    const contestId = String(params.id ?? '');
+    const contest = rules.listContests(user).find((item) => item.id === contestId);
+    if (!contest || contest.format !== 'ACM') return ok([]);
+    const labels = Object.fromEntries(contest.problems.map((p: any) => [p.problemId, p.label]));
+    const colors = balloonConfigStore.get(contestId)?.colors ?? {};
+    // 演示首次 AC：每人每题只出现一次（按提交时间），含一次重复 AC 验证去重
+    const demo: Array<{ userId: string; problemId: string; minutes: number }> = [
+      { userId: 'u-stu', problemId: 'P1001', minutes: 5 },
+      { userId: 'u-stu2', problemId: 'P1001', minutes: 8 },
+      { userId: 'u-stu', problemId: 'P1427', minutes: 21 },
+      { userId: 'u-stu2', problemId: 'P1208', minutes: 15 },
+      { userId: 'u-stu3', problemId: 'P1208', minutes: 40 },
+      { userId: 'u-stu', problemId: 'P1001', minutes: 30 }, // 重复 AC，应被去重
+      { userId: 'u-stu3', problemId: 'P1502', minutes: 50 },
+    ];
+    // 一血：每 label 最早提交
+    const firstByLabel = new Map<string, string>();
+    for (const item of demo) {
+      const label = labels[item.problemId];
+      if (!label) continue;
+      if (!firstByLabel.has(label)) firstByLabel.set(label, item.userId);
+    }
+    const startMs = new Date(contest.startAt).getTime();
+    return ok(demo
+      .filter((item, index, all) => all.findIndex((x) => x.userId === item.userId && x.problemId === item.problemId) === index)
+      .map((item) => {
+        const label = labels[item.problemId];
+        const u = db.users.find((x) => x.id === item.userId);
+        const key = `${contestId}:${item.userId}:${label}`;
+        return {
+          id: encodeURIComponent(key),
+          userId: item.userId,
+          username: u?.username ?? item.userId,
+          realName: u?.realName ?? null,
+          problemId: item.problemId,
+          problemLabel: label,
+          color: colors[label] ?? null,
+          firstBlood: firstByLabel.get(label) === item.userId,
+          confirmed: balloonDeliveries.get(key) ?? false,
+          submittedAt: new Date(startMs + item.minutes * 60_000).toISOString(),
+        };
+      })
+      .sort((a, b) => new Date(a.submittedAt).getTime() - new Date(b.submittedAt).getTime()));
+  })),
+
+  http.post('/api/contests/:id/balloons/:deliveryId/confirm', async ({ request, params }) => guarded(async () => {
+    userFromToken(request.headers.get('Authorization'));
+    balloonDeliveries.set(decodeURIComponent(params.deliveryId as string), true);
+    return ok(true);
+  })),
+
+  http.post('/api/contests/:id/balloons/:deliveryId/unconfirm', async ({ request, params }) => guarded(async () => {
+    userFromToken(request.headers.get('Authorization'));
+    balloonDeliveries.set(decodeURIComponent(params.deliveryId as string), false);
+    return ok(true);
+  })),
+
+  // ── 气球配置独立接口（与榜单/题目接口解耦；读开放、写仅管理） ──
+  http.get('/api/contests/:id/balloon-config', async ({ request, params }) => guarded(async () => {
+    const user = userFromOptionalToken(request.headers.get('Authorization'));
+    const contestId = String(params.id ?? '');
+    const contest = rules.listContests(user).find((item) => item.id === contestId);
+    if (!contest) return ok({ colors: {}, showOnBoard: true });
+    const stored = balloonConfigStore.get(contestId);
+    return ok(stored ?? { colors: {}, showOnBoard: true });
+  })),
+
+  http.patch('/api/contests/:id/balloon-config', async ({ request, params }) => guarded(async () => {
+    userFromToken(request.headers.get('Authorization'));
+    const contestId = String(params.id ?? '');
+    const body = (await request.json()) as { colors?: Record<string, string>; showOnBoard?: boolean };
+    const prev = balloonConfigStore.get(contestId) ?? { colors: {}, showOnBoard: true };
+    const next = {
+      colors: body.colors ?? prev.colors,
+      showOnBoard: body.showOnBoard ?? prev.showOnBoard,
+    };
+    balloonConfigStore.set(contestId, next);
+    return ok(next);
+  })),
 ];
 
 // ── 榜单构建 helper(简化 mock,后端真实实现走物化表) ──
@@ -203,3 +291,4 @@ function buildMockStandings(contest: any, subs: import('../../types').Submission
   rows.forEach((r, i) => { r.rank = i + 1; });
   return rows;
 }
+

@@ -21,7 +21,10 @@ public class UserEntity {
     private String username;
     private String handle;
     private String realName;
+    /** 文字头像（首字/颜色兜底）；avatarUrl 存在时前端优先显示图片头像 */
     private String avatarText;
+    /** 头像图片 URL（COS avatar 目录；无则回退 avatarText 文字头像） */
+    private String avatarUrl;
     private String email;
     private String studentNo;
     private String className;

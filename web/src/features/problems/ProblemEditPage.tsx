@@ -2,6 +2,7 @@ import { ArrowLeft, Loader2, Save } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Card, ConfirmDialog, EmptyState } from '../../shared/ui';
 import { navigate } from '../../shared/lib/router';
+import { useLeaveGuard } from '../../shared/hooks/useLeaveGuard';
 import type { User } from '../../shared/types';
 import { ProblemEditor, type ProblemEditorHandle } from './ProblemEditor';
 import {
@@ -66,6 +67,8 @@ export function ProblemEditPage({
     window.addEventListener('beforeunload', handler);
     return () => window.removeEventListener('beforeunload', handler);
   }, [dirty, isNew]);
+  // 全局离开守卫：浏览器后退 / 站内 navigate 离开时拦截（刷新/关闭由 beforeunload 覆盖）
+  useLeaveGuard(dirty);
 
   const handleLeave = (path: string) => {
     if (!isNew && dirty) {

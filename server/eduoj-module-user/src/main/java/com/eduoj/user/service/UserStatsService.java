@@ -20,15 +20,31 @@ public class UserStatsService {
     private final AuthService authService;
     private final UserStatsMapper userStatsMapper;
 
+    /** 本人统计（全量口径，含课程作业等私有上下文提交） */
     public UserStatsView getMyStats(Long userId) {
+        return getStats(userId, false);
+    }
+
+    /**
+     * 用户统计。publicOnly=true 时（查看他人主页）：提交数/AC/月度/知识点掌握走公开刷题口径，
+     * 不泄露课程作业/私有比赛；热力图/连续打卡为全量口径（用户拍板不敏感，本人与他人一致）；
+     * 通过题数/难度分布/rating/排名本身即为公开口径。
+     */
+    public UserStatsView getStats(Long userId, boolean publicOnly) {
         UserEntity user = authService.requireUser(userId);
-        int totalSubmissions = defaultZero(userStatsMapper.countFormalSubmissions(userId));
-        int acceptedSubmissions = defaultZero(userStatsMapper.countAcceptedFormalSubmissions(userId));
-        int monthlySubmissions = defaultZero(userStatsMapper.countCurrentMonthFormalSubmissions(userId));
-        int contestCount = defaultZero(userStatsMapper.countJoinedContests(userId));
-        int triedCount = defaultZero(userStatsMapper.countPublicTriedProblems(userId));
+        int totalSubmissions = defaultZero(publicOnly
+                ? userStatsMapper.countPublicSubmissions(userId)
+                : userStatsMapper.countFormalSubmissions(userId));
+        int acceptedSubmissions = defaultZero(publicOnly
+                ? userStatsMapper.countPublicAcceptedSubmissions(userId)
+                : userStatsMapper.countAcceptedFormalSubmissions(userId));
+        int monthlySubmissions = defaultZero(publicOnly
+                ? userStatsMapper.countCurrentMonthPublicSubmissions(userId)
+                : userStatsMapper.countCurrentMonthFormalSubmissions(userId));
+        int contestCount = publicOnly ? 0 : defaultZero(userStatsMapper.countJoinedContests(userId));
         int solvedCount = defaultZero(userStatsMapper.countPublicSolvedProblems(userId));
         UserStatsView.SolvedByDiff solvedByDiff = solvedByDiff(userId);
+        // 热力图/连续打卡/年活跃：全量口径（用户拍板不敏感，他人看到的与本人一致）
         List<UserActivityPointView> activity = getMyActivityHeatmap(userId);
         int currentStreak = computeCurrentStreak(activity);
         int longestStreak = computeLongestStreak(activity);
@@ -37,8 +53,6 @@ public class UserStatsService {
 
         return UserStatsView.builder()
                 .solvedCount(solvedCount)
-                .triedCount(triedCount)
-                .totalSubmissions(totalSubmissions)
                 .acceptanceRate(acceptanceRate)
                 .currentStreak(currentStreak)
                 .longestStreak(longestStreak)
@@ -53,6 +67,7 @@ public class UserStatsService {
                 .build();
     }
 
+    /** 提交热度图（全量口径：热力图用户拍板不敏感，本人与他人看到一致） */
     public List<UserActivityPointView> getMyActivityHeatmap(Long userId) {
         authService.requireUser(userId);
         return userStatsMapper.selectDailyActivity(userId).stream()
@@ -61,9 +76,17 @@ public class UserStatsService {
                 .toList();
     }
 
+    /** 本人知识点掌握（全量 AC，题目限定公开题） */
     public List<UserTopicMasteryView> getMyTopicMastery(Long userId) {
+        return getTopicMastery(userId, false);
+    }
+
+    /** 知识点掌握；publicOnly=true 时仅统计公开刷题提交的 AC */
+    public List<UserTopicMasteryView> getTopicMastery(Long userId, boolean publicOnly) {
         authService.requireUser(userId);
-        return userStatsMapper.selectTopicMastery(userId).stream()
+        return (publicOnly
+                ? userStatsMapper.selectPublicTopicMastery(userId)
+                : userStatsMapper.selectTopicMastery(userId)).stream()
                 .map(row -> {
                     int solved = intVal(row.get("solved"));
                     int total = intVal(row.get("total"));

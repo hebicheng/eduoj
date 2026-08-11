@@ -1,4 +1,3 @@
-import { Badge } from '../../../shared/ui';
 import type { Course } from '../../../shared/types';
 
 /** 课程状态 → Badge tone/中文文案（集中管理，仿比赛 contestStatusMeta） */
@@ -40,24 +39,18 @@ export function courseVisibilityMeta(visibility: string) {
     : { tone: 'gray', label: '加课码' };
 }
 
-/** 课程身份单元格（名称 + 简介） */
-export function CourseIdentityCell({ course }: { course: Course }) {
+/** 课程封面缩略图（管理列表行内；无封面用渐变默认封面，对齐用户端课程卡 placeholder；文字完整展示，超长省略） */
+export function CourseThumb({ course }: { course: Course }) {
   return (
-    <div>
-      <a className="title" href={`/courses/${course.id}`}>{course.name}</a>
-      <div className="muted t-xs mt-4">{course.description || '暂无描述'}</div>
-    </div>
-  );
-}
-
-/** 课程状态单元格（状态 + 可见性堆叠） */
-export function CourseStatusCell({ course }: { course: Course }) {
-  const status = courseStatusMeta(course.status);
-  const visibility = courseVisibilityMeta(course.visibility);
-  return (
-    <div className="flex items-center gap-6">
-      <Badge tone={status.tone}>{status.label}</Badge>
-      <Badge tone={visibility.tone}>{visibility.label}</Badge>
+    <div className="course-row-cover">
+      {course.coverUrl ? (
+        <img src={course.coverUrl} alt={course.name} loading="lazy" />
+      ) : (
+        <div className="placeholder">
+          <span className="ph-dot" aria-hidden="true" />
+          <span className="ph-text">{course.name.trim() || '课'}</span>
+        </div>
+      )}
     </div>
   );
 }

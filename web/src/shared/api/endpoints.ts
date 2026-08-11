@@ -37,6 +37,9 @@ export interface PageResult<T> {
   memberTotal?: number;
 }
 
+/** 课程作业/考试分页查询（管理端课程编辑页） */
+export type AssignmentPageQuery = { type?: 'all' | 'homework' | 'exam'; pageNo?: number; pageSize?: number };
+
 /** 课程列表查询（docs/19：分页 + 搜索 + 状态过滤） */
 /** 课程列表查询（type 而非 interface，避免 Record index signature 不兼容，见 ContestListQuery 注释） */
 export type CourseListQuery = {
@@ -89,9 +92,7 @@ export interface AppNotification {
   title: string;
   content?: string | null;
   link?: string | null;
-  bizType?: string | null;
   bizId?: string | null;
-  actorId?: number | null;
   readAt?: string | null;
   createdAt?: string;
 }
@@ -161,13 +162,9 @@ export type ContestListQuery = {
   pageNo?: number;
   pageSize?: number;
 };
-type DashboardData = { myCourses: Course[]; myHomeworks: Homework[]; mySubmissions: Submission[]; recommended: Problem[]; activeContest?: Contest };
-
 // 每个方法对应规格书 4.2–4.8 的一条真实接口，鉴权通过 Authorization 头（见 shared/api/http.ts），
 // 不再需要调用方传入 user —— 谁能看到什么、谁能操作什么，由后端根据 token 判断。
 export const api = {
-  dashboard: () => http.get<DashboardData>('/api/dashboard'),
-
   listProblems: (query: ProblemQuery = {}) => http.get<Problem[]>('/api/problems', query),
   listProblemsPage: (query: ProblemPageQuery = {}) =>
     http.getEnvelope<Problem[], ProblemListMeta>('/api/problems', query),
@@ -267,7 +264,8 @@ export const api = {
   getContest: (id: string) => http.get<Contest>(`/api/contests/${id}`),
   getContestManage: (id: string) => http.get<Contest>(`/api/contests/${id}/manage`),
   createContest: (payload: ContestPersistPayload) => http.post<Contest>('/api/contests', payload),
-  updateContest: (id: string, payload: ContestPersistPayload) => http.patch<Contest>(`/api/contests/${id}`, payload),
+  /** PATCH 局部更新：仅提交需要变更的字段（编辑页提交完整 payload，配置页提交 competitive 片段） */
+  updateContest: (id: string, payload: Partial<ContestPersistPayload>) => http.patch<Contest>(`/api/contests/${id}`, payload),
   deleteContest: (id: string) => http.delete<boolean>(`/api/contests/${id}`),
   // v2 移除 publishContest(创建即 waiting,无需发布)
   archiveContest: (id: string) => http.post<Contest>(`/api/contests/${id}/archive`),
@@ -294,6 +292,9 @@ export const api = {
     http.post<{ sessionId: string; status: 'active' | 'ended'; lastSeenAt?: string }>(`/api/contests/${id}/exam-sessions/heartbeat`, body),
   recordContestExamEvents: (id: string, body: { clientInstanceId: string; events: Array<{ eventId: string; type: string; problemId?: string; detail?: Record<string, unknown> }> }) =>
     http.post<{ accepted: number }>(`/api/contests/${id}/exam-sessions/events`, body),
+  /** 页面卸载场景的离开事件上报：keepalive 尽力送达，后端按 clientEventId 幂等去重 */
+  recordContestExamEventsKeepalive: (id: string, body: { clientInstanceId: string; events: Array<{ eventId: string; type: string; problemId?: string; detail?: Record<string, unknown> }> }) =>
+    http.postKeepalive(`/api/contests/${id}/exam-sessions/events`, body),
   handInContestExam: (id: string, body: { clientInstanceId: string; currentProblemId?: string; timezone?: string; language?: string; screen?: { width?: number; height?: number } }) =>
     http.post<{ sessionId: string; status: 'active' | 'ended'; enteredAt?: string; lastSeenAt?: string; endedAt?: string; currentProblemId?: string | null }>(`/api/contests/${id}/exam-sessions/hand-in`, body),
   getContestExamProctor: (id: string) => http.get<{ rows: Array<Record<string, unknown>>; summary?: Record<string, number>; updatedAt: string; contestPhase?: string; offlineAfterSeconds?: number }>(`/api/contests/${id}/exam-proctor`),
@@ -301,6 +302,7 @@ export const api = {
   joinVirtualContest: (id: string, body: { password?: string } = {}) => http.post<Contest>(`/api/contests/${id}/virtual`, body),
   getContestStandings: (id: string, query: { includeVirtual?: boolean } = {}) => http.get<import('../types').ContestStandingBoard>(`/api/contests/${id}/standings`, query),
   // v2 移除 getContestStandingsStreamToken / contestStandingsStreamUrl(榜单改为 30s 轮询,不再 SSE)
+  getContestRollboard: (id: string) => http.get<import('../types').ContestRollboard>(`/api/contests/${id}/rollboard`),
   recomputeContestStandings: (id: string) => http.post<import('../types').ContestStandingBoard>(`/api/contests/${id}/standings/recompute`),
   exportContestStandingsUrl: (id: string, includeVirtual = false) => `/api/contests/${id}/export?includeVirtual=${includeVirtual ? 'true' : 'false'}`,
   copyContest: (id: string) => http.post<Contest>(`/api/contests/${id}/copy`),
@@ -318,6 +320,15 @@ export const api = {
   updateContestClarification: (id: string, clarificationId: string, body: { hidden: boolean }) => http.patch<import('../types').ContestClarification>(`/api/contests/${id}/clarifications/${clarificationId}`, body),
   deleteContestClarification: (id: string, clarificationId: string) => http.delete<boolean>(`/api/contests/${id}/clarifications/${clarificationId}`),
   promoteContestClarification: (id: string, clarificationId: string) => http.post<import('../types').ContestClarification>(`/api/contests/${id}/clarifications/${clarificationId}/promote`),
+
+  // ── ACM 发气球（管理工具：仅拥有者/超管可见） ──
+  listContestBalloons: (id: string) => http.get<import('../types').ContestBalloon[]>(`/api/contests/${id}/balloons`),
+  confirmContestBalloon: (id: string, deliveryId: string) => http.post<boolean>(`/api/contests/${id}/balloons/${deliveryId}/confirm`),
+  unconfirmContestBalloon: (id: string, deliveryId: string) => http.post<boolean>(`/api/contests/${id}/balloons/${deliveryId}/unconfirm`),
+  /** 气球配置独立接口：读（能看内容即可）/ 写（仅拥有者/超管），与榜单/题目接口解耦 */
+  getContestBalloonConfig: (id: string) => http.get<import('../types').ContestBalloonConfig>(`/api/contests/${id}/balloon-config`),
+  updateContestBalloonConfig: (id: string, body: { colors?: Record<string, string>; showOnBoard?: boolean }) =>
+    http.patch<import('../types').ContestBalloonConfig>(`/api/contests/${id}/balloon-config`, body),
 
   // ── 课程域（后端已实现，docs/16） ──
   listCourses: (query: CourseListQuery = {}) => http.get<PageResult<Course>>('/api/courses', query),
@@ -339,7 +350,14 @@ export const api = {
   listCourseMembers: (courseId: string) => http.get<CourseMember[]>(`/api/courses/${courseId}/members`),
   removeCourseMember: (courseId: string, userId: string) => http.delete<boolean>(`/api/courses/${courseId}/members/${userId}`),
   getCourseStats: (id: string) => http.get<CourseStats>(`/api/courses/${id}/stats`),
+  /** 批量课程统计（我的课程列表用，避免逐课 N+1）：{courseId: stats} */
+  getCourseStatsBatch: (ids: string[]) => http.get<Record<string, CourseStats>>('/api/courses/stats/batch', { ids: ids.join(',') }),
   getMyCourseStats: () => http.get<MyCourseStats>('/api/courses/stats/my'),
+  /** 我的待办作业/考试（工作台待办卡片，后端已按 published+未截止过滤并按截止排序） */
+  myTodos: () => http.get<Array<{
+    id: string; courseId: string; courseName: string; title: string; type: string;
+    startsAt?: string | null; endsAt?: string | null; problemCount?: number;
+  }>>('/api/courses/my-todos'),
   // 文件上传（腾讯云 COS，服务端代理）：biz = editor | course-cover | avatar | site-assets
   uploadFile: (file: File, biz: 'editor' | 'course-cover' | 'avatar' | 'site-assets') => {
     const fd = new FormData();
@@ -394,6 +412,8 @@ export const api = {
   deleteCourseAnnouncement: (courseId: string, announcementId: string) => http.delete<boolean>(`/api/courses/${courseId}/announcements/${announcementId}`),
   // 作业/考试
   listAssignments: (courseId: string) => http.get<Assignment[]>(`/api/courses/${courseId}/assignments`),
+  listAssignmentsPage: (courseId: string, query: AssignmentPageQuery = {}) =>
+    http.get<PageResult<Assignment>>(`/api/courses/${courseId}/assignments/page`, query),
   getAssignment: (id: string) => http.get<Assignment>(`/api/assignments/${id}`),
   createAssignment: (courseId: string, payload: Partial<Assignment>) => http.post<Assignment>(`/api/courses/${courseId}/assignments`, payload),
   updateAssignment: (id: string, patch: Partial<Assignment>) => http.patch<Assignment>(`/api/assignments/${id}`, patch),
@@ -411,6 +431,9 @@ export const api = {
   /** 作业/考试内新建题目（对齐比赛 createContestProblem，返回新题 id） */
   createAssignmentProblem: (id: string, payload: Record<string, unknown>) => http.post<string>(`/api/assignments/${id}/problems`, payload),
   removeAssignmentProblem: (id: string, problemId: string) => http.delete<Assignment>(`/api/assignments/${id}/problems/${problemId}`),
+  /** 编辑作业/考试题目引用（题号 label / 别名 aliasTitle / 可见性 released） */
+  updateAssignmentProblem: (id: string, problemId: string, patch: Record<string, unknown>) =>
+    http.patch<Assignment>(`/api/assignments/${id}/problems/${problemId}`, patch),
   getAssignmentStatistics: (id: string) => http.get<unknown>(`/api/assignments/${id}/statistics`),
   getAssignmentStandings: (id: string) => http.get<import('../types').ContestStandingBoard>(`/api/assignments/${id}/standings`),
   exportAssignmentCsv: (id: string) => http.get<string>(`/api/assignments/${id}/export`),
@@ -461,10 +484,18 @@ export const api = {
   },
   createUser: (payload: Partial<User> & { password?: string }) => http.post<User>('/api/users', payload),
   updateUser: (targetId: string, patch: Partial<User>) => http.patch<User>(`/api/users/${targetId}`, patch),
-  /** 本人更新资料（个人中心：姓名/邮箱/班级/头像） */
-  updateMe: (patch: Partial<Pick<User, 'realName' | 'email' | 'className' | 'department' | 'avatarUrl'>>) => http.patch<User>('/api/users/me', patch),
+  /** 本人更新资料（个人中心：姓名/班级/头像；邮箱修改走 requestEmailChange 邮件确认流程） */
+  updateMe: (patch: Partial<Pick<User, 'realName' | 'className' | 'department' | 'avatarUrl'>>) => http.patch<User>('/api/users/me', patch),
+  /** 发起改邮箱（需登录）：向新邮箱发确认邮件，sent=是否真正发出 */
+  requestEmailChange: (newEmail: string) => http.post<{ sent: boolean }>('/api/users/me/email', { newEmail }),
+  /** 确认改邮箱（匿名）：一次性 token，成功后新邮箱生效 */
+  confirmEmailChange: (token: string) => http.post<boolean>('/api/users/me/email/confirm', { token }),
+  /** 当前待确认新邮箱（需登录）：profile 页展示"待验证"状态；无申请返回 null */
+  pendingEmailChange: () => http.get<{ pendingEmail: string | null }>('/api/users/me/email-change'),
   disableUser: (targetId: string, disabled: boolean) => http.post<User>(`/api/users/${targetId}/disable`, { disabled }),
-  assignRole: (targetId: string, role: Role) => http.post<User>(`/api/users/${targetId}/roles`, { role }),
+  /** 管理员激活账号：inactive（注册未激活）/ pending（待审核）→ active */
+  activateUser: (targetId: string) => http.post<User>(`/api/users/${targetId}/activate`),
+  assignRole: (targetId: string, roles: Role[]) => http.post<User>(`/api/users/${targetId}/roles`, { roles }),
   resetUserPassword: (targetId: string) => http.post<{ id: string; username: string; password: string }>(`/api/users/${targetId}/reset-password`),
   importUsers: (payload: { users: UserImportItem[] } | { names: string[] }) =>
     http.post<ImportResult>('/api/users/import', payload),
@@ -484,11 +515,11 @@ export const api = {
   auditLogs: (query: { action?: string; pageNo?: number; pageSize?: number } = {}) =>
     http.get<AuditLogPage>('/api/system/audit-logs', query),
   // ── 忘记密码（匿名白名单） ──
-  forgotPassword: (account: string) => http.post<boolean>('/api/auth/forgot-password', { account }),
+  forgotPassword: (account: string) => http.post<{ sent: boolean }>('/api/auth/forgot-password', { account }),
   resetPassword: (token: string, password: string) => http.post<boolean>('/api/auth/reset-password', { token, password }),
   // ── 注册 / 激活 / 修改密码 ──
   register: (payload: { username: string; email: string; password: string }) =>
-    http.post<{ user: User }>('/api/auth/register', payload),
+    http.post<{ activation: 'none' | 'email' | 'manual' }>('/api/auth/register', payload),
   activate: (token: string) => http.post<boolean>('/api/auth/activate', { token }),
   changePassword: (oldPassword: string, newPassword: string) =>
     http.post<boolean>('/api/auth/change-password', { oldPassword, newPassword }),
@@ -501,4 +532,6 @@ export const api = {
   unfavorite: (type: import('../types').FavoriteTargetType, targetId: string) => http.delete<boolean>(`/api/favorites/${type}/${targetId}`),
   listFavorites: (type: import('../types').FavoriteTargetType, query: { pageNo?: number; pageSize?: number } = {}) =>
     http.get<import('../types').FavoritePageResult>(`/api/favorites`, { type, ...query }),
+  /** 我的收藏计数（problem/course/contest 三种类型一次返回，tab 角标用） */
+  favoriteCounts: () => http.get<{ problem: number; course: number; contest: number }>('/api/favorites/counts'),
 };

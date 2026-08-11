@@ -7,7 +7,7 @@ import { SubmissionTable } from '../../shared/components/SubmissionTable';
 import { normalizeProblemIdLike, sameProblem } from '../../shared/lib/problemIdentity';
 import { ContestDetailPage } from '../contests/detail/ContestDetailPage';
 import { StandingTab } from '../contests/detail/components/StandingTab';
-import { mapStandingBoard } from '../contests/utils/standings';
+import { mapProblemStats, mapStandingBoard } from '../contests/utils/standings';
 import { problemHref } from '../problems/utils/routing';
 import type { Assignment, AssignmentProblem, Contest, ContestStandingBoard, Course, Problem, Submission, User } from '../../shared/types';
 
@@ -128,24 +128,10 @@ export function AssignmentDetailPage({ user, toast, courseId, assignmentId }: {
 
   const probRefs = useMemo(() => problems.map((p) => ({ label: p.label, problemId: p.problemId })), [problems]);
   const standings = useMemo(() => mapStandingBoard(board, probRefs), [board, probRefs]);
-  const firstBy = useMemo(() => probRefs.map((_, i) => {
-    const idx = standings.findIndex((r) => {
-      const c = r.cells[i];
-      return c?.state === 'ac' && Boolean(c.first);
-    });
-    if (idx >= 0) return idx;
-    let best = Infinity;
-    let who = -1;
-    standings.forEach((r, ri) => {
-      const c = r.cells[i];
-      if (c.state === 'ac' && (c.tm ?? 0) < best) { best = c.tm ?? 0; who = ri; }
-    });
-    return who;
-  }), [standings, probRefs]);
-  const solveCount = useCallback((i: number) => standings.filter((row) => {
-    const cell = row.cells[i];
-    return cell.state === 'ac' || (cell.state === 'score' && cell.score > 0);
-  }).length, [standings]);
+  // 一血/AC 人数复用后端 problemStats，避免前端 O(rows×problems) 重算
+  const problemStats = useMemo(() => mapProblemStats(board, probRefs), [board, probRefs]);
+  const firstBy = useMemo(() => problemStats.map((s) => s.firstRowIndex), [problemStats]);
+  const solveCount = useCallback((i: number) => problemStats[i]?.solvedCount ?? 0, [problemStats]);
 
   // 所有 hooks 位于条件 return 之前（React hooks 规则）
   const phase = useMemo(() => {
@@ -205,7 +191,7 @@ export function AssignmentDetailPage({ user, toast, courseId, assignmentId }: {
             <div className="lbl">总题数</div>
           </div>
           <div className="hstat">
-            <div className="num" style={{ color: 'var(--ac)' }}>{myScored}</div>
+            <div className="num" style={{ color: 'var(--ac-board)' }}>{myScored}</div>
             <div className="lbl">有得分</div>
           </div>
           <div className="hstat">
@@ -256,8 +242,8 @@ export function AssignmentDetailPage({ user, toast, courseId, assignmentId }: {
                   <tr key={i}>
                     <td className="muted">{p.label}</td>
                     <td>{p.title || `题目 ${p.label}`}</td>
-                    <td className="muted">{p.score ?? 100}</td>
-                    <td>{attempted ? <span style={{ color: 'var(--ac)', fontWeight: 700 }}>{score}</span> : <span className="muted">—</span>}</td>
+                    <td className="muted">{typeof p.score === 'number' ? p.score : '—'}</td>
+                    <td>{attempted ? <span style={{ color: 'var(--ac-board)', fontWeight: 700 }}>{score}</span> : <span className="muted">—</span>}</td>
                     <td><a className="btn btn-sm btn-ghost" href={problemHref('homework', p.problemId, assignmentId, courseId)}>去解题 →</a></td>
                   </tr>
                 );

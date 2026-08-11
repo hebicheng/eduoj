@@ -98,7 +98,81 @@ public interface UserStatsMapper {
 
     @Select("""
             WITH public_problems AS (
-                SELECT id, tags
+                SELECT id, tag_ids
+                FROM problems
+                WHERE visibility = 'public'
+                  AND status = 'published'
+            ),
+            solved AS (
+                SELECT DISTINCT problem_id
+                FROM submissions
+                WHERE user_id = #{userId}
+                  AND judge_status = 'finished'
+                  AND verdict = 'AC'
+                  AND COALESCE(rejudge_run_kind, 'submit') = 'submit'
+            ),
+            tag_links AS (
+                SELECT p.id   AS "problem_id",
+                       t.name AS "tag"
+                FROM public_problems p
+                CROSS JOIN LATERAL jsonb_array_elements_text(COALESCE(p.tag_ids, '[]'::jsonb)) AS tid(tag_id)
+                JOIN tags t ON t.id = tid.tag_id::bigint
+                   AND t.status = 'approved'
+            )
+            SELECT tag_links.tag AS "tag",
+                   SUM(CASE WHEN solved.problem_id IS NOT NULL THEN 1 ELSE 0 END) AS "solved",
+                   COUNT(*) AS "total"
+            FROM tag_links
+            LEFT JOIN solved ON solved.problem_id = tag_links.problem_id
+            GROUP BY tag_links.tag
+            HAVING COUNT(*) > 0
+            ORDER BY COUNT(*) DESC, tag_links.tag ASC
+            """)
+    List<Map<String, Object>> selectTopicMastery(@Param("userId") Long userId);
+
+    @Select("""
+            SELECT COUNT(*) + 1
+            FROM users
+            WHERE status = 'active'
+              AND COALESCE(rating, 0) > #{rating}
+            """)
+    Integer selectRankByRating(@Param("rating") Integer rating);
+
+    // ── 公开口径（查看他人主页用）：仅统计 context_type='public' 的公开刷题提交 ──
+
+    @Select("""
+            SELECT COUNT(*)
+            FROM submissions
+            WHERE user_id = #{userId}
+              AND context_type = 'public'
+              AND COALESCE(rejudge_run_kind, 'submit') = 'submit'
+            """)
+    Integer countPublicSubmissions(@Param("userId") Long userId);
+
+    @Select("""
+            SELECT COUNT(*)
+            FROM submissions
+            WHERE user_id = #{userId}
+              AND context_type = 'public'
+              AND verdict = 'AC'
+              AND judge_status = 'finished'
+              AND COALESCE(rejudge_run_kind, 'submit') = 'submit'
+            """)
+    Integer countPublicAcceptedSubmissions(@Param("userId") Long userId);
+
+    @Select("""
+            SELECT COUNT(*)
+            FROM submissions
+            WHERE user_id = #{userId}
+              AND context_type = 'public'
+              AND COALESCE(rejudge_run_kind, 'submit') = 'submit'
+              AND submitted_at >= date_trunc('month', now())
+            """)
+    Integer countCurrentMonthPublicSubmissions(@Param("userId") Long userId);
+
+    @Select("""
+            WITH public_problems AS (
+                SELECT id, tag_ids
                 FROM problems
                 WHERE visibility = 'public'
                   AND status = 'published'
@@ -111,25 +185,24 @@ public interface UserStatsMapper {
                   AND judge_status = 'finished'
                   AND verdict = 'AC'
                   AND COALESCE(rejudge_run_kind, 'submit') = 'submit'
+            ),
+            tag_links AS (
+                SELECT p.id   AS "problem_id",
+                       t.name AS "tag"
+                FROM public_problems p
+                CROSS JOIN LATERAL jsonb_array_elements_text(COALESCE(p.tag_ids, '[]'::jsonb)) AS tid(tag_id)
+                JOIN tags t ON t.id = tid.tag_id::bigint
+                   AND t.status = 'approved'
             )
-            SELECT tag_values.tag AS "tag",
+            SELECT tag_links.tag AS "tag",
                    SUM(CASE WHEN solved.problem_id IS NOT NULL THEN 1 ELSE 0 END) AS "solved",
                    COUNT(*) AS "total"
-            FROM public_problems p
-            CROSS JOIN LATERAL jsonb_array_elements_text(COALESCE(p.tags, '[]'::jsonb)) AS tag_values(tag)
-            LEFT JOIN solved ON solved.problem_id = p.id
-            GROUP BY tag_values.tag
+            FROM tag_links
+            LEFT JOIN solved ON solved.problem_id = tag_links.problem_id
+            GROUP BY tag_links.tag
             HAVING COUNT(*) > 0
-            ORDER BY COUNT(*) DESC, tag_values.tag ASC
+            ORDER BY COUNT(*) DESC, tag_links.tag ASC
             """)
-    List<Map<String, Object>> selectTopicMastery(@Param("userId") Long userId);
-
-    @Select("""
-            SELECT COUNT(*) + 1
-            FROM users
-            WHERE status = 'active'
-              AND COALESCE(rating, 0) > #{rating}
-            """)
-    Integer selectRankByRating(@Param("rating") Integer rating);
+    List<Map<String, Object>> selectPublicTopicMastery(@Param("userId") Long userId);
 
 }

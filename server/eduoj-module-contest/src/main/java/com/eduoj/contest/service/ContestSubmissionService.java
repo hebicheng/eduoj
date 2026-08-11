@@ -2,6 +2,7 @@ package com.eduoj.contest.service;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.eduoj.contest.dto.ContestSubmissionListItemView;
+import com.eduoj.contest.engine.CourseActivityAccess;
 import com.eduoj.contest.entity.ContestEntity;
 import com.eduoj.contest.entity.ContestStandingMetaEntity;
 import com.eduoj.contest.entity.ContextProblemEntity;
@@ -15,9 +16,11 @@ import com.eduoj.submission.service.SubmissionService;
 import com.eduoj.user.entity.UserEntity;
 import com.eduoj.user.mapper.UserMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -33,6 +36,7 @@ public class ContestSubmissionService {
     private final ContestStandingMetaMapper standingMetaMapper;
     private final ContestPermissionService contestPermissionService;
     private final SubmissionService submissionService;
+    private final ObjectProvider<CourseActivityAccess> courseActivityAccessProvider;
     private final UserMapper userMapper;
 
     public Map<String, Object> list(Long userId, boolean canManageAll, String contestId, int pageNo, int pageSize,
@@ -59,8 +63,22 @@ public class ContestSubmissionService {
             }
             submittedBefore = meta.getFreezeAt();
         }
-        Map<String, Object> page = submissionService.listContestReadable(userId, contestId, pageNo, pageSize,
-                verdict, problemId, keyword, runKind, submittedBefore);
+        Map<String, Object> page;
+        if ("course".equals(contest.getOrigin())) {
+            // 课程作业/考试提交以 contextType=homework/exam + contextId=assignmentId 落库（docs/20 修复），
+            // 与活动（contest+activityId）不同 id——按 [activityId, assignmentId] 归集查询
+            List<String> contextIds = new ArrayList<>(List.of(contestId));
+            CourseActivityAccess access = courseActivityAccessProvider.getIfAvailable();
+            if (access != null) {
+                Long assignmentId = access.resolveAssignmentId(contestId);
+                if (assignmentId != null) contextIds.add(String.valueOf(assignmentId));
+            }
+            page = submissionService.listActivityReadable(userId, contextIds, pageNo, pageSize,
+                    verdict, problemId, keyword, runKind, submittedBefore);
+        } else {
+            page = submissionService.listContestReadable(userId, contestId, pageNo, pageSize,
+                    verdict, problemId, keyword, runKind, submittedBefore);
+        }
         @SuppressWarnings("unchecked")
         List<SubmissionView> submissions = (List<SubmissionView>) page.get("items");
         List<Long> userIds = submissions.stream().map(SubmissionView::userId).filter(Objects::nonNull)

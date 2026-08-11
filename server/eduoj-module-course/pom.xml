@@ -15,6 +15,7 @@
     <dependency><groupId>com.eduoj</groupId><artifactId>eduoj-common</artifactId></dependency>
     <dependency><groupId>com.eduoj</groupId><artifactId>eduoj-module-contest</artifactId></dependency>
     <dependency><groupId>com.eduoj</groupId><artifactId>eduoj-module-problem</artifactId></dependency>
+    <dependency><groupId>com.eduoj</groupId><artifactId>eduoj-module-favorite</artifactId></dependency>
     <dependency><groupId>com.eduoj</groupId><artifactId>eduoj-infra</artifactId></dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>

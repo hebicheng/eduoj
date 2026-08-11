@@ -1,5 +1,6 @@
 package com.eduoj.app.config;
 
+import com.eduoj.app.security.AuthRateLimitFilter;
 import com.eduoj.app.security.JwtAuthFilter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -14,6 +15,7 @@ import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -31,18 +33,40 @@ import java.util.Map;
 public class SecurityConfig {
 
     private final JwtAuthFilter jwtAuthFilter;
+    private final AuthRateLimitFilter authRateLimitFilter;
     private final ObjectMapper objectMapper;
+
+    /**
+     * CSP（dev 兼容 5173→8081 跨源与本地字体；生产同源部署 'self' 已覆盖）。
+     * 注意：HSTS 暂不开启——dev 走 http，强制升级 https 会导致本地打不开，待生产 https 部署时再加。
+     */
+    private static final String CSP_POLICY = "default-src 'self'; "
+            + "script-src 'self'; "
+            + "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            + "font-src 'self' https://fonts.gstatic.com; "
+            + "img-src 'self' data: blob:; "
+            + "connect-src 'self' http://localhost:8081 http://127.0.0.1:8081; "
+            + "object-src 'none'; frame-ancestors 'none'; base-uri 'self'";
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http.csrf(csrf -> csrf.disable())
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+                .headers(headers -> headers
+                        .contentSecurityPolicy(csp -> csp.policyDirectives(CSP_POLICY))
+                        .frameOptions(frame -> frame.deny())
+                        .referrerPolicy(rp -> rp.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+                        .contentTypeOptions(ct -> {
+                        }))
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         // 公开访问白名单（无登录态可访问）
                         .requestMatchers(
                                 "/api/auth/login", "/api/auth/forgot-password", "/api/auth/reset-password",
-                                "/api/auth/activate", "/api/auth/sso/**", "/api/auth/2fa/verify",
+                                "/api/auth/register", "/api/auth/activate",
+                                "/api/auth/sso/**", "/api/auth/2fa/verify",
+                                "/api/users/me/email/confirm",
+                                "/api/system/public",
                                 "/actuator/health",
                                 "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
                         .permitAll()
@@ -54,7 +78,18 @@ public class SecurityConfig {
                                 "/api/problems", "/api/problems/*", "/api/problems/random",
                                 "/api/problems/*/solve", "/api/problems/*/solution", "/api/problems/*/discussions",
                                 "/api/discussions/*/comments", "/api/solutions/*/comments",
-                                "/api/submissions", "/api/submissions/*/stream", "/api/run/*/stream")
+                                "/api/submissions", "/api/submissions/summary", "/api/submissions/*/stream", "/api/run/*/stream",
+                                // 匿名可浏览：课程列表/搜索建议、排行榜（课程详情与作业/考试接口保持需登录）
+                                "/api/courses", "/api/courses/suggest",
+                                "/api/ranking", "/api/ranking/*",
+                                // 全局搜索（题目/比赛/课程均只搜公开内容，后端已按用户过滤）
+                                "/api/search",
+                                // 他人公开主页（KPI/提交/题解均为公开数据，无邮箱/学号等敏感字段）
+                                "/api/users/*/profile",
+                                // Rating 变化记录（公开竞技数据，个人主页走势）
+                                "/api/users/*/rating-records",
+                                // 公开统计（仅公开刷题口径）：难度分布/提交热度图/知识点掌握
+                                "/api/users/*/stats", "/api/users/*/activity-heatmap", "/api/users/*/topic-mastery")
                         .permitAll()
                         .requestMatchers("/api/submissions/*/rejudge/**", "/api/submissions/rejudge/problem/*").authenticated()
                         .requestMatchers("/api/**").authenticated()
@@ -67,6 +102,7 @@ public class SecurityConfig {
                             "code", "UNAUTHORIZED",
                             "message", "登录状态已失效，请重新登录")));
                 }))
+                .addFilterBefore(authRateLimitFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }

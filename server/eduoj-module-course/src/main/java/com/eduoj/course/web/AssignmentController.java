@@ -2,6 +2,7 @@ package com.eduoj.course.web;
 
 import com.eduoj.common.api.ApiResponse;
 import com.eduoj.common.security.AuthPrincipal;
+import com.eduoj.contest.dto.StandingView;
 import com.eduoj.contest.engine.ActivityEngineFacade;
 import com.eduoj.course.dto.AssignmentView;
 import com.eduoj.course.service.AssignmentService;
@@ -35,6 +36,16 @@ public class AssignmentController {
     public ApiResponse<List<AssignmentView>> list(@AuthenticationPrincipal AuthPrincipal me,
                                                   @PathVariable("courseId") Long courseId) {
         return ApiResponse.ok(assignmentService.list(me, courseId));
+    }
+
+    /** 课程作业/考试列表（服务端分页，管理端课程编辑页用）：返回 items/total/counts，支持 type 筛选 */
+    @GetMapping("/api/courses/{courseId}/assignments/page")
+    public ApiResponse<AssignmentService.AssignmentPageResult> listPage(@AuthenticationPrincipal AuthPrincipal me,
+                                                                       @PathVariable("courseId") Long courseId,
+                                                                       @RequestParam(required = false, name = "type") String type,
+                                                                       @RequestParam(required = false, name = "pageNo") Integer pageNo,
+                                                                       @RequestParam(required = false, name = "pageSize") Integer pageSize) {
+        return ApiResponse.ok(assignmentService.listPage(me, courseId, type, pageNo, pageSize));
     }
 
     @GetMapping("/api/assignments/{id}")
@@ -75,6 +86,35 @@ public class AssignmentController {
         return ApiResponse.ok(assignmentService.archive(me, id));
     }
 
+    /** 发布成绩（教师/超管）：学生端成绩单随之可见 */
+    @PostMapping("/api/assignments/{id}/grade")
+    public ApiResponse<AssignmentView> grade(@AuthenticationPrincipal AuthPrincipal me,
+                                             @PathVariable("id") Long id) {
+        return ApiResponse.ok(assignmentService.grade(me, id));
+    }
+
+    /** 手动封榜（仅考试；hideOwnResult 封榜强度、freezeAt 截断时间可选，行为与比赛封榜一致） */
+    @PostMapping("/api/assignments/{id}/freeze")
+    public ApiResponse<AssignmentView> freeze(@AuthenticationPrincipal AuthPrincipal me,
+                                              @PathVariable("id") Long id,
+                                              @RequestBody(required = false) Map<String, Object> payload) {
+        return ApiResponse.ok(assignmentService.freeze(me, id, payload == null ? Map.of() : payload));
+    }
+
+    /** 手动解封 */
+    @PostMapping("/api/assignments/{id}/unfreeze")
+    public ApiResponse<AssignmentView> unfreeze(@AuthenticationPrincipal AuthPrincipal me,
+                                                @PathVariable("id") Long id) {
+        return ApiResponse.ok(assignmentService.unfreeze(me, id));
+    }
+
+    /** 作业/考试成绩单（OI 榜即成绩单）：教师随时；学生需成绩已发布 */
+    @GetMapping("/api/assignments/{id}/standings")
+    public ApiResponse<StandingView> standings(@AuthenticationPrincipal AuthPrincipal me,
+                                               @PathVariable("id") Long id) {
+        return ApiResponse.ok(assignmentService.standings(me, id));
+    }
+
     // ── 题目管理 ──
 
     @GetMapping("/api/assignments/{id}/problems")
@@ -87,7 +127,12 @@ public class AssignmentController {
     public ApiResponse<AssignmentView> addProblemFromAsset(@AuthenticationPrincipal AuthPrincipal me,
                                                            @PathVariable("id") Long id,
                                                            @RequestBody Map<String, Object> payload) {
-        int assetId = payload.get("assetProblemId") == null ? 0 : Integer.parseInt(String.valueOf(payload.get("assetProblemId")));
+        int assetId;
+        try {
+            assetId = payload.get("assetProblemId") == null ? 0 : Integer.parseInt(String.valueOf(payload.get("assetProblemId")));
+        } catch (NumberFormatException e) {
+            throw new com.eduoj.common.error.ApiException(com.eduoj.common.error.ErrorCode.VALIDATION_FAILED, "题目 id 不合法");
+        }
         String label = payload.get("label") == null ? null : String.valueOf(payload.get("label"));
         return ApiResponse.ok(assignmentService.addProblemFromAsset(me, id, assetId, label));
     }
@@ -104,6 +149,23 @@ public class AssignmentController {
                                                      @PathVariable("id") Long id,
                                                      @PathVariable("problemId") String problemId) {
         return ApiResponse.ok(assignmentService.removeProblem(me, id, problemId));
+    }
+
+    /** 编辑作业/考试题目引用（题号/别名/可见性；分值由题目本身决定） */
+    @PatchMapping("/api/assignments/{id}/problems/{problemId}")
+    public ApiResponse<AssignmentView> updateProblem(@AuthenticationPrincipal AuthPrincipal me,
+                                                     @PathVariable("id") Long id,
+                                                     @PathVariable("problemId") String problemId,
+                                                     @RequestBody Map<String, Object> patch) {
+        return ApiResponse.ok(assignmentService.updateProblem(me, id, problemId, patch));
+    }
+
+    /** 删除作业/考试（仅 draft；级联清理活动与提交） */
+    @DeleteMapping("/api/assignments/{id}")
+    public ApiResponse<Boolean> delete(@AuthenticationPrincipal AuthPrincipal me,
+                                       @PathVariable("id") Long id) {
+        assignmentService.delete(me, id);
+        return ApiResponse.ok(true);
     }
 
     // ── 统计/导出 ──

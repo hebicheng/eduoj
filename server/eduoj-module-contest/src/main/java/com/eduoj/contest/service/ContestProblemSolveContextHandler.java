@@ -148,7 +148,8 @@ public class ContestProblemSolveContextHandler implements ProblemSolveContextHan
                         .virtual(registeredVirtual)
                         .label(currentRef.getLabel())
                         .aliasTitle(currentRef.getAliasTitle())
-                        .score(currentRef.getScore())
+                        // 分值仅对 OI 赛制有意义：ACM 按 AC 数+罚时计榜，不向选手暴露题目分值
+                        .score("OI".equalsIgnoreCase(contest.getFormat()) ? currentRef.getScore() : null)
                         .timeWindowStart(windowStart)
                         .timeWindowEnd(windowEnd)
                         .build())
@@ -219,6 +220,9 @@ public class ContestProblemSolveContextHandler implements ProblemSolveContextHan
                         : null)
                 .problemDiscussionEnabled(ContestCompetitiveConfig.interactionEnabled(
                         contest, "problemDiscussionEnabled", false))
+                // 赛后互看代码：正式参赛者 + 比赛已结束 + 开关开启 → 允许读取他人提交（含代码）
+                .canViewCodeOthers(registeredOfficial && "ended".equals(phase)
+                        && ContestCompetitiveConfig.interactionEnabled(contest, "showOthersCodeAfterEnd", false))
                 .timeWindow(ContextPolicy.TimeWindow.builder()
                         .start(twStart == null ? null : twStart.toString())
                         .end(twEnd == null ? null : twEnd.toString())

@@ -49,7 +49,6 @@ export function AnnouncementList({
           <span className="ann-avatar">{announcement.avatar}</span>
           <span className="c">
             <b>{showTitle ? announcement.title : announcement.name}</b>
-            <p>{announcement.preview}</p>
             <small><Clock />{announcement.time} · {announcement.group}</small>
           </span>
           {actions ? <span className="ann-actions" onClick={(event) => event.stopPropagation()}>{actions(announcement)}</span> : null}

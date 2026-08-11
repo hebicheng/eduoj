@@ -7,6 +7,7 @@ import com.eduoj.common.security.AuthPrincipal;
 import com.eduoj.common.security.Capability;
 import com.eduoj.user.dto.ImportResult;
 import com.eduoj.user.dto.UserListResult;
+import com.eduoj.user.dto.UserListRow;
 import com.eduoj.user.dto.UserView;
 import com.eduoj.user.entity.UserEntity;
 import com.eduoj.user.mapper.UserMapper;
@@ -26,8 +27,8 @@ import java.util.UUID;
 
 /**
  * 用户管理（05 §5.3/FR-U0301~U0306）：列表 / 创建 / 更新 / 禁用 / 批量导入 / 角色分配。
- * 权限：全部要求超管或管理员能力码（USER_LIST_ALL / USER_CREATE_ALL / USER_UPDATE_ALL /
- * USER_DISABLE_ALL / ROLE_ASSIGN），与前端 SuperUsersPage 契约对齐。
+ * 权限：仅超管（USER_LIST_ALL / USER_CREATE_ALL / USER_UPDATE_ALL / USER_DISABLE_ALL / ROLE_ASSIGN，
+ * 管理员模板不含，与前端 SuperUsersPage 契约对齐）。
  */
 @Service
 @RequiredArgsConstructor
@@ -38,6 +39,7 @@ public class UserService {
     private final UserMapper userMapper;
     private final AuthService authService;
     private final PasswordEncoder passwordEncoder;
+    private final TokenService tokenService;
 
     /** 需要登录 + 拥有能力码 */
     private void requireCan(AuthPrincipal me, String capability) {
@@ -82,7 +84,7 @@ public class UserService {
         long pn = pageNo == null || pageNo < 1 ? 1 : pageNo;
         long ps = pageSize == null || pageSize < 1 ? 20 : Math.min(pageSize, 500);
         List<UserEntity> rows = userMapper.selectList(w.last("LIMIT " + ps + " OFFSET " + ((pn - 1) * ps)));
-        List<UserView> items = rows.stream().map(UserView::from).toList();
+        List<UserListRow> items = rows.stream().map(UserListRow::from).toList();
 
         Map<String, Long> roleCounts = new LinkedHashMap<>();
         roleCounts.put("all", defaultZero(userMapper.selectCount(null)));
@@ -140,16 +142,40 @@ public class UserService {
         return new ImportResult(success, failures);
     }
 
-    /** PATCH /api/users/{id} — 更新资料字段（不改 username / roles / 密码） */
+    /** PATCH /api/users/{id} — 更新资料字段（不改 username / roles / 密码）。管理员可直接改邮箱并清除其待确认申请 */
     public UserView update(AuthPrincipal me, Long id, Map<String, Object> payload) {
         requireCan(me, Capability.USER_UPDATE_ALL);
         UserEntity u = requireUserEntity(id);
         if (payload.containsKey("realName")) u.setRealName(str(payload, "realName"));
         if (payload.containsKey("handle")) u.setHandle(str(payload, "handle"));
-        if (payload.containsKey("email")) u.setEmail(blankToNull(str(payload, "email")));
+        if (payload.containsKey("email")) {
+            String email = normalizeEmail(str(payload, "email"));
+            checkEmailUnique(email, id);
+            u.setEmail(email);
+            authService.clearPendingEmail(id); // 管理员直接改邮箱，废弃用户待确认的申请
+        }
         if (payload.containsKey("studentNo")) u.setStudentNo(blankToNull(str(payload, "studentNo")));
         if (payload.containsKey("className")) u.setClassName(blankToNull(str(payload, "className")));
         if (payload.containsKey("department")) u.setDepartment(blankToNull(str(payload, "department")));
+        if (payload.containsKey("avatarUrl")) u.setAvatarUrl(blankToNull(str(payload, "avatarUrl")));
+        userMapper.updateById(u);
+        return UserView.from(u);
+    }
+
+    /** PATCH /api/users/me — 本人更新资料（realName/className/department/avatarUrl）。邮箱修改走邮件确认流程，不在此直接改 */
+    public UserView updateSelf(AuthPrincipal me, Map<String, Object> payload) {
+        if (me == null) throw ApiException.unauthorized();
+        UserEntity u = requireUserEntity(me.userId());
+        if (payload.containsKey("realName")) u.setRealName(str(payload, "realName"));
+        if (payload.containsKey("className")) u.setClassName(blankToNull(str(payload, "className")));
+        if (payload.containsKey("department")) u.setDepartment(blankToNull(str(payload, "department")));
+        if (payload.containsKey("avatarUrl")) {
+            String avatar = blankToNull(str(payload, "avatarUrl"));
+            if (avatar != null && !avatar.startsWith("https://")) {
+                throw new ApiException(ErrorCode.VALIDATION_FAILED, "头像地址必须是 HTTPS 链接");
+            }
+            u.setAvatarUrl(avatar);
+        }
         userMapper.updateById(u);
         return UserView.from(u);
     }
@@ -169,16 +195,33 @@ public class UserService {
         return UserView.from(u);
     }
 
-    /** POST /api/users/{id}/roles — 分配主角色（body: {role: user|teacher|admin|super}） */
-    public UserView assignRole(AuthPrincipal me, Long id, String role) {
+    /** POST /api/users/{id}/activate — 管理员激活账号：inactive（注册未激活）/ pending（待审核）→ active；active 幂等返回 */
+    public UserView activate(AuthPrincipal me, Long id) {
+        requireCan(me, Capability.USER_DISABLE_ALL);
+        UserEntity u = requireUserEntity(id);
+        String status = u.getStatus();
+        if ("active".equals(status)) return UserView.from(u);
+        if (!"inactive".equals(status) && !"pending".equals(status)) {
+            throw new ApiException(ErrorCode.CONFLICT, "仅可激活「未激活」或「待审核」状态的账号");
+        }
+        u.setStatus("active");
+        u.setUpdatedAt(OffsetDateTime.now());
+        userMapper.updateById(u);
+        return UserView.from(u);
+    }
+
+    /** POST /api/users/{id}/roles — 分配角色（body: {roles: [...]} 多角色，兼容旧 {role} 单值） */
+    public UserView assignRole(AuthPrincipal me, Long id, List<String> roles) {
         requireCan(me, Capability.ROLE_ASSIGN);
-        String upper = normalizeRole(role);
+        List<String> normalized = normalizeRoles(roles);
         UserEntity u = requireUserEntity(id);
         if (id.equals(me.userId())) {
             throw new ApiException(ErrorCode.FORBIDDEN, "不能修改自己的角色");
         }
-        u.setRoles(List.of(upper));
+        u.setRoles(normalized);
         userMapper.updateById(u);
+        // 角色变更：作废该用户全部会话，强制重新登录（token 内 roles 为签发快照，只有新 token 携带新角色）
+        tokenService.revokeAllForUser(id);
         return UserView.from(u);
     }
 
@@ -212,8 +255,7 @@ public class UserService {
             throw new ApiException(ErrorCode.CONFLICT, "用户名(学号)已存在: " + finalUsername);
         }
 
-        String roleRaw = str(payload, "role");
-        List<String> roles = List.of(roleRaw == null || roleRaw.isBlank() ? "USER" : normalizeRole(roleRaw));
+        List<String> roles = normalizeRoles(roleList(payload));
         String realName = str(payload, "realName");
         // 初始密码必填（管理员直接设置，不允许随机/留空，避免用户无法登录）
         String rawPwd = str(payload, "password");
@@ -265,8 +307,63 @@ public class UserService {
         return upper;
     }
 
+    /**
+     * 多角色规范化：白名单校验 → 去重(保序) → super 折叠为 [SUPER] → 移除与任一管理角色并存的 USER →
+     * 空回退 [USER]。顺序保留调用方传入顺序（主角色 = 第一个，仅用于展示/登录落地页；权限始终取并集）。
+     */
+    private static List<String> normalizeRoles(List<String> roles) {
+        List<String> out = new ArrayList<>();
+        if (roles != null) {
+            for (String r : roles) {
+                String upper = normalizeRole(r);
+                if (!out.contains(upper)) out.add(upper);
+            }
+        }
+        if (out.contains("SUPER")) return List.of("SUPER");
+        if (out.contains("TEACHER") || out.contains("ADMIN")) out.remove("USER");
+        if (out.isEmpty()) out.add("USER");
+        return List.copyOf(out);
+    }
+
+    /** 从 payload 提取角色列表：优先 roles 数组，兼容旧 role 单值，都无则空（默认学生） */
+    @SuppressWarnings("unchecked")
+    private static List<String> roleList(Map<String, Object> payload) {
+        Object raw = payload == null ? null : payload.get("roles");
+        if (raw instanceof List<?> list) {
+            List<String> out = new ArrayList<>();
+            for (Object o : list) if (o != null) out.add(String.valueOf(o));
+            return out;
+        }
+        Object single = payload == null ? null : payload.get("role");
+        if (single != null && !String.valueOf(single).isBlank()) return List.of(String.valueOf(single));
+        return List.of();
+    }
+
     private static long defaultZero(Long v) {
         return v == null ? 0L : v;
+    }
+
+    /** 用户公开资料（全局搜索/查看他人个人中心）：仅公开字段，不含邮箱/密码等隐私 */
+    public Map<String, Object> publicProfile(Long id) {
+        UserEntity u = userMapper.selectById(id);
+        if (u == null || !"active".equals(u.getStatus())) throw new ApiException(ErrorCode.NOT_FOUND, "用户不存在");
+        Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("id", u.getId());
+        m.put("username", u.getUsername());
+        m.put("realName", u.getRealName());
+        m.put("avatarText", u.getAvatarText());
+        m.put("avatarUrl", u.getAvatarUrl());
+        m.put("className", u.getClassName() != null ? u.getClassName() : u.getDepartment());
+        m.put("role", (u.getRoles() == null || u.getRoles().isEmpty() ? "user" : u.getRoles().get(0)).toLowerCase());
+        m.put("rating", u.getRating());
+        m.put("solved", u.getSolved());
+        m.put("submissions", u.getSubmissions());
+        // 全校 Rating 排名（并列同分同名次，仅公开竞技数据）
+        long higher = userMapper.selectCount(new LambdaQueryWrapper<UserEntity>()
+                .eq(UserEntity::getStatus, "active")
+                .gt(UserEntity::getRating, u.getRating() == null ? 0 : u.getRating()));
+        m.put("rank", (int) (higher + 1));
+        return m;
     }
 
     private static String str(Map<String, Object> payload, String key) {
@@ -276,6 +373,28 @@ public class UserService {
 
     private static String blankToNull(String s) {
         return s == null || s.isBlank() ? null : s.trim();
+    }
+
+    /** 邮箱唯一校验（排除自身 id，避免更新时误伤）；email 为空/未修改时跳过 */
+    private void checkEmailUnique(String email, Long excludeId) {
+        if (email == null) return;
+        Long dup = userMapper.selectCount(new LambdaQueryWrapper<UserEntity>()
+                .eq(UserEntity::getEmail, email)
+                .ne(excludeId != null, UserEntity::getId, excludeId));
+        if (dup != null && dup > 0) {
+            throw new ApiException(ErrorCode.CONFLICT, "邮箱已被使用: " + email);
+        }
+    }
+
+    /** 邮箱归一化：trim + 小写 + 格式校验（与注册/改邮箱确认口径一致，避免同邮箱大小写差异绕过唯一性） */
+    private static String normalizeEmail(String email) {
+        String mail = blankToNull(email);
+        if (mail == null) return null;
+        mail = mail.toLowerCase();
+        if (!mail.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "邮箱格式不正确");
+        }
+        return mail;
     }
 
     private static String randomPassword() {

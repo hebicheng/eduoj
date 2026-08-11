@@ -87,7 +87,7 @@ export function ContestProblemsEditor({
         pageNo,
         pageSize: PAGE_SIZE,
         owner: superMode ? ('all' as const) : ('mine' as const),
-        manageScope: 'admin' as const,
+        // 个人题库：当前用户所有域的题（teacher/admin 并集，不按 manageScope 过滤）
         assetScope: 'personal' as const,
         practiceMode: expectedPracticeMode,
       };

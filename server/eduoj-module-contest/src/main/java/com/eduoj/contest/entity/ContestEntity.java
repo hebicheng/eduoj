@@ -38,6 +38,8 @@ public class ContestEntity {
     private String origin;
     private Integer participants;
     private Boolean frozen;
+    /** 置顶到比赛列表 Hero（管理端手动设置，任意状态可置顶） */
+    private Boolean pinned;
 
     @TableField(typeHandler = JacksonTypeHandler.class)
     private Map<String, Object> competitiveConfig;

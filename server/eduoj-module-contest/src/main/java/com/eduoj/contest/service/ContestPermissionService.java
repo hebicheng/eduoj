@@ -2,10 +2,13 @@ package com.eduoj.contest.service;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.eduoj.common.error.ApiException;
+import com.eduoj.contest.engine.CourseActivityAccess;
+import com.eduoj.contest.engine.CourseAccessDecision;
 import com.eduoj.contest.entity.ContestEntity;
 import com.eduoj.contest.entity.ContestRegistrationEntity;
 import com.eduoj.contest.mapper.ContestRegistrationMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
 /**
@@ -19,18 +22,30 @@ import org.springframework.stereotype.Service;
 public class ContestPermissionService {
 
     private final ContestRegistrationMapper contestRegistrationMapper;
+    private final ObjectProvider<CourseActivityAccess> courseActivityAccessProvider;
 
     public ContestAccessDecision decide(Long userId, boolean canManageAll, ContestEntity contest) {
         boolean manager = ContestAccess.isManager(userId, canManageAll, contest);
         ContestRegistrationEntity official = findRegistration(userId, contest == null ? null : contest.getId(), false);
         ContestRegistrationEntity virtual = findRegistration(userId, contest == null ? null : contest.getId(), true);
+        boolean courseActivity = contest != null && "course".equals(contest.getOrigin());
+        boolean courseMember = false;
+        if (courseActivity && !manager) {
+            CourseActivityAccess access = courseActivityAccessProvider.getIfAvailable();
+            if (access != null) {
+                CourseAccessDecision decision = access.decide(userId == null ? 0L : userId, contest.getId());
+                courseMember = decision.courseManager() || decision.member();
+            }
+        }
         return new ContestAccessDecision(
                 manager,
                 official != null,
                 virtual != null,
                 virtual,
                 ContestAccess.derivePhase(contest),
-                contest == null ? "private" : contest.getVisibility());
+                contest == null ? "private" : contest.getVisibility(),
+                courseActivity,
+                courseMember);
     }
 
     public void requireOverviewRead(ContestAccessDecision decision) {
@@ -45,12 +60,18 @@ public class ContestPermissionService {
             if ("password".equals(decision.visibility())) {
                 throw ApiException.forbidden("请先输入比赛口令并进入比赛");
             }
+            if ("public".equals(decision.visibility())) {
+                throw ApiException.forbidden("请先参加比赛后查看内容");
+            }
             throw ApiException.forbidden("无权访问比赛内容");
         }
     }
 
     public void requireParticipant(ContestAccessDecision decision, String action) {
         requireContentRead(decision);
+        if (decision.courseActivity()) {
+            return;
+        }
         if (!decision.manager() && !decision.entered()) {
             throw ApiException.forbidden("请先进入比赛后再" + action);
         }

@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
 import { startMockWorker } from './shared/mocks';
+import { GlobalLeaveGuard } from './shared/components/GlobalLeaveGuard';
 import { ErrorBoundary } from './shared/ui';
 import './shared/monaco';
 import './styles.css';
@@ -17,6 +18,11 @@ async function prepareMocks() {
 }
 
 const root = createRoot(document.getElementById('root')!);
+
+// 全局离开守卫确认层：独立 root，避免侵入 App 各 return 分支
+const guardHost = document.createElement('div');
+document.body.appendChild(guardHost);
+createRoot(guardHost).render(<GlobalLeaveGuard />);
 
 void prepareMocks()
   .catch((error) => {

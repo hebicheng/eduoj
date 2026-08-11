@@ -74,8 +74,6 @@ type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
 
 const EMPTY_STATS: UserStats = {
   solvedCount: 0,
-  triedCount: 0,
-  totalSubmissions: 0,
   acceptanceRate: 0,
   currentStreak: 0,
   longestStreak: 0,
@@ -127,36 +125,19 @@ type DashboardTask = {
   sortAt?: number;
 };
 
-/** 待办作业/考试：published 且未截止（未开始+进行中）；已截止仅逾期可补交（allowLate）时保留 */
-function isTodoAssignment(a: Assignment, now: number): boolean {
-  if (a.status !== 'published') return false;
-  const end = a.endsAt ? new Date(a.endsAt).getTime() : null;
-  if (end != null && Number.isFinite(end) && now >= end) return Boolean(a.allowLate);
-  return true;
-}
+/** 待办作业/考试：后端已过滤（published 且未截止，逾期仅可补交时保留），这里只做展示转换 */
+type TodoAssignment = Awaited<ReturnType<typeof api.myTodos>>[number];
 
 async function loadActiveAssignments() {
-  const coursePage = await api.listCourses({ pageNo: 1, pageSize: 100 });
-  const courses = coursePage.items ?? [];
-  if (courses.length === 0) return [] as DashboardTask[];
-  const rows = await Promise.allSettled(courses.map(async (course) => ({
-    course,
-    assignments: await api.listAssignments(course.id),
-  })));
+  const todos = await api.myTodos();
   const now = Date.now();
-  return rows.flatMap((row) => {
-    if (row.status !== 'fulfilled') return [];
-    const { course, assignments } = row.value;
-    return assignments
-      .filter((assignment) => isTodoAssignment(assignment, now))
-      .map((assignment) => buildAssignmentTask(course.name, assignment, now));
-  }).sort((a, b) => (a.sortAt ?? Infinity) - (b.sortAt ?? Infinity));
+  return todos.map((t) => buildAssignmentTask(t, now)).sort((a, b) => (a.sortAt ?? Infinity) - (b.sortAt ?? Infinity));
 }
 
-function buildAssignmentTask(courseName: string, assignment: Assignment, now: number): DashboardTask {
-  const isExam = assignment.type === 'exam';
-  const start = assignment.startsAt ? new Date(assignment.startsAt).getTime() : null;
-  const end = assignment.endsAt ? new Date(assignment.endsAt).getTime() : null;
+function buildAssignmentTask(a: TodoAssignment, now: number): DashboardTask {
+  const isExam = a.type === 'exam';
+  const start = a.startsAt ? new Date(a.startsAt).getTime() : null;
+  const end = a.endsAt ? new Date(a.endsAt).getTime() : null;
   let badge: string;
   let badgeTone: DashboardTask['badgeTone'];
   if (end != null && Number.isFinite(end) && now >= end) {
@@ -170,12 +151,12 @@ function buildAssignmentTask(courseName: string, assignment: Assignment, now: nu
     badgeTone = 'ac';
   }
   return {
-    id: assignment.id,
-    title: assignment.title,
-    meta: `${courseName} · ${isExam ? '考试' : '作业'} · ${assignment.problemCount} 题`,
+    id: a.id,
+    title: a.title,
+    meta: `${a.courseName} · ${isExam ? '考试' : '作业'} · ${a.problemCount ?? 0} 题`,
     badge,
     badgeTone,
-    href: isExam ? `/courses/${assignment.courseId}/exam/${assignment.id}` : `/courses/${assignment.courseId}/homework/${assignment.id}`,
+    href: isExam ? `/courses/${a.courseId}/exam/${a.id}` : `/courses/${a.courseId}/homework/${a.id}`,
     icon: isExam ? <ShieldAlert /> : <NotebookPen />,
     sortAt: end ?? start ?? Infinity,
   };
@@ -222,6 +203,8 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
   const [announcements, setAnnouncements] = useState<AnnouncementListItem[]>([]);
   const [annTotal, setAnnTotal] = useState(0);
   const [annPage, setAnnPage] = useState(1);
+  // 待办分页（默认每页 5 条）
+  const [todoPage, setTodoPage] = useState(1);
   const [annLoading, setAnnLoading] = useState(false);
   const [activityDay, setActivityDay] = useState('今天');
   const loadAnnouncements = (page: number) => {
@@ -272,6 +255,11 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
   // 待办统一列表：作业/考试 + 已参赛比赛，按时间升序（作业=截止；比赛=未开始用开始/进行中用结束）
   const todoItems = [...tasks, ...runningContests.map(buildContestTask)]
     .sort((a, b) => (a.sortAt ?? Infinity) - (b.sortAt ?? Infinity));
+  // 待办分页（默认每页 5 条）
+  const TODO_PAGE_SIZE = 5;
+  const todoTotalPages = Math.max(1, Math.ceil(todoItems.length / TODO_PAGE_SIZE));
+  const safeTodoPage = Math.min(todoPage, todoTotalPages);
+  const pageTodos = todoItems.slice((safeTodoPage - 1) * TODO_PAGE_SIZE, safeTodoPage * TODO_PAGE_SIZE);
   const openAnnouncement = (announcement: AnnouncementListItem) => {
     setSelectedAnnouncement(announcement);
   };
@@ -300,7 +288,7 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
             {todoItems.length === 0 ? (
               <div className="card-bd"><EmptyState title="暂无待办任务" detail="已发布且未截止的作业/考试，以及你已参赛的比赛会显示在这里。" /></div>
             ) : null}
-            {todoItems.map((task) => (
+            {pageTodos.map((task) => (
               <div className="task-row" key={task.id}>
                 <span className="tico">{task.icon}</span>
                 <div className="body">
@@ -311,6 +299,11 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
                 <a className="btn btn-sm btn-primary" href={task.href}>{task.badge === '未开始' ? '查看' : '继续'}</a>
               </div>
             ))}
+            {todoItems.length > TODO_PAGE_SIZE ? (
+              <div className="card-bd" style={{ paddingTop: 0 }}>
+                <Pagination page={safeTodoPage} totalPages={todoTotalPages} total={todoItems.length} pageSize={TODO_PAGE_SIZE} onChange={setTodoPage} />
+              </div>
+            ) : null}
           </Card>
 
           <Card>

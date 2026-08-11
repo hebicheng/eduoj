@@ -24,9 +24,9 @@ import { AnnouncementManagePage } from '../features/announcements/AnnouncementMa
 import { RankingPage } from '../features/ranking';
 import { SubmissionsPage } from '../features/submissions/SubmissionsPage';
 import { hasCapability } from '../shared/auth';
-import { currentAppRoute, navigate } from '../shared/lib/router';
+import { currentAppRoute, hasPendingLeave, navigate, notifyRouteBlocked } from '../shared/lib/router';
 import { fitBrandFontSize, SITE_CHANGED_EVENT, splitBrand } from '../shared/lib/siteBrand';
-import { ForgotPasswordPage, ResetPasswordPage, RegisterPage, ActivatePage } from '../features/auth/pages';
+import { ForgotPasswordPage, ResetPasswordPage, RegisterPage, ActivatePage, VerifyEmailPage } from '../features/auth/pages';
 import type { Capability, PublicSiteInfo, Role, Toast, User } from '../shared/types';
 import { parseProblemEditorRoute } from '../features/problems/editorRoutes';
 
@@ -43,8 +43,20 @@ export function App() {
   /** 站点公开信息（登录页品牌 / 菜单栏站名 / 维护模式 / 备案版权） */
   const [site, setSite] = useState<PublicSiteInfo | null>(null);
 
+  const prevRouteRef = useRef(currentAppRoute());
   useEffect(() => {
-    const onRouteChange = () => setRoute(currentAppRoute());
+    const onRouteChange = () => {
+      const next = currentAppRoute();
+      if (hasPendingLeave()) {
+        // 浏览器前进/后退且当前编辑页有未保存修改：回滚 URL 并触发全局确认
+        const target = next;
+        history.pushState({}, '', prevRouteRef.current);
+        notifyRouteBlocked(target);
+        return;
+      }
+      prevRouteRef.current = next;
+      setRoute(next);
+    };
     window.addEventListener('popstate', onRouteChange);
     return () => window.removeEventListener('popstate', onRouteChange);
   }, []);
@@ -72,8 +84,9 @@ export function App() {
   }, [site?.faviconUrl]);
 
   useEffect(() => {
-    // 未登录访问首页：去题库（公开默认落地页），不强跳登录页
-    if (route === '/' && !currentUser) {
+    // 未登录访问首页：跳转题库（公开落地页）。须等 authChecked（登录态校验完成）后再判断，
+    // 否则登录用户刷新首页会被误重定向到题库；渲染层另有 '/' 兜底显示题库内容（见匿名分支）。
+    if (route === '/' && !currentUser && authChecked) {
       navigate('/problems', { replace: true });
       return;
     }
@@ -101,7 +114,7 @@ export function App() {
   if (!authChecked) return <EmptyState title="正在进入 EduOJ" detail="正在校验登录状态。" />;
 
   // 维护模式：所有页面（含登录页）非超管一律显示维护公告；超管登录后可在系统设置关闭
-  if (site?.maintenance && (!currentUser || currentUser.role !== 'super')) {
+  if (site?.maintenance && (!currentUser || !(currentUser.roles ?? []).includes('super'))) {
     return <MaintenancePage site={site} />;
   }
 
@@ -123,6 +136,10 @@ export function App() {
   if (route.startsWith('/activate')) {
     const token = new URLSearchParams(route.split('?')[1] ?? '').get('token') ?? '';
     return <><ActivatePage token={token} toast={toast} /><Toasts toasts={toasts} onClose={(id) => setToasts((items) => items.filter((item) => item.id !== id))} /></>;
+  }
+  if (route.startsWith('/verify-email')) {
+    const token = new URLSearchParams(route.split('?')[1] ?? '').get('token') ?? '';
+    return <><VerifyEmailPage token={token} toast={toast} /><Toasts toasts={toasts} onClose={(id) => setToasts((items) => items.filter((item) => item.id !== id))} /></>;
   }
 
   if (!isKnownRoute(route)) {
@@ -185,7 +202,7 @@ export function App() {
   if (!currentUser) {
     if (canAccessAnonymously(route)) {
       const meta = anonymousPageMeta(route);
-      const anonymousContent = route.startsWith('/problems')
+      const anonymousContent = route === '/' || route.startsWith('/problems')
         ? <ProblemsPage user={null} toast={toast} />
         : route.startsWith('/submissions')
           ? <SubmissionsPage user={null} />
@@ -303,7 +320,7 @@ function canAccessAnonymously(route: string) {
 }
 
 function anonymousPageMeta(route: string): PageMeta {
-  if (route.startsWith('/problems')) return { title: '题库', crumb: '学习' };
+  if (route === '/' || route.startsWith('/problems')) return { title: '题库', crumb: '学习' };
   if (route.startsWith('/contests') || route.startsWith('/contest/')) return { title: '比赛', crumb: '学习' };
   if (route.startsWith('/ranking')) return { title: '排行榜', crumb: '学习' };
   if (route.startsWith('/submissions')) return { title: '提交中心', crumb: '学习' };
@@ -562,7 +579,7 @@ function LoginPage({ onLogin, toast, site }: {
       const user = await session.login(username.trim(), password);
       onLogin(user);
       toast('success', `已登录：${user.realName}`);
-      redirectForRole(user.role);
+      redirectForRole((user.roles && user.roles[0]) || 'user');
     } catch (error) {
       toast('error', error instanceof ApiError ? error.message : '登录失败，请稍后再试');
     } finally {

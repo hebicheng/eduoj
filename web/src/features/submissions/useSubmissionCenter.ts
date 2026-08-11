@@ -19,7 +19,7 @@ export function useSubmissionCenter(params: {
   const [pageNo, setPageNo] = useState(1);
   const [pageSize] = useState(20);
   const [total, setTotal] = useState(0);
-  const [stats, setStats] = useState<SubmissionSummary>({ total: 0, accepted: 0, acceptanceRate: 0, today: 0, thisMonth: 0, pending: 0 });
+  const [stats, setStats] = useState<SubmissionSummary>({ total: 0, accepted: 0, acceptanceRate: 0, today: 0 });
 
   const load = useCallback(async () => {
     setLoading(true);

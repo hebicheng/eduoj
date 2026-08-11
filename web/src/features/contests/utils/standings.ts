@@ -80,6 +80,26 @@ export function mapStandingBoard(board: ContestStandingBoard | null | undefined,
   });
 }
 
+export type ProblemStatMap = { firstRowIndex: number; solvedCount: number }[];
+
+/**
+ * 复用后端 problemStats（solvedCount / firstBlood），替代前端逐题重算一血与 AC 人数。
+ * firstRowIndex 为 oneblood 选手在榜单 rows 中的索引（不在榜/无记录为 -1）。
+ */
+export function mapProblemStats(board: ContestStandingBoard | null | undefined, problems: ContextProblemRef[]): ProblemStatMap {
+  const stats = board?.problemStats ?? [];
+  const rowIndexById = new Map((board?.rows ?? []).map((r, i) => [r.userId, i]));
+  return problems.map((p) => {
+    const st = stats.find((s) => s.problemId != null && s.problemId === p.problemId)
+      ?? stats.find((s) => s.label === p.label);
+    const firstUserId = st?.firstBlood?.userId;
+    return {
+      firstRowIndex: firstUserId != null && rowIndexById.has(firstUserId) ? rowIndexById.get(firstUserId)! : -1,
+      solvedCount: st?.solvedCount ?? 0,
+    };
+  });
+}
+
 /** @deprecated 演示数据生成器已退役，保留空实现避免旧引用炸裂 */
 export function buildStandings(_probs: ContextProblemRef[], _frozen: boolean): StandingRow[] {
   return [];

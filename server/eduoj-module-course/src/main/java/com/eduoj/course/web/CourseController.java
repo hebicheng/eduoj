@@ -1,8 +1,11 @@
 package com.eduoj.course.web;
 
 import com.eduoj.common.api.ApiResponse;
+import com.eduoj.common.error.ApiException;
+import com.eduoj.common.error.ErrorCode;
 import com.eduoj.common.security.AuthPrincipal;
 import com.eduoj.course.dto.CourseAnnouncementView;
+import com.eduoj.course.dto.CourseCoverView;
 import com.eduoj.course.dto.CourseStatsView;
 import com.eduoj.course.dto.CourseView;
 import com.eduoj.course.service.AssignmentService;
@@ -18,7 +21,11 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -66,7 +73,8 @@ public class CourseController {
                 payload.get("name") == null ? null : String.valueOf(payload.get("name")),
                 payload.get("brief") == null ? null : String.valueOf(payload.get("brief")),
                 payload.get("description") == null ? null : String.valueOf(payload.get("description")),
-                payload.get("visibility") == null ? null : String.valueOf(payload.get("visibility"))));
+                payload.get("visibility") == null ? null : String.valueOf(payload.get("visibility")),
+                payload.get("coverUrl") == null ? null : String.valueOf(payload.get("coverUrl"))));
     }
 
     @PatchMapping("/api/courses/{id}")
@@ -132,6 +140,31 @@ public class CourseController {
         return ApiResponse.ok(assignmentService.courseStats(me, id));
     }
 
+    /** 批量课程统计（我的课程列表用，避免逐课 N+1）；ids 逗号分隔，返回 {courseId: stats} */
+    @GetMapping("/api/courses/stats/batch")
+    public ApiResponse<Map<String, CourseStatsView>> statsBatch(@AuthenticationPrincipal AuthPrincipal me,
+                                                                @RequestParam("ids") String ids) {
+        List<Long> idList = Arrays.stream(ids.split(","))
+                .map(String::trim).filter(s -> !s.isEmpty()).map(Long::parseLong).toList();
+        Map<String, CourseStatsView> map = new LinkedHashMap<>();
+        for (Long id : idList) {
+            map.put(String.valueOf(id), assignmentService.courseStats(me, id));
+        }
+        return ApiResponse.ok(map);
+    }
+
+    /** 我的课程聚合统计（学生端「我的课程」主页 KPI）：全部成员课程的跨课程聚合 */
+    @GetMapping("/api/courses/stats/my")
+    public ApiResponse<AssignmentService.MyCourseStatsView> myStats(@AuthenticationPrincipal AuthPrincipal me) {
+        return ApiResponse.ok(assignmentService.myCourseStats(me));
+    }
+
+    /** 我的待办作业/考试（工作台待办卡片），按截止时间排序 */
+    @GetMapping("/api/courses/my-todos")
+    public ApiResponse<List<AssignmentService.TodoView>> myTodos(@AuthenticationPrincipal AuthPrincipal me) {
+        return ApiResponse.ok(assignmentService.myTodos(me));
+    }
+
     // ── 课程公告（docs/16：成员公开、外部不可见） ──
 
     @GetMapping("/api/courses/{id}/announcements")
@@ -161,5 +194,27 @@ public class CourseController {
                                                    @PathVariable("announcementId") String announcementId) {
         courseAnnouncementService.delete(me, id, announcementId);
         return ApiResponse.ok(true);
+    }
+
+    // ── 课程封面池（全站共享） ──
+
+    /** 封面池列表（按上传时间倒序） */
+    @GetMapping("/api/courses/covers")
+    public ApiResponse<List<CourseCoverView>> listCovers() {
+        return ApiResponse.ok(courseService.listCovers());
+    }
+
+    /** 上传封面并入池（multipart；COS course-cover 目录 ≤5MB） */
+    @PostMapping("/api/courses/covers")
+    public ApiResponse<CourseCoverView> addCover(@AuthenticationPrincipal AuthPrincipal me,
+                                                 @RequestParam("file") MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "请选择要上传的封面");
+        }
+        try {
+            return ApiResponse.ok(courseService.addCover(me, file.getBytes(), file.getContentType()));
+        } catch (IOException e) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "封面读取失败，请重试");
+        }
     }
 }

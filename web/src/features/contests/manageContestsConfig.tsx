@@ -1,11 +1,5 @@
 import { BarChart3, Calendar, Clock3, Trophy } from 'lucide-react';
 import type { ReactNode } from 'react';
-import type { ContestListItem } from '../../shared/types';
-import {
-  ContestMetaCell,
-  ContestParticipationCell,
-  ContestScheduleCell,
-} from './components/contestManageCells';
 
 export type ContestManageScope = 'admin' | 'super';
 
@@ -15,10 +9,8 @@ export interface ContestManageConfig {
   subtitle: string;
   routeOwner?: 'mine';
   canCreate: boolean;
-  metrics: (contests: ContestListItem[]) => Array<{ icon: ReactNode; label: string; value: number }>;
-  renderMetaCell: (contest: ContestListItem) => ReactNode;
-  renderParticipationCell: (contest: ContestListItem) => ReactNode;
-  renderScheduleCell: (contest: ContestListItem) => ReactNode;
+  /** KPI 从后端 counts（scope 级、状态时间窗现算）取数，保证不随当前 tab/分页变化 */
+  metrics: (counts: Record<string, number>) => Array<{ icon: ReactNode; label: string; value: number }>;
 }
 
 export const adminContestConfig: ContestManageConfig = {
@@ -27,15 +19,12 @@ export const adminContestConfig: ContestManageConfig = {
   subtitle: '围绕建赛、配题、发布和赛中管理，统一维护你自己的比赛资产。',
   routeOwner: 'mine',
   canCreate: true,
-  metrics: (contests) => [
-    { icon: <Trophy />, label: '我的比赛', value: contests.length },
-    { icon: <Clock3 />, label: '未开始', value: contests.filter((contest) => contest.status === 'waiting').length },
-    { icon: <BarChart3 />, label: '进行中', value: contests.filter((contest) => contest.status === 'running').length },
-    { icon: <Calendar />, label: '已结束', value: contests.filter((contest) => contest.status === 'ended').length },
+  metrics: (counts) => [
+    { icon: <Trophy />, label: '我的比赛', value: counts.all ?? 0 },
+    { icon: <Clock3 />, label: '未开始', value: counts.waiting ?? 0 },
+    { icon: <BarChart3 />, label: '进行中', value: counts.running ?? 0 },
+    { icon: <Calendar />, label: '已结束', value: counts.ended ?? 0 },
   ],
-  renderMetaCell: (contest) => <ContestMetaCell contest={contest} />,
-  renderParticipationCell: (contest) => <ContestParticipationCell contest={contest} />,
-  renderScheduleCell: (contest) => <ContestScheduleCell contest={contest} />,
 };
 
 export const superContestConfig: ContestManageConfig = {
@@ -43,13 +32,10 @@ export const superContestConfig: ContestManageConfig = {
   title: '全站比赛',
   subtitle: '从全站视角管理比赛的发布状态、赛中风险和榜单控制。',
   canCreate: false,
-  metrics: (contests) => [
-    { icon: <Trophy />, label: '全站比赛', value: contests.length },
-    { icon: <Clock3 />, label: '未开始', value: contests.filter((contest) => contest.status === 'waiting').length },
-    { icon: <BarChart3 />, label: '进行中', value: contests.filter((contest) => contest.status === 'running').length },
-    { icon: <Calendar />, label: '已归档', value: contests.filter((contest) => contest.status === 'archived').length },
+  metrics: (counts) => [
+    { icon: <Trophy />, label: '全站比赛', value: counts.all ?? 0 },
+    { icon: <Clock3 />, label: '未开始', value: counts.waiting ?? 0 },
+    { icon: <BarChart3 />, label: '进行中', value: counts.running ?? 0 },
+    { icon: <Calendar />, label: '已归档', value: counts.archived ?? 0 },
   ],
-  renderMetaCell: (contest) => <ContestMetaCell contest={contest} />,
-  renderParticipationCell: (contest) => <ContestParticipationCell contest={contest} />,
-  renderScheduleCell: (contest) => <ContestScheduleCell contest={contest} />,
 };

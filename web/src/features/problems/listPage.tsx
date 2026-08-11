@@ -159,7 +159,9 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
   const solvedPercent = Math.round(progress.percent * 100);
   const topicTags = useMemo(() => problemMeta.topicTags.map((item) => item.label), [problemMeta.topicTags]);
   const allTags = useMemo(() => ['all', ...new Set([...topicTags, ...progress.byKnowledge.map((item) => item.tag)])], [topicTags, progress.byKnowledge]);
-  const streakLevels = progress.streak.cells;
+  // cells 为最近 14 天每日真实提交次数；颜色按次数区间分级，提示文案展示真实次数
+  const streakCells = progress.streak.cells;
+  const streakLevel = (count: number) => (count <= 0 ? 0 : count === 1 ? 1 : count <= 3 ? 2 : count <= 6 ? 3 : 4);
   const categoryLabels: Record<string, string> = {
     difficulty: '难度',
     status: '状态',
@@ -250,10 +252,12 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
           {(tagsExpanded ? allTags.filter((t) => t !== 'all') : topicTags).map((item) => (
             <button key={item} className={`tag ${tag === item ? 'kp' : ''}`} onClick={() => setTag(item)}>{item}</button>
           ))}
-          <button className="tag outline expand-toggle" onClick={() => setTagsExpanded((v) => !v)}>
-            {tagsExpanded ? '收起' : `+ ${Math.max(0, allTags.length - 1 - topicTags.length)}`}
-            <ChevronDown className="expand-caret" />
-          </button>
+          {allTags.length - 1 - topicTags.length > 0 ? (
+            <button className="tag outline expand-toggle" onClick={() => setTagsExpanded((v) => !v)}>
+              {tagsExpanded ? '收起' : `+ ${allTags.length - 1 - topicTags.length}`}
+              <ChevronDown className="expand-caret" />
+            </button>
+          ) : null}
         </div>
 
         <Card>
@@ -333,21 +337,24 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
             </div>
             <div className="divider" />
             <div className="flex items-center justify-between t-sm">
-              <span className="muted-2"><Flame style={{ color: 'var(--tle)', width: 15, height: 15 }} /> 连续打卡</span>
+              <span className="muted-2"><Flame style={{ color: 'var(--tle)', width: 15, height: 15, verticalAlign: -2 }} /> 连续打卡</span>
               <b className="tabnum">{progress.streak.days} 天</b>
             </div>
             <div className="streak-cal">
-              {streakLevels.map((level, index) => (
-                <button
-                  key={`${level}-${index}`}
-                  className={`${level ? `l${level}` : ''} ${selectedDay === index ? 'active' : ''}`}
-                  aria-label={`第 ${index + 1} 天刷题记录`}
-                  onClick={() => {
-                    setSelectedDay(index);
-                    toast('info', `第 ${index + 1} 天提交 ${level * 2} 次`);
-                  }}
-                />
-              ))}
+              {streakCells.map((count, index) => {
+                const level = streakLevel(count);
+                return (
+                  <button
+                    key={`${count}-${index}`}
+                    className={`${level ? `l${level}` : ''} ${selectedDay === index ? 'active' : ''}`}
+                    aria-label={`第 ${index + 1} 天刷题记录`}
+                    onClick={() => {
+                      setSelectedDay(index);
+                      toast('info', `第 ${index + 1} 天提交 ${count} 次`);
+                    }}
+                  />
+                );
+              })}
             </div>
           </Card>
 

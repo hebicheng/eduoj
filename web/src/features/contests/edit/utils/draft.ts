@@ -171,5 +171,14 @@ function stripRuntimeFields(draft: ContestDraft) {
 }
 
 export function isDirty(draft: ContestDraft, saved: ContestDraft): boolean {
-  return JSON.stringify(stripRuntimeFields(draft)) !== JSON.stringify(stripRuntimeFields(saved));
+  // 时间字段归一化：fromDatetimeLocal 用 toISOString()（带 .000Z 毫秒），与后端原始 ISO（可能无毫秒/+00:00）
+  // 字符串不同会导致"没改时间却恒 dirty"。统一按瞬时值比较，消除格式差异。
+  const norm = (s?: string) => {
+    if (!s) return '';
+    const d = new Date(s);
+    return Number.isNaN(d.getTime()) ? s : d.toISOString();
+  };
+  const a = { ...stripRuntimeFields(draft), startAt: norm(draft.startAt), endAt: norm(draft.endAt) };
+  const b = { ...stripRuntimeFields(saved), startAt: norm(saved.startAt), endAt: norm(saved.endAt) };
+  return JSON.stringify(a) !== JSON.stringify(b);
 }

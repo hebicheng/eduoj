@@ -1,12 +1,15 @@
 import { Expand, Info, Lock, Medal, RefreshCw, Trophy, UserRound } from 'lucide-react';
 import { Button, Card, CardHeader, EmptyState, Switch } from '../../../../shared/ui';
 import type { Contest } from '../../../../shared/types';
+import { BalloonIcon } from '../../components/BalloonIcon';
 import { BOARD_COL, fmtMin } from '../../utils/contest';
 import type { StandingRow } from '../../utils/standings';
 
 export function StandingTab({
   contest, probLabels, standings, frozen, firstBy, solveCount, pageFull, onToggleFull, onRefresh, loading, updatedAt, format,
   includeVirtual = false, onIncludeVirtualChange,
+  canRoll = false, onRoll,
+  balloonColors, showOnBoard,
 }: {
   contest: Contest;
   probLabels: string[];
@@ -22,6 +25,13 @@ export function StandingTab({
   format?: string;
   includeVirtual?: boolean;
   onIncludeVirtualChange?: (value: boolean) => void;
+  /** 是否可滚榜（管理员 + 比赛已结束 + ACM 已封榜） */
+  canRoll?: boolean;
+  onRoll?: () => void;
+  /** 每题气球颜色（label -> hex）；题头显示用 */
+  balloonColors?: Record<string, string>;
+  /** 题头是否显示气球（ACM 配置开关；undefined 视为不显示） */
+  showOnBoard?: boolean;
 }) {
   const isIoi = (format || contest.format) === 'OI';
 
@@ -40,6 +50,12 @@ export function StandingTab({
           icon={<Trophy style={{ color: 'var(--brand)' }} />}
           action={(
             <div className="flex items-center gap-8">
+              {/* 滚榜入口：管理员 + 比赛结束后可见 */}
+              {canRoll ? (
+                <Button className="btn-primary btn-sm" onClick={onRoll} disabled={loading}>
+                  <Trophy style={{ width: 14, height: 14 }} />滚榜
+                </Button>
+              ) : null}
               {/* 含虚拟仅对允许虚拟参赛且已结束的比赛有意义（虚拟参赛只能在赛后发起） */}
               {contest.allowVirtual && contest.status === 'ended' ? (
                 <label className="flex items-center gap-6 muted t-xs" style={{ cursor: 'pointer', userSelect: 'none' }}>
@@ -68,13 +84,13 @@ export function StandingTab({
           <span className="board-legend-label">格子说明</span>
           {isIoi ? (
             <>
-              <span className="lg"><span className="sw" style={{ background: 'var(--ac)' }} />满分</span>
+              <span className="lg"><span className="sw" style={{ background: 'var(--ac-board)' }} />满分</span>
               <span className="lg"><span className="sw" style={{ background: 'var(--pe-soft)', border: '1px solid var(--pe)' }} />部分分</span>
               <span className="lg"><span className="sw" style={{ background: 'var(--wa-soft)', border: '1px solid #f4c6c8' }} />0 分</span>
             </>
           ) : (
             <>
-              <span className="lg"><span className="sw" style={{ background: 'var(--ac)' }} />已通过</span>
+              <span className="lg"><span className="sw" style={{ background: 'var(--ac-board)' }} />已通过</span>
               <span className="lg"><span className="sw" style={{ background: 'var(--wa-soft)', border: '1px solid #f4c6c8' }} />未通过</span>
             </>
           )}
@@ -96,7 +112,12 @@ export function StandingTab({
                   <th style={{ width: BOARD_COL.penalty }}>{isIoi ? '用时' : '罚时'}</th>
                   {probLabels.map((label, i) => (
                     <th key={label || i} style={{ width: BOARD_COL.problem }}>
-                      {label}
+                      <span className="board-problem-head">
+                        {showOnBoard && balloonColors?.[label] ? (
+                          <BalloonIcon color={balloonColors[label]} size={13} title={`气球 ${balloonColors[label]}`} />
+                        ) : null}
+                        {label}
+                      </span>
                       <span className="pacc">{solveCount(i)} {isIoi ? '得分' : 'AC'}</span>
                     </th>
                   ))}
@@ -120,7 +141,7 @@ export function StandingTab({
                         {r.me ? <span className="tag-me" style={{ marginLeft: 4 }}><UserRound style={{ width: 12, height: 12 }} />我</span> : null}
                       </div>
                     </td>
-                    <td className="solved" style={{ color: (isIoi ? r.totalScore : r.solved) > 0 ? 'var(--ac)' : 'var(--ink)' }}>
+                    <td className="solved" style={{ color: (isIoi ? r.totalScore : r.solved) > 0 ? 'var(--ac-board)' : 'var(--ink)' }}>
                       {isIoi ? r.totalScore : r.solved}
                     </td>
                     <td className="pen">{isIoi ? (r.scoreTimeMs == null ? '—' : fmtMin(r.scoreTimeMs / 60_000)) : fmtMin(r.penalty)}</td>

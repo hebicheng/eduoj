@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.eduoj.common.error.ApiException;
 import com.eduoj.common.error.ErrorCode;
+import com.eduoj.contest.dto.ContestListItemView;
 import com.eduoj.contest.dto.ContestView;
 import com.eduoj.contest.dto.StandingView;
 import com.eduoj.contest.entity.ContestEntity;
@@ -20,6 +21,7 @@ import com.eduoj.user.entity.UserEntity;
 import com.eduoj.user.mapper.UserMapper;
 import com.eduoj.problem.service.ContestProblemScoreSyncService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -43,6 +45,7 @@ import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class ContestService {
 
     private static final Set<String> FORMATS = Set.of("ACM", "OI");
@@ -60,34 +63,45 @@ public class ContestService {
     private final RatingRecordMapper ratingRecordMapper;
     private final ContestAuditService contestAuditService;
     private final ContestPermissionService contestPermissionService;
+    private final com.eduoj.infra.notification.service.NotificationService notificationService;
+    private final com.eduoj.infra.notification.mapper.AnnouncementMapper announcementMapper;
+    private final com.eduoj.favorite.service.FavoriteService favoriteService;
 
     /**
      * 比赛列表（分页 + 搜索，业界标准：服务端分页返回 total，docs/19 补全）。
      * 支持 keyword 标题搜索、status（all/running/waiting/ended）、participated（我参赛的）、
-     * owner/scope（manage/mine 创建者视角）、pageNo/pageSize。
+     * format（赛制 ACM/OI 过滤）、owner/scope（manage/mine 创建者视角）、pageNo/pageSize。
      * 课程作业/考试活动（origin='course'）一律不出现在比赛列表。
      */
     public ContestPageResult list(Long userId, boolean canManageAll, String owner, String scope,
                                   String status, Boolean participated, String keyword,
-                                  Integer pageNo, Integer pageSize) {
-        boolean includeHiddenProblems = (scope != null && "manage".equalsIgnoreCase(scope.trim())) || "mine".equals(owner);
+                                  String format, Integer pageNo, Integer pageSize) {
         LambdaQueryWrapper<ContestEntity> query = Wrappers.lambdaQuery(ContestEntity.class)
                 .isNull(ContestEntity::getOrigin); // 课程作业/考试活动不出现在比赛列表（排序在 count 后追加）
+        // countBase：与主查询相同 scope 过滤，供 counts 统计（保证 tab 计数与列表条目口径一致），不含 status/keyword/format
+        LambdaQueryWrapper<ContestEntity> countBase = Wrappers.lambdaQuery(ContestEntity.class)
+                .isNull(ContestEntity::getOrigin);
         boolean manageScope = scope != null && "manage".equalsIgnoreCase(scope.trim());
         boolean mineOwner = "mine".equals(owner);
         if (manageScope) {
             if (userId == null) throw ApiException.unauthorized();
             if (!canManageAll) {
                 query.eq(ContestEntity::getCreatorId, userId);
+                countBase.eq(ContestEntity::getCreatorId, userId);
             }
         } else if (mineOwner) {
             if (userId == null) throw ApiException.unauthorized();
             query.eq(ContestEntity::getCreatorId, userId);
+            countBase.eq(ContestEntity::getCreatorId, userId);
         } else if (!canManageAll) {
             if (userId == null) {
                 query.ne(ContestEntity::getVisibility, "private");
+                countBase.ne(ContestEntity::getVisibility, "private");
             } else {
                 query.and(w -> w.ne(ContestEntity::getVisibility, "private")
+                        .or()
+                        .eq(ContestEntity::getCreatorId, userId));
+                countBase.and(w -> w.ne(ContestEntity::getVisibility, "private")
                         .or()
                         .eq(ContestEntity::getCreatorId, userId));
             }
@@ -99,9 +113,11 @@ public class ContestService {
                             .eq(ContestRegistrationEntity::getUserId, userId))
                     .stream().map(ContestRegistrationEntity::getContestId).distinct().toList();
             if (mineIds.isEmpty()) {
-                return new ContestPageResult(List.of(), 0L, pageNo == null ? 1 : pageNo, pageSize == null ? 20 : pageSize, scopeStatusCounts());
+                return new ContestPageResult(List.of(), 0L, pageNo == null ? 1 : pageNo, pageSize == null ? 20 : pageSize,
+                        withMyCount(scopeStatusCounts(countBase), userId));
             }
             query.in(ContestEntity::getId, mineIds);
+            countBase.in(ContestEntity::getId, mineIds);
         }
         // status 按时间窗现算（与 derivePhase 同一口径）；archived 需显式 status=archived 才展示（管理端 tab）
         OffsetDateTime now = OffsetDateTime.now();
@@ -122,36 +138,68 @@ public class ContestService {
         if (keyword != null && !keyword.isBlank()) {
             query.like(ContestEntity::getTitle, keyword.trim());
         }
+        // format：赛制过滤（ACM/OI，忽略大小写，统一转大写匹配）
+        if (format != null && !format.isBlank()) {
+            query.eq(ContestEntity::getFormat, format.trim().toUpperCase(Locale.ROOT));
+        }
         // total：过滤后总数（不含分页；PG 的 COUNT 不允许带 ORDER BY，排序在 count 之后追加）
         Long total = contestMapper.selectCount(query);
-        query.orderByDesc(ContestEntity::getStartAt).orderByDesc(ContestEntity::getCreatedAt);
+        query.orderByDesc(ContestEntity::getPinned).orderByDesc(ContestEntity::getStartAt).orderByDesc(ContestEntity::getCreatedAt);
         int page = pageNo == null || pageNo < 1 ? 1 : pageNo;
         int size = pageSize == null || pageSize < 1 ? 20 : Math.min(pageSize, 200);
         query.last("LIMIT " + size + " OFFSET " + Math.max(0, (page - 1) * size));
         List<ContestEntity> entities = contestMapper.selectList(query);
         entities = filterVisibleContests(entities, userId, canManageAll);
-        List<ContestView> views = toViews(entities, userId, canManageAll, includeHiddenProblems);
-        return new ContestPageResult(views, total == null ? 0L : total, page, size, scopeStatusCounts());
+        List<ContestListItemView> views = toListItems(entities, userId, canManageAll);
+        return new ContestPageResult(views, total == null ? 0L : total, page, size, withMyCount(scopeStatusCounts(countBase), userId));
     }
 
-    /** scope 条件下各状态比赛计数（管理端 tab，不含 status/keyword 过滤；含课程活动排除） */
-    private Map<String, Long> scopeStatusCounts() {
+    /** 在状态计数基础上补充"我参赛/进入过"的比赛数（my tab 统计） */
+    private Map<String, Long> withMyCount(Map<String, Long> counts, Long userId) {
+        if (userId == null) return counts;
+        Long my = contestRegistrationMapper.selectCount(Wrappers.lambdaQuery(ContestRegistrationEntity.class)
+                .eq(ContestRegistrationEntity::getUserId, userId));
+        counts.put("my", my == null ? 0L : my);
+        return counts;
+    }
+
+    /**
+     * scope 条件下各状态比赛计数（管理端 tab，不含 status/keyword/format 过滤；含课程活动排除）。
+     * 状态按时间窗现算（与 derivePhase / 列表 status 同一口径），不按存储的 lifecycleStatus 分组，
+     * 保证 tab 计数与列表条目一致；scope 过滤与主查询完全一致（countBase）。
+     */
+    private Map<String, Long> scopeStatusCounts(LambdaQueryWrapper<ContestEntity> countBase) {
         Map<String, Long> counts = new HashMap<>();
-        List<ContestEntity> rows = contestMapper.selectList(Wrappers.lambdaQuery(ContestEntity.class)
-                .isNull(ContestEntity::getOrigin)
-                .select(ContestEntity::getLifecycleStatus));
+        List<ContestEntity> rows = contestMapper.selectList(countBase.select(
+                ContestEntity::getId, ContestEntity::getStartAt, ContestEntity::getEndAt, ContestEntity::getLifecycleStatus));
+        OffsetDateTime now = OffsetDateTime.now();
         for (ContestEntity row : rows) {
-            counts.merge(row.getLifecycleStatus() == null ? "waiting" : row.getLifecycleStatus(), 1L, Long::sum);
+            String st;
+            if ("archived".equals(row.getLifecycleStatus())) {
+                st = "archived";
+            } else if (row.getStartAt() != null && now.isBefore(row.getStartAt())) {
+                st = "waiting";
+            } else if (row.getEndAt() != null && !now.isBefore(row.getEndAt())) {
+                st = "ended";
+            } else {
+                st = "running";
+            }
+            counts.merge(st, 1L, Long::sum);
         }
         counts.putIfAbsent("waiting", 0L);
         counts.putIfAbsent("running", 0L);
         counts.putIfAbsent("ended", 0L);
         counts.putIfAbsent("archived", 0L);
+        // "全部" = 非归档总数（归档独立在 archived tab，与 list 的 status=all 排除 archived 一致），
+        // 由各状态之和减归档得到，新增状态也自动计入，避免前端硬编码求和口径。
+        long archivedCnt = counts.getOrDefault("archived", 0L);
+        long allCnt = counts.values().stream().mapToLong(Long::longValue).sum() - archivedCnt;
+        counts.put("all", allCnt);
         return counts;
     }
 
     /** 比赛分页结果（items/total/pageNo/pageSize，与题目/用户列表接口一致；counts=各状态计数供管理端） */
-    public record ContestPageResult(List<ContestView> items, long total, int pageNo, int pageSize,
+    public record ContestPageResult(List<ContestListItemView> items, long total, int pageNo, int pageSize,
                                     Map<String, Long> counts) {
     }
 
@@ -252,15 +300,22 @@ public class ContestService {
     public ContestView get(Long userId, boolean canManageAll, String id) {
         ContestEntity contest = mustContest(id);
         contestPermissionService.requireOverviewRead(contestPermissionService.decide(userId, canManageAll, contest));
-        boolean includeHidden = ContestAccess.isManager(userId, canManageAll, contest);
-        return toView(contest, userId, canManageAll, includeHidden);
+        return toOverviewView(contest, userId, canManageAll);
+    }
+
+    public ContestView getManage(Long userId, boolean canManageAll, String id) {
+        ContestEntity contest = mustContest(id);
+        ensureManage(userId, canManageAll, contest);
+        return toView(contest, userId, canManageAll, true);
     }
 
     public List<ContestView.ContestProblemRefView> listProblems(Long userId, boolean canManageAll, String id) {
         ContestEntity contest = mustContest(id);
         ContestAccessDecision decision = contestPermissionService.decide(userId, canManageAll, contest);
         contestPermissionService.requireContentRead(decision);
-        ContestView view = get(userId, canManageAll, id);
+        // 用完整视图组装题单（toView 含 released 过滤：管理端全量、学生端按 released/分时放题规则可见）。
+        // 修复：原实现走 get() → toOverviewView（总览视图只含题目数量、不含列表），导致课程作业/考试题单恒为空。
+        ContestView view = toView(contest, userId, canManageAll, decision.manager());
         return view.getProblems() == null ? List.of() : view.getProblems();
     }
 
@@ -277,6 +332,11 @@ public class ContestService {
         applyEditableFields(entity, payload, true);
         validateContestWindow(entity.getStartAt(), entity.getEndAt());
         contestMapper.insert(entity);
+        // 创建即封榜：与独立封榜接口走同一 markFrozen（持久化 freeze_at + 预热），
+        // freezeAt=now；空榜缓存正确（冻结榜只含 freezeAt 前提交）。
+        if (ContestAccess.freezeActive(entity)) {
+            contestStandingService.markFrozen(entity.getId(), true, OffsetDateTime.now());
+        }
         return toView(entity, userId, canManageAll, true);
     }
 
@@ -348,6 +408,17 @@ public class ContestService {
         return toView(contest, userId, canManageAll, true);
     }
 
+    /** 置顶/取消置顶到列表 Hero（任意状态可置顶；管理端操作） */
+    @Transactional
+    public ContestView pin(Long userId, boolean canManageAll, String contestId, boolean pinned) {
+        ContestEntity contest = mustContest(contestId);
+        ensureManage(userId, canManageAll, contest);
+        contest.setPinned(pinned);
+        contestMapper.updateById(contest);
+        contestAuditService.record(userId, contestId, pinned ? "pin" : "unpin", Map.of());
+        return toView(contest, userId, canManageAll, true);
+    }
+
     @Transactional
     public void delete(Long userId, boolean canManageAll, String contestId) {
         ContestEntity contest = mustContest(contestId);
@@ -377,6 +448,14 @@ public class ContestService {
                 .eq(ContestRegistrationEntity::getContestId, contestId));
         // P1-10: submissions.context_id 无 FK 引用（孤儿提交残留）→ 手动清理
         jdbcTemplate.update("DELETE FROM submissions WHERE context_type = 'contest' AND context_id = ?", contestId);
+        // 删除链路完整清理：Rating 结算记录 / 比赛公告（infra 统一表）/ Redis 榜单缓存（含冻结快照）
+        // —— 防止已终榜/已归档数据的残留引用（个人 Rating 走势、公告列表、排行榜缓存）
+        ratingRecordMapper.delete(Wrappers.lambdaQuery(RatingRecordEntity.class)
+                .eq(RatingRecordEntity::getContestId, contestId));
+        announcementMapper.delete(Wrappers.lambdaQuery(com.eduoj.infra.notification.entity.AnnouncementEntity.class)
+                .eq(com.eduoj.infra.notification.entity.AnnouncementEntity::getScope, "contest")
+                .eq(com.eduoj.infra.notification.entity.AnnouncementEntity::getTargetId, contestId));
+        contestStandingService.evictContestCache(contestId);
         contestMapper.deleteById(contestId);
     }
 
@@ -703,7 +782,7 @@ public class ContestService {
         problem.setSourceContextType("contest");
         problem.setSourceContextId(contestId);
         problem.setOriginProblemId(normalizeProblemId(body.get("originProblemId")));
-        problem.setTags(List.of());
+        problem.setTagIds(List.of());
         problem.setSource(str(body, "source", "比赛内创建"));
         problem.setPracticeMode(contestPracticeMode(contest));
         problem.setStatement(str(body, "statement", ""));
@@ -776,8 +855,67 @@ public class ContestService {
         return toView(mustContest(contestId), userId, canManageAll, includeHiddenProblems);
     }
 
+    private ContestView toOverviewView(ContestEntity contest, Long userId, boolean canManageAll) {
+        ContestAccessDecision decision = contestPermissionService.decide(userId, canManageAll, contest);
+        ContestView.AccessFlags access = buildAccessFlags(contest, userId, decision.manager(),
+                decision.officialParticipant(), decision.virtualParticipant(), decision.virtualRegistration(),
+                decision.canReadContent(), decision.courseMember());
+        Long problemCount = contextProblemMapper.selectCount(Wrappers.lambdaQuery(ContextProblemEntity.class)
+                .eq(ContextProblemEntity::getContextType, "contest")
+                .eq(ContextProblemEntity::getContextId, contest.getId()));
+        ContestView view = ContestView.overview(contest, access, problemCount == null ? 0 : problemCount.intValue(), decision.manager());
+        view.setFavorited(userId != null && favoriteService.isFavorite(userId, "contest", contest.getId()));
+        return view;
+    }
+
     private ContestView toView(ContestEntity contest, Long userId, boolean canManageAll, boolean includeHiddenProblems) {
         return toViews(List.of(contest), userId, canManageAll, includeHiddenProblems).getFirst();
+    }
+
+    /** 按 id 批量取比赛视图（我的收藏页用；含 favorited 状态） */
+    public List<ContestView> listByIds(Long userId, boolean canManageAll, List<String> ids) {
+        if (ids == null || ids.isEmpty()) return List.of();
+        List<ContestEntity> contests = contestMapper.selectList(Wrappers.lambdaQuery(ContestEntity.class)
+                .in(ContestEntity::getId, ids));
+        return toViews(contests, userId, canManageAll, false).stream()
+                .map(ContestService::sanitizeForFavorite)
+                .toList();
+    }
+
+    /** 收藏列表精简：仅保留展示字段（title/format/status/时间/人数/problemCount 等），剥离全量题单/详细介绍/内部配置 */
+    private static ContestView sanitizeForFavorite(ContestView v) {
+        v.setDescription(null);
+        v.setTagline(null);
+        v.setProblems(null);
+        v.setRegisteredUserIds(null);
+        v.setCompetitive(null);
+        v.setPassword(null);
+        return v;
+    }
+
+    private List<ContestListItemView> toListItems(List<ContestEntity> contests, Long userId, boolean canManageAll) {
+        if (contests.isEmpty()) return List.of();
+        Map<String, Integer> problemCounts = new HashMap<>();
+        contextProblemMapper.selectList(Wrappers.lambdaQuery(ContextProblemEntity.class)
+                        .eq(ContextProblemEntity::getContextType, "contest")
+                        .in(ContextProblemEntity::getContextId, contests.stream().map(ContestEntity::getId).toList()))
+                .forEach(ref -> problemCounts.merge(ref.getContextId(), 1, Integer::sum));
+        Map<String, ContestRegistrationEntity[]> myRegPairs = listMyRegistrationPairs(contests.stream().map(ContestEntity::getId).toList(), userId);
+        Set<String> favIds = userId == null ? Set.of() : favoriteService.favoritedIds(userId, "contest",
+                contests.stream().map(ContestEntity::getId).toList());
+        List<ContestListItemView> views = new ArrayList<>(contests.size());
+        for (ContestEntity contest : contests) {
+            ContestAccessDecision decision = contestPermissionService.decide(userId, canManageAll, contest);
+            ContestRegistrationEntity[] pair = myRegPairs.get(contest.getId());
+            ContestRegistrationEntity officialReg = pair == null ? null : pair[0];
+            ContestRegistrationEntity virtualReg = pair == null ? null : pair[1];
+            ContestView.AccessFlags access = buildAccessFlags(contest, userId, decision.manager(),
+                    officialReg != null, virtualReg != null, virtualReg, decision.canReadContent(), decision.courseMember());
+            ContestListItemView item = ContestListItemView.from(contest, access, problemCounts.getOrDefault(contest.getId(), 0));
+            item.setFavorited(favIds.contains(contest.getId()));
+            views.add(item);
+        }
+        return views;
     }
 
     private List<ContestView> toViews(List<ContestEntity> contests, Long userId, boolean canManageAll, boolean includeHiddenProblems) {
@@ -790,6 +928,8 @@ public class ContestService {
                 .toList());
         Map<String, List<String>> officialRegistrations = listOfficialRegistrations(contests.stream().map(ContestEntity::getId).toList());
         Map<String, ContestRegistrationEntity[]> myRegPairs = listMyRegistrationPairs(contests.stream().map(ContestEntity::getId).toList(), userId);
+        Set<String> favIds = userId == null ? Set.of() : favoriteService.favoritedIds(userId, "contest",
+                contests.stream().map(ContestEntity::getId).toList());
         List<ContestView> views = new ArrayList<>(contests.size());
         for (ContestEntity contest : contests) {
             ContestAccessDecision decision = contestPermissionService.decide(userId, canManageAll, contest);
@@ -803,7 +943,7 @@ public class ContestService {
             // 展示优先：已发起虚拟时显示虚拟会话，否则正式报名
             ContestRegistrationEntity displayReg = registeredVirtual ? virtualReg : officialReg;
             boolean canReadContent = decision.canReadContent();
-            boolean canViewProblems = canReadContent && (isManager || canViewProblems(contest, registeredOfficial, registeredVirtual));
+            boolean canViewProblems = canReadContent && (isManager || canViewProblems(contest, registeredOfficial, registeredVirtual, decision.courseMember()));
             List<ContestView.ContestProblemRefView> items = List.of();
             if (canViewProblems) {
                 List<ContextProblemEntity> refs = refsByContest.getOrDefault(contest.getId(), List.of());
@@ -824,7 +964,7 @@ public class ContestService {
             }
             // v2 移除 MyRegistration;虚拟参赛状态由 access.canJoinVirtual 体现
             ContestView.AccessFlags access = buildAccessFlags(contest, userId, isManager, registeredOfficial,
-                    registeredVirtual, virtualReg, canReadContent);
+                    registeredVirtual, virtualReg, canReadContent, decision.courseMember());
             ContestView view = ContestView.from(
                     contest,
                     items,
@@ -834,6 +974,7 @@ public class ContestService {
                     canReadContent);
             // 题目总数（题单引用数）始终返回：未开始/无查看权限时仅展示数量，不泄露题目内容
             view.setProblemCount(refsByContest.getOrDefault(contest.getId(), List.of()).size());
+            view.setFavorited(favIds.contains(contest.getId()));
             views.add(view);
         }
         return views;
@@ -946,11 +1087,12 @@ public class ContestService {
     // v2: 免报名,进入即参赛;移除 canRegister 和 requireReg 检查
     private ContestView.AccessFlags buildAccessFlags(ContestEntity contest, Long userId, boolean isManager,
                                                      boolean registeredOfficial, boolean registeredVirtual,
-                                                     ContestRegistrationEntity virtualReg, boolean canReadContent) {
+                                                     ContestRegistrationEntity virtualReg, boolean canReadContent,
+                                                     boolean courseMember) {
         String phase = derivePhase(contest);
         boolean canEnter = false;
         boolean canJoinVirtual = false;
-        boolean canViewProblems = canReadContent && (isManager || canViewProblems(contest, registeredOfficial, registeredVirtual));
+        boolean canViewProblems = canReadContent && (isManager || canViewProblems(contest, registeredOfficial, registeredVirtual, courseMember));
         boolean canSubmit = false;
         String reason = null;
         boolean virtualActive = isVirtualWindowActive(virtualReg);
@@ -972,11 +1114,19 @@ public class ContestService {
                     reason = virtualWindowReason(virtualReg);
                 }
             } else {
-                canSubmit = canViewProblems && "running".equals(phase);
+                canSubmit = canViewProblems && registeredOfficial && "running".equals(phase);
             }
-            if (!canViewProblems) {
+            if (!canReadContent) {
                 if ("password".equals(contest.getVisibility()) && !registeredOfficial && !registeredVirtual) {
                     reason = "请输入比赛口令并成功进入比赛后查看内容";
+                } else if ("public".equals(contest.getVisibility()) && !registeredOfficial && !registeredVirtual) {
+                    reason = "请先参加比赛后查看内容";
+                }
+            } else if (!canViewProblems) {
+                if ("password".equals(contest.getVisibility()) && !registeredOfficial && !registeredVirtual) {
+                    reason = "请输入比赛口令并成功进入比赛后查看内容";
+                } else if ("public".equals(contest.getVisibility()) && !registeredOfficial && !registeredVirtual) {
+                    reason = "请先参加比赛后查看题目";
                 } else if ("waiting".equals(phase)) reason = "比赛尚未开始";
                 else if ("ended".equals(phase) && !registeredVirtual) reason = "比赛已结束";
             } else if (registeredVirtual && !virtualActive && reason == null) {
@@ -1018,13 +1168,14 @@ public class ContestService {
     }
 
     // v2: 免报名,waiting 不可看题(比赛未开始),running/ended 看题规则简化
-    private boolean canViewProblems(ContestEntity contest, boolean registeredOfficial, boolean registeredVirtual) {
+    // courseMember: 课程活动（作业/考试）学生 = 课程成员，免比赛报名，结束后可回顾题目
+    private boolean canViewProblems(ContestEntity contest, boolean registeredOfficial, boolean registeredVirtual, boolean courseMember) {
         String phase = derivePhase(contest);
         if ("archived".equals(phase)) return false;
         if ("waiting".equals(phase)) return false; // 未开始不可看题
         if ("ended".equals(phase)) {
-            // 参赛者可回顾;非参赛者不可看(已结束无意义)
-            return registeredOfficial || registeredVirtual;
+            // 参赛者可回顾;课程活动成员可回顾;非参赛者不可看(已结束无意义)
+            return registeredOfficial || registeredVirtual || courseMember;
         }
         return true; // running:所有有权可见者看题
     }
@@ -1211,7 +1362,7 @@ public class ContestService {
         cloned.setOriginProblemId(source.getId());
         cloned.setSourceContextType("contest");
         cloned.setSourceContextId(contestId);
-        cloned.setTags(source.getTags() == null ? List.of() : new ArrayList<>(source.getTags()));
+        cloned.setTagIds(source.getTagIds() == null ? List.of() : new ArrayList<>(source.getTagIds()));
         cloned.setKnowledgeTag(source.getKnowledgeTag());
         cloned.setSource(source.getSource());
         cloned.setPracticeMode(source.getPracticeMode());
@@ -1383,21 +1534,30 @@ public class ContestService {
                 user.setRating(after);
                 userMapper.updateById(user);
 
-                // best-effort 站内通知（表不存在时忽略）
+                // best-effort 站内通知：结算结果通知参赛者（P0 修复——原为旧表结构裸 SQL，
+                // V6 重建 notifications 表后 body/link_to/read 列不存在、异常被吞导致静默失效；改走 NotificationService）
+                // 标题带「系统：」前缀，与系统公告（「系统公告：」）同一套模式——用户从标题即知来源
                 try {
-                    String title = delta >= 0 ? ("Rating +" + delta) : ("Rating " + delta);
+                    String title = "系统：Rating " + (delta >= 0 ? "+" + delta : String.valueOf(delta));
                     String body = "比赛「" + (contest.getTitle() == null ? contest.getId() : contest.getTitle())
                             + "」终榜结算：第 " + place + " 名，Rating " + before + " → " + after;
-                    jdbcTemplate.update(
-                            "INSERT INTO notifications (user_id, type, title, body, link_to, \"read\", created_at) VALUES (?,?,?,?,?,?,?)",
-                            id, "rating", title, body, "/contests/" + contest.getId(), false, now);
-                } catch (Exception ignored) {
+                    notificationService.notify(id, "activity", title, body,
+                            "/contests/" + contest.getId(), "contest", contest.getId(), null);
+                } catch (Exception ex) {
+                    log.warn("rating settle notify failed contestId={} userId={}: {}", contest.getId(), id, ex.getMessage());
                 }
             }
         }
 
-        competitive.put("ratingSettled", true);
-        competitive.put("ratingSettledAt", OffsetDateTime.now().toString());
+        // 参赛人数不足 2 人：不标记 ratingSettled（否则显示"已结算"但 rating 无变化，
+        // 且 ratingSettled=true 会永久阻止重试）。标记 skipped + 原因，管理端可见并可重新终榜确认。
+        if (userIds.size() < 2) {
+            competitive.put("ratingSkipped", true);
+            competitive.put("ratingSkippedReason", "参赛人数不足 2 人，未触发 Rating 结算");
+        } else {
+            competitive.put("ratingSettled", true);
+            competitive.put("ratingSettledAt", OffsetDateTime.now().toString());
+        }
         contest.setCompetitiveConfig(competitive);
         contestMapper.updateById(contest);
     }
@@ -1575,7 +1735,12 @@ public class ContestService {
                     }
                     freeze.put("autoTriggeredAt", null);
                 }
-                boolean persistedFreezeActive = !creating && ContestAccess.freezeActive(contest);
+                // active 默认只能由封榜/解封接口修改；唯一例外是"创建即封榜"：
+                // 创建时尊重 payload 的 freeze.active（配合 create() 内 markFrozen 持久化 freeze_at，
+                // 避免制造无 freeze_at 的封榜状态）；编辑态仍强制保留运行时状态。
+                boolean persistedFreezeActive = creating
+                        ? Boolean.TRUE.equals(freeze.get("active"))
+                        : ContestAccess.freezeActive(contest);
                 freeze.put("active", persistedFreezeActive);
                 cfg.put("freeze", freeze);
                 contest.setCompetitiveConfig(ContestCompetitiveConfig.normalize(cfg));
@@ -1594,6 +1759,23 @@ public class ContestService {
             }
             if (requestedExamMode && (Boolean.TRUE.equals(contest.getAllowVirtual()) || Boolean.TRUE.equals(contest.getRated()))) {
                 throw new ApiException(ErrorCode.VALIDATION_FAILED, "考试模式不支持虚拟参赛或 Rating，请先关闭相关配置");
+            }
+            // 开关互斥（API 层兜底，与前端 applyExamMode 一致）：考试模式强制关闭答疑区/讨论区/赛后互看代码
+            if (requestedExamMode) {
+                Map<String, Object> cfg = contest.getCompetitiveConfig() == null
+                        ? new LinkedHashMap<>()
+                        : new LinkedHashMap<>(contest.getCompetitiveConfig());
+                Map<String, Object> interaction = new LinkedHashMap<>();
+                if (cfg.get("interaction") instanceof Map<?, ?> rawInteraction) {
+                    for (Map.Entry<?, ?> e : rawInteraction.entrySet()) {
+                        if (e.getKey() != null) interaction.put(String.valueOf(e.getKey()), e.getValue());
+                    }
+                }
+                interaction.put("clarificationEnabled", false);
+                interaction.put("problemDiscussionEnabled", false);
+                interaction.put("showOthersCodeAfterEnd", false);
+                cfg.put("interaction", interaction);
+                contest.setCompetitiveConfig(ContestCompetitiveConfig.normalize(cfg));
             }
             contest.setExamMode(requestedExamMode);
         } else if (creating || contest.getExamMode() == null) {

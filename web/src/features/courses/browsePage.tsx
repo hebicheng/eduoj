@@ -1,4 +1,4 @@
-import { BookOpen, GraduationCap, KeyRound, Plus, Users } from 'lucide-react';
+import { ArrowLeft, BookOpen, GraduationCap, KeyRound, Plus, Users } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
@@ -72,6 +72,11 @@ export function CourseBrowsePage({ user, toast }: { user: User; toast: ToastFn }
           placeholder="搜索课程名 / 教师…"
           className="sb-wide"
         />
+        {user.id !== '__guest__' ? (
+          <button type="button" className="back-to-mine" onClick={() => navigate('/course')}>
+            <ArrowLeft size={15} />返回我的课程
+          </button>
+        ) : null}
       </div>
 
       <div className="flex items-center gap-8 mb-16">

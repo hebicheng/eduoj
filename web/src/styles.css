@@ -51,6 +51,10 @@
 .segmented button .cnt,.tabs button .cnt{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 6px;border-radius:999px;font-size:11px;font-weight:700;line-height:1;background:rgba(0,0,0,.06);color:var(--ink-2)}
 .segmented button.active .cnt,.tabs button.active .cnt{background:#eef0f3;color:var(--ink-2)}
 .segmented button.active,.tabs button.active,.tab.active{background:#fff;color:var(--brand-ink);box-shadow:var(--shadow-xs)}
+/* 角色多选 chips：互斥禁用态（学生与任一管理角色并存时） */
+.role-multi-select{flex-wrap:wrap}
+.role-multi-select button:disabled{opacity:.4;cursor:not-allowed}
+.role-multi-select .role-primary-hint{font-size:12px;color:var(--ink-2)}
 .segmented-single{display:inline-flex}
 .tabs .cnt{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 6px;border-radius:999px;font-size:11px;font-weight:700;line-height:1;background:#f1f2f4;color:var(--ink-2)}
 .tabs .cnt-danger{background:var(--wa);color:#fff}
@@ -97,6 +101,9 @@
 /* ConfirmDialog 确认动作失败时的内联错误提示（后端校验错误透出，如“至少需要配置 1 道赛题”） */
 .confirm-error{color:var(--wa);font-size:13px;font-weight:550;margin:10px 0 0}
 .tabnum{font-variant-numeric:tabular-nums}
+/* 列表页"返回"面包屑式链接（如全部课程 → 返回我的课程）：轻量、hover 柔和高亮 */
+.back-to-mine{display:inline-flex;align-items:center;gap:6px;border:none;background:none;padding:6px 8px;font-size:13px;font-weight:600;color:var(--ink-2);cursor:pointer;border-radius:8px;transition:.12s;white-space:nowrap}
+.back-to-mine:hover{color:var(--brand-ink);background:var(--brand-soft)}
 .fw6{font-weight:650}
 .mt-8{margin-top:8px}.mt-12{margin-top:12px}.mt-16{margin-top:16px}.mt-20{margin-top:20px}.mt-24{margin-top:24px}
 .mb-8{margin-bottom:8px}.mb-12{margin-bottom:12px}.mb-16{margin-bottom:16px}.mb-24{margin-bottom:24px}.mb-32{margin-bottom:32px}
@@ -130,12 +137,17 @@
 .logout{display:flex;align-items:center;gap:8px;width:100%;padding:8px;border-radius:8px;color:var(--ink-3);font-weight:600;margin-top:6px}
 .logout:hover{background:var(--panel-2);color:var(--ink)}
 .logout svg{width:15px;height:15px}
-.toasts{position:fixed;top:20px;left:50%;transform:translateX(-50%);display:grid;gap:10px;z-index:100}
-.toast{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--border);box-shadow:var(--shadow-lg);border-radius:10px;padding:12px 14px;font-weight:650;min-width:260px;text-align:left}
-.toast.success{border-left:4px solid var(--ac)}
-.toast.error{border-left:4px solid var(--wa)}
-.toast.info{border-left:4px solid var(--brand)}
-.toast svg{width:16px;height:16px;margin-left:auto}
+.toasts{position:fixed;top:20px;left:50%;transform:translateX(-50%);display:grid;gap:10px;z-index:400;width:max-content;max-width:min(480px,calc(100vw - 32px))}
+.toast{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--border);box-shadow:0 10px 30px rgba(15,23,42,.10);border-radius:12px;padding:11px 14px;font-size:13.5px;font-weight:600;color:var(--ink);cursor:pointer;text-align:left}
+.toast-icon{width:17px;height:17px;flex:none}
+.toast.success .toast-icon{color:var(--ac)}
+.toast.error .toast-icon{color:var(--wa)}
+.toast.info .toast-icon{color:var(--brand)}
+.toast>span{line-height:1.5}
+.toast>svg:last-child{width:14px;height:14px;margin-left:auto;color:var(--ink-3);opacity:.7;flex:none}
+.toast>svg:last-child:hover{opacity:1}
+@keyframes toast-in{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
+.toasts .toast{animation:toast-in .18s ease-out}
 .empty-state{display:grid;place-items:center;text-align:center;gap:8px;color:var(--ink-3);padding:38px}
 .empty-state svg{color:var(--tle)}
 .login-page{min-height:100vh;display:grid;place-items:center;background:radial-gradient(circle at 10% 10%,#eef0fe 0,#f6f7f9 42%,#fff 100%);padding:24px}
@@ -352,7 +364,6 @@
 .ann:has(.ann-actions) .c{padding-right:94px}
 .ann:hover .ann-actions,.ann:focus-within .ann-actions{opacity:1}
 .ann .c b{font-size:13px;font-weight:650}
-.ann .c p{font-size:12.5px;color:var(--ink-2);line-height:1.5;margin:3px 0 4px}
 .ann .c small{font-size:11px;color:var(--ink-4);display:flex;align-items:center;gap:5px}
 .ann .c small svg{width:12px;height:12px}
 .ann-list{display:flex;flex-direction:column}
@@ -483,10 +494,8 @@
 .ctx-pill.course .dot{background:var(--brand);box-shadow:0 0 0 3px var(--brand-ring)}
 .ctx-pill.homework{background:var(--tle-soft);color:var(--tle-ink)}
 .ctx-pill.homework .dot{background:var(--tle);box-shadow:0 0 0 3px rgba(232,146,12,.18)}
-.ctx-pill.contest{background:var(--wa-soft);color:var(--wa-ink)}
-.ctx-pill.contest .dot{background:var(--wa);box-shadow:0 0 0 3px rgba(220,55,55,.16)}
-.ctx-pill.exam{background:#232833;color:#fff}
-.ctx-pill.exam .dot{background:#ff5a5a;box-shadow:0 0 0 3px rgba(255,90,90,.22)}
+.ctx-pill.contest{background:var(--brand-soft);color:var(--brand-ink)}
+.ctx-pill.contest .dot{background:var(--brand);box-shadow:0 0 0 3px var(--brand-ring)}
 .timerbox{display:flex;align-items:center;gap:7px;font-weight:650;font-size:13.5px;color:var(--ink);white-space:nowrap}
 .timerbox svg{width:15px;height:15px;color:var(--ink-3)}
 .timerbox .t{font-family:var(--mono);font-variant-numeric:tabular-nums}
@@ -546,6 +555,15 @@ span.identity-pill{cursor:default;background:#f7f8fa;border-color:var(--border);
 .hint[open] summary .arw{transform:rotate(90deg)}
 .hint .body{padding:0 15px 14px 40px;color:#45414f;line-height:1.75;font-size:13.5px}
 .hint.open-like .body{padding:14px 16px}
+/* 改邮箱待验证提示条（profile 编辑弹窗）：警告色浅底圆角块 */
+.email-pending{display:flex;align-items:center;gap:10px;padding:10px 14px;margin-top:8px;border:1px solid #fde68a;background:#fffbeb;border-radius:11px}
+.email-pending .ep-ic{flex:none;color:#d97706}
+.email-pending .ep-txt{flex:1;min-width:0}
+.email-pending .ep-title{font-size:13px;font-weight:650;color:#92400e;word-break:break-all}
+.email-pending .ep-sub{font-size:12px;color:#a16207;margin-top:2px}
+.email-pending .btn{flex:none}
+/* 主页面"邮箱待验证"入口按钮 */
+.ep-entry{color:#b45309 !important;border-color:#fde68a !important;background:#fffbeb !important}
 .hint .body code{font-family:var(--mono);background:#fff;padding:1px 5px;border-radius:4px;color:#a8430f}
 .lc-section{gap:16px}
 .lc-titlebar{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
@@ -1115,8 +1133,8 @@ span.identity-pill{cursor:default;background:#f7f8fa;border-color:var(--border);
 .board td.rk .rank{margin:0 auto}
 
 .pcell{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;box-sizing:border-box;width:80px;height:48px;padding:5px 7px;border-radius:8px;line-height:1.15}
-.pcell.ac{background:var(--ac);color:#fff}
-.pcell.score-full{background:var(--ac);color:#fff}
+.pcell.ac{background:var(--ac-board);color:#fff}
+.pcell.score-full{background:var(--ac-board);color:#fff}
 .pcell.score-partial{background:var(--pe-soft);color:var(--pe-ink);border:1px solid var(--pe)}
 .pcell.score-zero{background:var(--wa-soft);color:var(--wa-ink);border:1px solid #f4c6c8}
 .pcell.ac.first{background:#0f7a4c;box-shadow:inset 0 0 0 2px rgba(255,255,255,.5)}
@@ -1126,7 +1144,6 @@ span.identity-pill{cursor:default;background:#f7f8fa;border-color:var(--border);
 .pcell .tm{font-family:var(--mono);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
 .pcell .tries{font-size:10px;font-weight:700;opacity:.92}
 .pcell.empty{color:var(--ink-4)}
-.first-tag{display:inline-block;font-size:9px;font-weight:700;letter-spacing:.3px;margin-top:1px;opacity:.95;color:#fff}
 
 .freeze-bar{display:flex;align-items:center;gap:14px;flex-wrap:nowrap;padding:13px 18px;border-radius:12px;background:var(--tle-soft);border:1px solid #f3dcae;margin-bottom:14px;margin-top:16px;line-height:1.4}
 .freeze-bar .badge{flex:none;align-self:center}
@@ -1316,7 +1333,10 @@ span.identity-pill{cursor:default;background:#f7f8fa;border-color:var(--border);
 .course-hero{background:linear-gradient(135deg,#f7f8ff,#fff);border:1px solid var(--border);border-radius:16px;padding:22px;display:flex;align-items:center;gap:20px;box-shadow:var(--shadow-sm)}
 .course-hero .hero-main{flex:1;min-width:0}
 .course-hero .hero-cover{width:240px;max-width:32vw;aspect-ratio:16/9;border-radius:12px;object-fit:cover;background:var(--panel-2);flex:none}
-.course-hero .hero-cover-empty{display:grid;place-items:center;background:linear-gradient(135deg,#f7f8ff,#eef0f6)}
+.course-hero .hero-cover-empty{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;padding:0 24px;text-align:center;line-height:1.5;background:linear-gradient(135deg,#4a63f0 0%,#6d72ff 55%,#8b96f5 100%)}
+.course-hero .hero-cover-empty::before{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.2) 1px,transparent 1px);background-size:16px 16px;pointer-events:none}
+.course-hero .hero-cover-empty .ph-dot{position:absolute;right:-28px;top:-40px;width:140px;height:140px;border-radius:50%;background:rgba(255,255,255,.12);pointer-events:none}
+.course-hero .hero-cover-empty .ph-text{position:relative;z-index:1;font-size:20px;font-weight:700;color:#fff;text-shadow:0 1px 4px rgba(20,25,45,.18)}
 .course-hero .hero-main h1{font-size:24px;font-weight:800;margin:8px 0 6px}
 .course-hero .hero-main p{color:var(--ink-2);max-width:560px}
 .course-hero .hero-actions{display:flex;gap:10px;margin-top:16px}
@@ -1630,6 +1650,27 @@ span.identity-pill{cursor:default;background:#f7f8fa;border-color:var(--border);
 .problem-editor-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}
 .contest-edit-tabs{margin:16px 0;flex-wrap:wrap;width:max-content;max-width:100%}
 .contest-edit-tabs button svg{width:15px;height:15px}
+/* 管理端行条目列表（比赛/课程/题目共用：外层卡片 + 行条目，行间横线分隔，hover 圆角高亮） */
+.card-list-card{margin-top:16px;overflow:hidden}
+.card-row-list{background:#fff;padding:8px}
+.card-row{display:flex;align-items:center;gap:16px;padding:16px;border-radius:10px}
+.card-row+.card-row{border-top:1px solid var(--border)}
+.card-row:hover{background:var(--panel-2)}
+.card-row-main{flex:1;min-width:0;display:grid;gap:8px}
+.card-row-title{display:flex;align-items:center;gap:8px;min-width:0}
+.card-row-title .title{font-size:15px;font-weight:650;color:var(--ink);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card-row-title .title:hover{color:var(--brand-ink)}
+.card-row-meta{display:flex;align-items:center;gap:14px;font-size:12.5px;color:var(--ink-2);min-width:0;flex-wrap:wrap}
+.card-meta-item{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.card-meta-item svg{width:13px;height:13px;color:var(--ink-3)}
+.card-row-side{display:flex;align-items:center;gap:8px;flex:none}
+/* 课程封面缩略图（列表行内；无封面用渐变默认封面，对齐用户端课程卡） */
+.course-row-cover{width:88px;height:56px;border-radius:8px;overflow:hidden;flex:none;background:var(--panel-2)}
+.course-row-cover img{width:100%;height:100%;object-fit:cover;display:block}
+.course-row-cover .placeholder{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden;background:linear-gradient(135deg,#4a63f0 0%,#6d72ff 55%,#8b96f5 100%)}
+.course-row-cover .placeholder::before{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.2) 1px,transparent 1px);background-size:16px 16px;pointer-events:none}
+.course-row-cover .placeholder .ph-dot{position:absolute;right:-14px;top:-20px;width:70px;height:70px;border-radius:50%;background:rgba(255,255,255,.12);pointer-events:none}
+.course-row-cover .placeholder .ph-text{position:relative;z-index:1;font-size:12px;font-weight:700;color:#fff;text-shadow:0 1px 4px rgba(20,25,45,.18);max-width:calc(100% - 12px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 6px}
 /* 即时生效提示条（内容管理区：赛题/公告等操作直接写后端） */
 .edit-notes-bar{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-2);background:var(--brand-soft);border:1px solid var(--brand-soft-2);border-radius:8px;padding:8px 12px;margin-bottom:12px}
 .edit-notes-bar svg{width:14px;height:14px;color:var(--brand);flex:none}
@@ -1728,14 +1769,19 @@ span.identity-pill{cursor:default;background:#f7f8fa;border-color:var(--border);
 .exam-pnav-name{
   max-width:min(360px,36vw);
 }
+/* 考试标识：与列表页 badge.exam 一致用纯橙 #f07b1a；红色保留给时间告急与交卷 */
 .ctx-pill.exam{
-  background:var(--wa-soft);
-  color:var(--wa-ink);
+  background:#f07b1a;
+  color:#fff;
 }
 .ctx-pill.exam .dot{
-  background:var(--wa);
-  box-shadow:0 0 0 3px rgba(220,55,55,.16);
+  background:rgba(255,255,255,.85);
+  box-shadow:0 0 0 3px rgba(240,123,26,.25);
 }
+/* 考试剩余时间：≤10 分钟时转红 + 脉冲提醒 */
+.exam-timer.urgent{color:var(--wa)}
+.exam-timer.urgent .t{color:var(--wa);animation:exam-pulse 1s ease-in-out infinite}
+@keyframes exam-pulse{0%,100%{opacity:1}50%{opacity:.45}}
 
 .exam-rail{
   grid-column:1;
@@ -1974,6 +2020,15 @@ span.identity-pill{cursor:default;background:#f7f8fa;border-color:var(--border);
 .td-ellipsis{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .user-table td{white-space:nowrap}
 
+/* 课程作业/考试列表（管理端课程编辑页）：与比赛/课程/题目列表统一的 card-row 行条目，无原生 table */
+/* 与 .card-list-card 一致裁切圆角（不含其 margin-top:16px，避免与父级 gap-16 叠加成 32px 上间距） */
+.assign-list-card{overflow:hidden}
+/* 行首类型图标块（对齐课程 CourseThumb 角色） */
+.assign-row-thumb{flex:none;width:40px;height:40px;border-radius:11px;display:grid;place-items:center}
+.assign-row-thumb svg{width:19px;height:19px}
+.assign-row-thumb.hw{background:var(--brand-soft);color:var(--brand)}
+.assign-row-thumb.ex{background:#fff1e3;color:#e0820c}
+
 /* 弹窗/抽屉打开时：抑制底层列表 hover 高亮（鼠标停留在原按钮位置会持续触发 tr:hover）。
    :not(.overlay .table) 排除弹窗/抽屉内部的表格（如标签管理弹框），保证弹窗内操作列按钮 hover 正常 */
 body.has-modal .table:not(.overlay .table) tbody tr:hover{background:transparent}
@@ -2165,7 +2220,7 @@ body.has-modal .contest-manage-table .row-actions .btn:active{
 /* 统一控件列宽度：控件内容从右边缘对齐（switch / 多控件行都贴右缘） */
 .setting-row .ctrl{flex:none;width:360px;display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-left:auto}
 .setting-row .ctrl .input{flex:1;min-width:0;width:auto}
-.setting-row .ctrl .select-menu{flex:1;min-width:0}
+.setting-row .ctrl .select-menu{flex:none;width:200px;min-width:0;max-width:100%}
 .setting-row .ctrl .btn{flex:none}
 .setting-row .ctrl .input-num{flex:none;width:84px;text-align:center}
 .setting-row .ctrl .notice-summary{flex:1;min-width:0;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2184,4 +2239,72 @@ body.has-modal .contest-manage-table .row-actions .btn:active{
   .setting-row .ctrl{width:auto;flex:1}
   .profile-edit-fields{gap:10px}
 }
+
+/* ═══ ACM 滚榜全屏 ═══ */
+.rollboard-overlay{position:fixed;inset:0;z-index:10000;background:var(--bg);display:flex;flex-direction:column}
+.rollboard-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex:none;padding:14px 24px;background:#fff;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.rollboard-bar-info{display:flex;align-items:center;gap:14px;min-width:0}
+.rollboard-title{font-size:15px;font-weight:700}
+.rollboard-count{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.rollboard-progress{display:inline-block;width:120px;height:6px;border-radius:3px;background:var(--panel-2);overflow:hidden;vertical-align:middle}
+.rollboard-progress span{display:block;height:100%;background:var(--brand);border-radius:3px;transition:width .3s}
+.rollboard-actions{display:flex;align-items:center;gap:8px}
+.rollboard-body{flex:1;overflow:auto;min-height:0;padding:20px 24px 60vh}
+.rollboard{min-width:920px;background:var(--panel);border-radius:12px}
+.rollboard tbody tr{transition:background-color .12s,transform .7s cubic-bezier(.22,.61,.36,1)}
+.rollboard tbody tr.rollboard-last{background:var(--brand-soft)}
+.rollboard tbody tr.rollboard-last td.player b{color:var(--brand-ink)}
+.rollboard td{position:relative}
+/* 待揭示格子：封榜后提交次数显示在格子中间 */
+.roll-pending{background:#fff7e0;border:1px solid #f3dcae;color:#b7791f}
+.roll-pending .tm{font-size:13px}
+/* 揭示闪烁动画（2s）：背景强脉动 + 放大 + 光晕，播完后再出结果并跃升 */
+.roll-flash{position:relative;animation:rollboard-flash 1s ease 2;z-index:1}
+.roll-flash.ac{background:var(--ac-board);color:#fff;border-color:transparent}
+.roll-flash.bad{background:var(--wa-soft);color:var(--wa-ink);border-color:#f4c6c8}
+@keyframes rollboard-flash{
+  0%{background:#fff7e0;transform:scale(1);box-shadow:0 0 0 0 rgba(245,158,11,.9);z-index:3}
+  50%{background:#ffe9b8;transform:scale(1.12);box-shadow:0 0 18px 6px rgba(245,158,11,.75);z-index:3}
+  100%{background:#fff7e0;transform:scale(1);box-shadow:0 0 0 0 rgba(245,158,11,0);z-index:3}
+}
+.roll-flash.ac{animation-name:rollboard-flash-ac}
+@keyframes rollboard-flash-ac{
+  0%{background:#d9f6e8;transform:scale(1);box-shadow:0 0 0 0 rgba(28,167,100,.9);z-index:3}
+  50%{background:#c2f0d8;transform:scale(1.12);box-shadow:0 0 20px 8px rgba(28,167,100,.75);z-index:3}
+  100%{background:#d9f6e8;transform:scale(1);box-shadow:0 0 0 0 rgba(28,167,100,0);z-index:3}
+}
+.roll-flash.bad{animation-name:rollboard-flash-bad}
+@keyframes rollboard-flash-bad{
+  0%{background:#fdeced;transform:scale(1);box-shadow:0 0 0 0 rgba(229,72,77,.9);z-index:3}
+  50%{background:#fbd7d9;transform:scale(1.12);box-shadow:0 0 20px 8px rgba(229,72,77,.7);z-index:3}
+  100%{background:#fdeced;transform:scale(1);box-shadow:0 0 0 0 rgba(229,72,77,0);z-index:3}
+}
+.rollboard-done{display:flex;align-items:center;gap:8px;justify-content:center;padding:14px;color:var(--ac);font-weight:600;font-size:13px}
+.rollboard-hint{flex:none;display:flex;align-items:center;justify-content:center;gap:6px;padding:10px;color:var(--ink-3);font-size:12px;background:#fff;border-top:1px solid var(--border)}
+.rollboard-hint kbd{display:inline-block;min-width:22px;padding:2px 6px;border:1px solid var(--border);border-bottom-width:2px;border-radius:5px;background:var(--panel-2);font-family:var(--mono);font-size:11px;color:var(--ink-2);text-align:center}
+
+/* ── 比赛管理工具：发气球 / 配置（ACM 赛制） ── */
+.tools-subtabs{display:flex;align-items:center;gap:2px;border-bottom:1px solid var(--border);margin-bottom:16px}
+.tools-subtabs button{padding:8px 14px;font-weight:650;font-size:13px;color:var(--ink-2);border:none;background:none;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;display:inline-flex;align-items:center;gap:6px}
+.tools-subtabs button:hover{color:var(--ink)}
+.tools-subtabs button.active{color:var(--brand-ink);border-bottom-color:var(--brand)}
+
+/* 气球色块（真气球图标由 BalloonIcon SVG 组件渲染；此处仅未配置占位） */
+.balloon-empty-dot{width:10px;height:10px;border-radius:3px;flex:none;background:var(--panel-2);border:1px dashed var(--border-strong)}
+
+/* 榜单题头：题号 + 气球 */
+.board-problem-head{display:inline-flex;align-items:center;gap:5px;justify-content:center}
+
+/* 配置页色板：方块（对齐题库连续打卡风格，小格） */
+.balloon-swatch{width:18px;height:18px;border-radius:4px;cursor:pointer;border:2px solid transparent;padding:0;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12);transition:transform .12s ease}
+.balloon-swatch:hover{transform:scale(1.15)}
+.balloon-swatch.active{border-color:var(--ink);box-shadow:0 0 0 2px var(--panel),0 0 0 3px var(--brand)}
+.balloon-swatch.none{display:inline-flex;align-items:center;justify-content:center;color:var(--ink-3);border:1px dashed var(--border-strong)}
+.balloon-swatch.none:hover{color:var(--wa-ink)}
+
+/* 发气球表格：全列左对齐 + 上下留白；已确认行弱化 */
+.balloon-table{margin:14px 0}
+.balloon-table th,.balloon-table td{text-align:left}
+.balloon-table tbody tr.done td{opacity:.55}
+.balloon-table .mono{font-family:var(--mono);font-size:11px;color:var(--ink-3)}
 

@@ -102,6 +102,14 @@ eduoj:
     # 用于 IP 比较的服务端盐；生产环境必须通过环境变量覆盖。
     audit-ip-hash-secret: ${EDUOJ_AUDIT_IP_HASH_SECRET:}
 
+storage:
+  cos:
+    secret-id: ${COS_SECRET_ID:unconfigured}
+    secret-key: ${COS_SECRET_KEY:unconfigured}
+    region: ${COS_REGION:ap-chengdu}
+    bucket: ${COS_BUCKET:eduoj-1252862648}
+    public-base-url: ${STORAGE_PUBLIC_BASE_URL:https://eduoj-1252862648.cos.ap-chengdu.myqcloud.com}
+
 logging:
   pattern:
     console: "%d{HH:mm:ss.SSS} %-5level [%X{requestId}] %logger{24} - %msg%n"

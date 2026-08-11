@@ -3,6 +3,7 @@ package com.eduoj.contest.service;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.eduoj.common.error.ApiException;
 import com.eduoj.contest.dto.ContestProblemListItemView;
+import com.eduoj.contest.engine.CourseActivityAccess;
 import com.eduoj.contest.entity.ContestEntity;
 import com.eduoj.contest.entity.ContextProblemEntity;
 import com.eduoj.contest.mapper.ContestMapper;
@@ -12,7 +13,9 @@ import com.eduoj.problem.entity.ProblemEntity;
 import com.eduoj.problem.mapper.ProblemMapper;
 import com.eduoj.submission.entity.SubmissionEntity;
 import com.eduoj.submission.mapper.SubmissionMapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;
@@ -28,6 +31,7 @@ public class ContestProblemListService {
     private final SubmissionMapper submissionMapper;
     private final ContestPermissionService contestPermissionService;
     private final ContestStandingMetaMapper standingMetaMapper;
+    private final ObjectProvider<CourseActivityAccess> courseActivityAccessProvider;
 
     public List<ContestProblemListItemView> list(Long userId, boolean canManageAll, String contestId) {
         ContestEntity contest = contestMapper.selectById(contestId);
@@ -41,29 +45,65 @@ public class ContestProblemListService {
         List<Integer> ids = refs.stream().map(ContextProblemEntity::getProblemId).filter(Objects::nonNull).toList();
         Map<Integer, ProblemEntity> problems = ids.isEmpty() ? Map.of() : problemMapper.selectBatchIds(ids).stream()
                 .collect(Collectors.toMap(ProblemEntity::getId, item -> item));
-        List<SubmissionEntity> submissions = submissionMapper.selectList(Wrappers.lambdaQuery(SubmissionEntity.class)
-                .eq(SubmissionEntity::getContextType, "contest").eq(SubmissionEntity::getContextId, contestId)
-                .eq(SubmissionEntity::getContestRunKind, "official")
+        // 课程活动（origin=course）的提交落库为 homework/exam + assignmentId，
+        // 需先解析 assignmentId 再按课程提交归集，否则查不到做题状态（比赛提交为 contest + contestId）
+        boolean courseOrigin = "course".equals(contest.getOrigin());
+        Long assignmentId = null;
+        if (courseOrigin) {
+            CourseActivityAccess access = courseActivityAccessProvider.getIfAvailable();
+            if (access != null) assignmentId = access.resolveAssignmentId(contestId);
+            if (assignmentId == null) return List.of(); // 课程活动但无对应作业：无题目状态可查（安全默认）
+        }
+        LambdaQueryWrapper<SubmissionEntity> subQuery = new LambdaQueryWrapper<>();
+        if (courseOrigin) {
+            // context_id 列为 varchar，assignmentId 需转字符串（否则 PG: character varying = bigint）
+            subQuery.and(w -> w.eq(SubmissionEntity::getContextType, "homework")
+                            .or().eq(SubmissionEntity::getContextType, "exam"))
+                    .eq(SubmissionEntity::getContextId, String.valueOf(assignmentId));
+        } else {
+            subQuery.eq(SubmissionEntity::getContextType, "contest")
+                    .eq(SubmissionEntity::getContextId, contestId);
+        }
+        subQuery.eq(SubmissionEntity::getContestRunKind, "official")
                 .eq(SubmissionEntity::getContestScoreEligible, true)
-                .and(query -> query.eq(SubmissionEntity::getRejudgeRunKind, "submit").or().isNull(SubmissionEntity::getRejudgeRunKind)));
+                .and(query -> query.eq(SubmissionEntity::getRejudgeRunKind, "submit")
+                        .or().isNull(SubmissionEntity::getRejudgeRunKind));
+        List<SubmissionEntity> submissions = submissionMapper.selectList(subQuery);
         OffsetDateTime freezeAt = visibleFreezeAt(contest, decision);
         List<SubmissionEntity> publicRows = freezeAt == null ? submissions : submissions.stream()
                 .filter(row -> isBefore(row, freezeAt))
                 .toList();
         List<SubmissionEntity> personalSubmissions = userId == null ? List.of() : submissionMapper.selectList(
                 Wrappers.lambdaQuery(SubmissionEntity.class)
-                        .eq(SubmissionEntity::getContextType, "contest")
-                        .eq(SubmissionEntity::getContextId, contestId)
                         .eq(SubmissionEntity::getUserId, userId)
                         .eq(!decision.manager(), SubmissionEntity::getContestRunKind, "official")
                         .eq(!decision.manager(), SubmissionEntity::getContestScoreEligible, true)
                         .and(query -> query.eq(SubmissionEntity::getRejudgeRunKind, "submit")
-                                .or().isNull(SubmissionEntity::getRejudgeRunKind)));
+                                .or().isNull(SubmissionEntity::getRejudgeRunKind))
+                        .and(query -> {
+                            if (courseOrigin) {
+                                query.eq(SubmissionEntity::getContextType, "homework")
+                                        .or().eq(SubmissionEntity::getContextType, "exam");
+                            } else {
+                                query.eq(SubmissionEntity::getContextType, "contest");
+                            }
+                        })
+                        .eq(SubmissionEntity::getContextId, courseOrigin ? String.valueOf(assignmentId) : contestId));
         boolean hideOwnResults = freezeAt != null && ContestAccess.hideOwnResult(contest)
                 && !decision.manager() && !decision.virtualParticipant();
         Map<Integer, List<SubmissionEntity>> publicByProblem = publicRows.stream().collect(Collectors.groupingBy(SubmissionEntity::getProblemId));
         Map<Integer, List<SubmissionEntity>> personalByProblem = personalSubmissions.stream().collect(Collectors.groupingBy(SubmissionEntity::getProblemId));
-        List<ContestProblemListItemView> result = refs.stream().filter(ref -> decision.manager() || Boolean.TRUE.equals(ref.getReleased()) || "ended".equals(decision.phase()))
+        // 题目可见性：管理全见；否则仅已放出的题。历史数据可能全部未 release（未走 publish），
+        // 对齐 toViews 的兼容逻辑——非草稿且非"部分放出"时对学生可见，避免"配置了题但列表空白"。
+        boolean selectiveRelease = refs.stream().anyMatch(ref -> Boolean.TRUE.equals(ref.getReleased()))
+                && refs.stream().anyMatch(ref -> !Boolean.TRUE.equals(ref.getReleased()));
+        String lifecycle = contest.getLifecycleStatus();
+        boolean publishedLifecycle = lifecycle != null && !"waiting".equals(lifecycle) && !"archived".equals(lifecycle);
+        List<ContestProblemListItemView> result = refs.stream()
+                .filter(ref -> decision.manager()
+                        || Boolean.TRUE.equals(ref.getReleased())
+                        || (publishedLifecycle && !selectiveRelease)
+                        || "ended".equals(decision.phase()))
                 .map(ref -> view(ref, problems.get(ref.getProblemId()),
                         publicByProblem.getOrDefault(ref.getProblemId(), List.of()),
                         personalByProblem.getOrDefault(ref.getProblemId(), List.of()),
@@ -91,11 +131,11 @@ public class ContestProblemListService {
         boolean partial = !solved && best != null && best > 0;
         return ContestProblemListItemView.builder()
                 .label(ref.getLabel()).problemId(problem == null ? String.valueOf(ref.getProblemId()) : "P" + problem.getId())
-                .title(problem == null ? null : problem.getTitle()).aliasTitle(ref.getAliasTitle()).difficulty(problem == null ? null : problem.getDifficulty())
+                .title(problem == null ? null : problem.getTitle()).aliasTitle(ref.getAliasTitle())
                 .released(Boolean.TRUE.equals(ref.getReleased())).score(ref.getScore()).weight(ref.getWeight())
                 .submissionCount(rows.size()).attemptedUserCount(attemptedUsers.size()).acceptedUserCount(acceptedUsers.size())
                 .acceptedRate(attemptedUsers.isEmpty() ? 0 : Math.round(acceptedUsers.size() * 100f / attemptedUsers.size()))
-                .firstAcceptedAt(first == null ? null : first.getSubmittedAt().toString()).firstAcceptedUserId(first == null || first.getUserId() == null ? null : String.valueOf(first.getUserId()))
+                .firstAcceptedAt(first == null ? null : first.getSubmittedAt().toString())
                 .myStatus(solved ? "accepted" : partial ? "partial" : mine.isEmpty() && myHasHiddenSubmission ? "submitted" : mine.isEmpty() ? "not_started" : "tried")
                 .mySubmissionCount(mine.size()).myBestScore(best).myLastVerdict(last == null ? null : last.getVerdict())
                 .mySolvedAt(mine.stream().filter(this::accepted).map(SubmissionEntity::getSubmittedAt).filter(Objects::nonNull).min(Comparator.naturalOrder()).map(Object::toString).orElse(null))
@@ -111,10 +151,10 @@ public class ContestProblemListService {
 
     private ContestProblemListItemView withoutPublicStatistics(ContestProblemListItemView item) {
         return ContestProblemListItemView.builder()
-                .label(item.label()).problemId(item.problemId()).title(item.title()).aliasTitle(item.aliasTitle()).difficulty(item.difficulty())
+                .label(item.label()).problemId(item.problemId()).title(item.title()).aliasTitle(item.aliasTitle())
                 .released(item.released()).score(item.score()).weight(item.weight())
                 .submissionCount(0).attemptedUserCount(0).acceptedUserCount(0).acceptedRate(0)
-                .firstAcceptedAt(null).firstAcceptedUserId(null)
+                .firstAcceptedAt(null)
                 .myStatus(item.myStatus()).mySubmissionCount(item.mySubmissionCount()).myBestScore(item.myBestScore())
                 .myLastVerdict(item.myLastVerdict()).mySolvedAt(item.mySolvedAt()).myHasHiddenSubmission(item.myHasHiddenSubmission())
                 .build();

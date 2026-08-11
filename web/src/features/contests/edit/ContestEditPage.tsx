@@ -2,6 +2,7 @@ import { ArrowLeft, Info, Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../../shared/api';
 import { currentAppRoute, navigate } from '../../../shared/lib/router';
+import { useLeaveGuard } from '../../../shared/hooks/useLeaveGuard';
 import { Badge, Button, ConfirmDialog, EmptyState } from '../../../shared/ui';
 import type { Contest, User } from '../../../shared/types';
 import { contestStatusMeta, contestVisibilityMeta } from '../components/contestManageCells';
@@ -69,6 +70,8 @@ export function ContestEditPage({ contestId, user, toast, superMode = false }: {
   const problemCount = contest?.problems.length ?? 0;
   // 编辑态 dirty：有未保存的表单修改才允许保存；新建态按钮常亮（点了即创建）
   const dirty = Boolean(!isNew && draft && savedDraft && isDirty(draft, savedDraft));
+  // 全局离开守卫：浏览器后退 / 站内 navigate 离开时拦截（刷新/关闭由 beforeunload 覆盖）
+  useLeaveGuard(dirty);
 
   // 未保存离开保护：浏览器刷新/关闭时拦截
   useEffect(() => {
@@ -125,8 +128,8 @@ export function ContestEditPage({ contestId, user, toast, superMode = false }: {
         ? await api.createContest(normalizeDraftPatch(draft))
         : await api.updateContest(contestId, normalizeDraftPatch(draft));
       syncContest(saved);
-      // 保存成功后更新快照，清空 dirty
-      setSavedDraft(structuredClone(draft));
+      // 保存成功后快照取后端返回的规范化视图（title trim、空值归一），确保 dirty 立即清零
+      setSavedDraft(structuredClone(toDraft(saved)));
       if (isNew) {
         toast('success', '比赛已创建，去配置赛题吧');
         navigate(`/${superMode ? 'super' : 'admin'}/contests/${saved.id}/edit?tab=basic&fresh=1`, { replace: true });

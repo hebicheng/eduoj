@@ -1,4 +1,4 @@
-import { ArrowLeft, Archive, Award, BarChart3, BookOpen, Calendar, CheckCircle2, ChevronRight, ClipboardList, Clock, GraduationCap, KeyRound, ListChecks, Megaphone, NotebookPen, Plus, ShieldAlert, Target, Trophy, Users } from 'lucide-react';
+import { ArrowLeft, Archive, Award, BarChart3, BookOpen, Calendar, CheckCircle2, ChevronRight, ClipboardList, Clock, KeyRound, ListChecks, Megaphone, NotebookPen, Plus, ShieldAlert, Target, Trophy, Users } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../shared/api';
 import { AnnouncementList, AnnouncementDetailModal } from '../../shared/components/AnnouncementList';
@@ -69,10 +69,13 @@ export function CourseDetailPage({ user, toast, courseId }: { user: User; toast:
   const [tab, setTab] = useState<Tab>('overview');
   const [code, setCode] = useState('');
   const [notFound, setNotFound] = useState(false);
+  // 封面 URL 有值但加载失败（失效链接/被删）时回退默认封面，避免破图
+  const [coverError, setCoverError] = useState(false);
 
   const joined = course != null && course.myRole != null;
 
   const load = () => {
+    setCoverError(false);
     api.getCourse(courseId).then((c) => {
       setCourse(c);
       if (c.myRole != null) {
@@ -115,9 +118,14 @@ export function CourseDetailPage({ user, toast, courseId }: { user: User; toast:
         <>
           {/* 未加入视角：封面 + 课程信息 + 加入操作（不暴露作业/考试等成员内容） */}
           <div className="course-hero">
-            {course.coverUrl
-              ? <img className="hero-cover" src={course.coverUrl} alt={course.name} loading="lazy" />
-              : <div className="hero-cover hero-cover-empty"><GraduationCap size={42} style={{ color: 'var(--ink-4)' }} /></div>}
+            {course.coverUrl && !coverError
+              ? <img className="hero-cover" src={course.coverUrl} alt={course.name} loading="lazy" onError={() => setCoverError(true)} />
+              : (
+                <div className="hero-cover hero-cover-empty">
+                  <span className="ph-dot" aria-hidden="true" />
+                  <span className="ph-text">{course.name}</span>
+                </div>
+              )}
             <div className="hero-main">
               <div className="flex items-center gap-8 wrap">
                 <Badge tone="info"><BookOpen />{course.visibility === 'public' ? '公开课程' : '加课码课程'}</Badge>
@@ -161,7 +169,14 @@ export function CourseDetailPage({ user, toast, courseId }: { user: User; toast:
           </div>
 
           <div className="course-hero">
-            {course.coverUrl ? <img className="hero-cover" src={course.coverUrl} alt={course.name} loading="lazy" /> : null}
+            {course.coverUrl && !coverError ? (
+              <img className="hero-cover" src={course.coverUrl} alt={course.name} loading="lazy" onError={() => setCoverError(true)} />
+            ) : (
+              <div className="hero-cover hero-cover-empty">
+                <span className="ph-dot" aria-hidden="true" />
+                <span className="ph-text">{course.name}</span>
+              </div>
+            )}
             <div className="hero-main">
               <div className="flex items-center gap-8 wrap">
                 <Badge tone="info"><BookOpen />{course.visibility === 'public' ? '公开课程' : '加课码课程'}</Badge>
@@ -183,7 +198,7 @@ export function CourseDetailPage({ user, toast, courseId }: { user: User; toast:
               <div className="stat">
                 <div className="top"><span className="ico"><Award /></span>我的得分</div>
                 <div className="num">{stats?.myScore ?? '-'}<small>{stats?.myScore != null ? '%' : ''}</small></div>
-                {user.role === 'teacher' || user.role === 'admin' || user.role === 'super' ? (
+                {(user.roles ?? []).some((r) => r === 'teacher' || r === 'admin' || r === 'super') ? (
                   <span className="muted t-sm">班级均分 {stats?.classAvgScore ?? '-'}</span>
                 ) : (
                   <span className="muted t-sm">通过 {stats?.mySolved ?? 0} 题</span>

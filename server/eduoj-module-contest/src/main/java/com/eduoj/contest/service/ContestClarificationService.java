@@ -4,12 +4,12 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.eduoj.common.error.ApiException;
 import com.eduoj.common.error.ErrorCode;
 import com.eduoj.contest.dto.ContestClarificationView;
-import com.eduoj.contest.entity.ContestAnnouncementEntity;
 import com.eduoj.contest.entity.ContestClarificationEntity;
 import com.eduoj.contest.entity.ContestEntity;
-import com.eduoj.contest.mapper.ContestAnnouncementMapper;
 import com.eduoj.contest.mapper.ContestClarificationMapper;
 import com.eduoj.contest.mapper.ContestMapper;
+import com.eduoj.infra.notification.entity.AnnouncementEntity;
+import com.eduoj.infra.notification.service.AnnouncementService;
 import com.eduoj.user.entity.UserEntity;
 import com.eduoj.user.mapper.UserMapper;
 import lombok.RequiredArgsConstructor;
@@ -31,7 +31,7 @@ public class ContestClarificationService {
 
     private final ContestMapper contestMapper;
     private final ContestClarificationMapper clarificationMapper;
-    private final ContestAnnouncementMapper announcementMapper;
+    private final AnnouncementService announcementService;
     private final UserMapper userMapper;
     private final ContestAuditService contestAuditService;
     private final ContestPermissionService contestPermissionService;
@@ -156,20 +156,13 @@ public class ContestClarificationService {
         if (reply == null || reply.isBlank()) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "请先官方回复后再升级为公告");
         }
-        ContestAnnouncementEntity ann = new ContestAnnouncementEntity();
-        ann.setId("ca-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12));
-        ann.setContestId(contestId);
-        ann.setAuthorId(userId);
-        ann.setTitle("[答疑升级] " + (entity.getTitle() == null ? "说明" : entity.getTitle()));
         String label = entity.getProblemLabel();
-                String body = (label == null || label.isBlank() ? "" : ("题目 " + label + "\n\n"))
+        String body = (label == null || label.isBlank() ? "" : ("题目 " + label + "\n\n"))
                 + "问：\n" + (entity.getContentMd() == null ? "" : entity.getContentMd())
                 + "\n\n答：\n" + reply;
-        ann.setContentMd(body);
-        ann.setPinned(false);
-        ann.setCreatedAt(OffsetDateTime.now());
-        ann.setUpdatedAt(OffsetDateTime.now());
-        announcementMapper.insert(ann);
+        AnnouncementEntity ann = announcementService.create("contest", contestId,
+                "[答疑升级] " + (entity.getTitle() == null ? "说明" : entity.getTitle()),
+                body, false, userId);
 
         entity.setStatus("answered");
         entity.setUpdatedAt(OffsetDateTime.now());

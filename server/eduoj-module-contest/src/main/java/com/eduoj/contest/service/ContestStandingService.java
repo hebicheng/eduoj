@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.eduoj.common.error.ApiException;
 import com.eduoj.common.error.ErrorCode;
+import com.eduoj.contest.dto.RollboardView;
 import com.eduoj.contest.dto.StandingView;
 import com.eduoj.contest.entity.ContestEntity;
 import com.eduoj.contest.entity.ContestRegistrationEntity;
@@ -60,7 +61,19 @@ public class ContestStandingService {
     @Transactional
     public StandingView getStandings(Long viewerId, boolean canManageAll, String contestId, boolean includeVirtual) {
         ContestEntity contest = mustContest(contestId);
-        contestExamService.requireCandidateResourceAllowed(viewerId, canManageAll, contestId, "排行榜");
+        // 课程活动（origin=course）排行榜门禁由课程侧控制（standings 端点已 guardCourseRead(requireGradesPublished=true)）：
+        // 成绩发布（graded）后学生可见。跳过考试资源门禁，否则学生被 403 拦在排行榜外；此处不做任何改动。
+        if (!"course".equals(contest.getOrigin())) {
+            boolean examMode = Boolean.TRUE.equals(contest.getExamMode());
+            // 考试模式特化"封榜 = 不放榜"：封榜期间考生看不到榜单（防最后阶段抄榜）；解封后放行走 live（与正常比赛一致）。
+            // 非考试模式保持原样（解封看 live / 封榜看冻结快照）。
+            if (examMode && !canManageAll && ContestAccess.freezeActive(contest)) {
+                throw new ApiException(ErrorCode.FORBIDDEN, "考试封榜期间不可查看榜单");
+            }
+            if (!examMode) {
+                contestExamService.requireCandidateResourceAllowed(viewerId, canManageAll, contestId, "排行榜");
+            }
+        }
         ContestAccessDecision decision = contestPermissionService.decide(viewerId, canManageAll, contest);
         contestPermissionService.requireContentRead(decision);
         boolean isManager = decision.manager();
@@ -442,9 +455,8 @@ public class ContestStandingService {
         List<ContextProblemEntity> problems = listProblems(contestId);
         List<SubmissionEntity> allSubs = listUserContestSubmissions(contestId, userId);
         List<SubmissionEntity> subs = filterSubsForStanding(allSubs, virtual, virtualReg, contest);
-        // T10: 不再按 cutoff 丢弃封榜期提交。改为附 B.1 状态机：
-        //   存在封榜期提交(submittedAt >= freezeAt) → 整格 pend + hiddenCount(无论封榜前状态，掩盖"封榜后是否提交")；
-        //   否则公开格基于封榜前提交计算(AC/score/WA/empty)。
+        // T10: 封榜快照语义（业界标准）——榜单格仅由封榜前提交计算；
+        //   封榜后的提交对榜单零影响（已 AC 保持 AC、已有分数保持分数），不存在 pend 格。
         Map<String, Object> competitive = contest.getCompetitiveConfig() == null ? Map.of() : contest.getCompetitiveConfig();
         int penaltyMinutes = intOr(competitive.get("penaltyMinutes"), 20);
         boolean ceCountsPenalty = bool(competitive.get("ceCountsPenalty"));
@@ -462,19 +474,8 @@ public class ContestStandingService {
                     .filter(submission -> Objects.equals(submission.getProblemId(), ref.getProblemId()))
                     .sorted(Comparator.comparing(SubmissionEntity::getSubmittedAt, Comparator.nullsLast(Comparator.naturalOrder())))
                     .toList();
-            // 封榜期提交（含 submittedAt 为 null 的判定：null 视为封榜前，避免误判 pend）
-            List<SubmissionEntity> frozenSubs = cutoff == null ? List.of()
-                    : problemSubs.stream()
-                            .filter(s -> s.getSubmittedAt() != null && !s.getSubmittedAt().isBefore(cutoff))
-                            .toList();
-            if (!frozenSubs.isEmpty()) {
-                // 存在封榜期提交 → 整格 pend（附 B.1 第二条，优先级高于公开封榜前结果）
-                Map<String, Object> pend = new LinkedHashMap<>();
-                pend.put("state", "pend");
-                pend.put("hiddenCount", frozenSubs.size());
-                cells.put(ref.getLabel(), pend);
-                continue; // pend 格不计入 solved/totalScore（观众看不到该题结果）
-            }
+            // 封榜快照语义（业界标准）：仅用封榜前提交计算格子（submittedAt 为 null 视为封榜前）。
+            // 封榜后的提交对榜单零影响——已 AC 保持 AC、已有分数保持分数，不存在 pend 格。
             List<SubmissionEntity> beforeSubs = cutoff == null ? problemSubs
                     : problemSubs.stream()
                             .filter(s -> s.getSubmittedAt() == null || s.getSubmittedAt().isBefore(cutoff))
@@ -525,7 +526,7 @@ public class ContestStandingService {
                 cell.put("time", minutes);
                 cell.put("wrong", wrong);
                 cell.put("first", false);
-                cell.put("submissionId", sub.getId());
+                // acTimeMs 供服务端行排序（scoreTimeMs）使用；submissionId 属内部判题标识，不下发
                 cell.put("acTimeMs", elapsedMillis(startAt, sub.getSubmittedAt()));
                 return cell;
             }
@@ -534,23 +535,19 @@ public class ContestStandingService {
                 wrong += 1;
             }
         }
-        // 是否有封榜后 pending：此处仅标记 wa/empty；freeze mask 另处理
         int tries = wrong;
-        // 统计未出结果
         long pending = subs.stream().filter(s -> isPending(s.getVerdict())).count();
-        if (tries == 0 && pending == 0) {
+        // 判题中提交（未 AC）：格子显示"待出结果"（对齐 OI 与 CF/ICPC pending 占位语义），
+        // 不显示历史 WA 计数——pending 提交结果未知，可能改变该题最终状态。
+        if (pending > 0) {
+            return Map.of("state", "pend", "pendingCount", pending);
+        }
+        if (tries == 0) {
             return Map.of("state", "empty");
         }
         Map<String, Object> cell = new LinkedHashMap<>();
-        if (tries > 0) {
-            cell.put("state", "wa");
-            cell.put("tries", tries);
-        } else {
-            cell.put("state", "empty");
-        }
-        if (pending > 0) {
-            cell.put("pendingCount", pending);
-        }
+        cell.put("state", "wa");
+        cell.put("tries", tries);
         return cell;
     }
 
@@ -587,9 +584,7 @@ public class ContestStandingService {
         cell.put("state", "score");
         cell.put("score", weighted);
         cell.put("fullScore", w);
-        cell.put("rawScore", raw);
-        cell.put("weight", w);
-        cell.put("countedSubmissionId", chosen.getId());
+        // scoreTimeMs 供服务端行排序使用；rawScore/weight/countedSubmissionId 属内部判题信息，不下发
         cell.put("scoreTimeMs", scoreTimeMs);
         cell.put("time", minutesFromStart(startAt, chosen.getSubmittedAt()));
         return cell;
@@ -795,6 +790,11 @@ public class ContestStandingService {
         // no-op;前端轮询 + 缓存兜底
     }
 
+    /** 比赛删除时清空该比赛全部榜单缓存（live + 冻结快照），由 ContestService.delete 调用 */
+    public void evictContestCache(String contestId) {
+        contestStandingCache.evictContest(contestId);
+    }
+
     @Transactional
     public void markFrozen(String contestId, boolean frozen) {
         if (frozen) {
@@ -852,6 +852,202 @@ public class ContestStandingService {
         }
         // 封榜/解封:失效全部 live key；封榜期间普通用户改读 frozen key。
         contestStandingCache.evictAll(contestId);
+    }
+
+    /**
+     * 滚榜数据（ACM 赛后）：返回封榜时刻榜单 + 封榜后提交聚合（选手 × 题目，按提交时间升序）。
+     * 校验：仅管理员、比赛已结束、ACM 赛制、已封榜。
+     */
+    public RollboardView getRollboard(Long viewerId, boolean canManageAll, String contestId) {
+        ContestEntity contest = mustContest(contestId);
+        ensureManage(viewerId, canManageAll, contest);
+        if ("course".equals(contest.getOrigin())) {
+            throw ApiException.conflict("课程活动不支持滚榜");
+        }
+        if (!isAcmFormat(contest.getFormat())) {
+            throw ApiException.conflict("仅 ACM 赛制支持滚榜");
+        }
+        if (!"ended".equals(ContestAccess.derivePhase(contest))) {
+            throw ApiException.conflict("比赛结束后才可滚榜");
+        }
+        ContestStandingMetaEntity meta = standingMetaMapper.selectById(contestId);
+        if (meta == null || !Boolean.TRUE.equals(meta.getFrozen()) || meta.getFreezeAt() == null) {
+            throw ApiException.conflict("该比赛未封榜，无法滚榜");
+        }
+        OffsetDateTime freezeAt = meta.getFreezeAt();
+
+        // 1) 封榜时刻榜单（仅正式，不含虚拟）：以此作为滚榜初始榜单
+        StandingView frozen = buildFrozenBoard(contest, false, freezeAt);
+        // 构建 rows 的 userId -> cells 索引，用于确定每个选手每题封榜前状态
+        Map<String, Map<String, Object>> frozenCellsByUser = new HashMap<>();
+        if (frozen.getRows() != null) {
+            for (StandingView.StandingRowView row : frozen.getRows()) {
+                frozenCellsByUser.put(row.getUserId(), row.getCells() == null ? new LinkedHashMap<>() : row.getCells());
+            }
+        }
+        List<ContextProblemEntity> problems = listProblems(contestId);
+        Map<Integer, String> labelByProblemId = new HashMap<>();
+        for (ContextProblemEntity p : problems) {
+            labelByProblemId.put(p.getProblemId(), p.getLabel());
+        }
+
+        // 2) 封榜后提交：official 且 submittedAt >= freezeAt（排除虚拟/免计分）
+        Map<String, Map<Integer, List<SubmissionEntity>>> byUserProblem = new LinkedHashMap<>();
+        for (SubmissionEntity sub : listContestSubmissions(contest.getId())) {
+            if (sub.getUserId() == null || sub.getProblemId() == null) continue;
+            if (!"official".equals(sub.getContestRunKind())) continue;
+            OffsetDateTime t = sub.getSubmittedAt();
+            if (t == null || t.isBefore(freezeAt)) continue;
+            byUserProblem.computeIfAbsent(String.valueOf(sub.getUserId()), k -> new LinkedHashMap<>())
+                    .computeIfAbsent(sub.getProblemId(), k -> new ArrayList<>())
+                    .add(sub);
+        }
+
+        Map<String, Object> competitive = contest.getCompetitiveConfig() == null ? Map.of() : contest.getCompetitiveConfig();
+        int penaltyMinutes = intOr(competitive.get("penaltyMinutes"), 20);
+        boolean ceCountsPenalty = bool(competitive.get("ceCountsPenalty"));
+        OffsetDateTime startAt = contest.getStartAt();
+
+        List<RollboardView.RevealGroupView> reveals = new ArrayList<>();
+        Set<Long> userIds = new HashSet<>();
+        for (Map.Entry<String, Map<Integer, List<SubmissionEntity>>> userEntry : byUserProblem.entrySet()) {
+            String userIdStr = userEntry.getKey();
+            Map<String, Object> frozenCells = frozenCellsByUser.get(userIdStr);
+            for (Map.Entry<Integer, List<SubmissionEntity>> probEntry : userEntry.getValue().entrySet()) {
+                String label = labelByProblemId.get(probEntry.getKey());
+                if (label == null) continue;
+                // 该题封榜前是否已 AC：已 AC 则封榜后提交不影响计分，不需要揭示
+                Object frozenCellRaw = frozenCells == null ? null : frozenCells.get(label);
+                Map<String, Object> frozenCell = castCell(frozenCellRaw);
+                if ("ac".equals(String.valueOf(frozenCell.get("state")))) continue;
+                int frozenWrong = "wa".equals(String.valueOf(frozenCell.get("state")))
+                        ? intOr(frozenCell.get("tries"), 0) : 0;
+
+                List<SubmissionEntity> subs = probEntry.getValue().stream()
+                        .sorted(Comparator.comparing(SubmissionEntity::getSubmittedAt,
+                                Comparator.nullsLast(Comparator.naturalOrder())))
+                        .toList();
+                List<RollboardView.RevealSubmissionView> revealSubs = new ArrayList<>();
+                for (SubmissionEntity s : subs) {
+                    revealSubs.add(RollboardView.RevealSubmissionView.builder()
+                            .submissionId(s.getId())
+                            .verdict(s.getVerdict())
+                            .submitMinutes(minutesFromStart(startAt, s.getSubmittedAt()))
+                            .build());
+                }
+                if (revealSubs.isEmpty()) continue;
+                reveals.add(RollboardView.RevealGroupView.builder()
+                        .userId(userIdStr)
+                        .problemLabel(label)
+                        .frozenWrong(frozenWrong)
+                        .submissions(revealSubs)
+                        .build());
+                userIds.add(Long.parseLong(userIdStr));
+            }
+        }
+
+        // 3) 用户信息（用户名/昵称展示）
+        Map<Long, UserEntity> users = loadUsers(new ArrayList<>(userIds));
+        for (RollboardView.RevealGroupView g : reveals) {
+            UserEntity u = users.get(Long.parseLong(g.getUserId()));
+            if (u != null) {
+                g.setUsername(u.getUsername());
+                g.setRealName(u.getRealName());
+                g.setHandle(u.getHandle());
+            }
+        }
+
+        // 4) 一血标记：仅当该题封榜前无人 AC 时，最早 AC 的封榜后提交才是一血；
+        //    封榜前已有人 AC（冻结榜已标 first）的题，封榜后提交即使 AC 也不是一血。
+        Set<String> frozenFirstLabels = new HashSet<>();
+        if (frozen.getRows() != null) {
+            for (StandingView.StandingRowView row : frozen.getRows()) {
+                if (row.getCells() == null) continue;
+                for (Map.Entry<String, Object> e : row.getCells().entrySet()) {
+                    Map<String, Object> cell = castCell(e.getValue());
+                    if ("ac".equals(String.valueOf(cell.get("state"))) && Boolean.TRUE.equals(cell.get("first"))) {
+                        frozenFirstLabels.add(e.getKey());
+                    }
+                }
+            }
+        }
+        markRevealFirstBlood(reveals, frozenFirstLabels);
+
+        // 5) 补充「封榜前无提交、封榜后有提交」的用户为空行（初始 solved=0，排末尾），
+        //    否则前端无法定位到这些用户的揭示目标
+        List<StandingView.StandingRowView> finalRows = new ArrayList<>(frozen.getRows() == null ? List.of() : frozen.getRows());
+        Set<String> presentIds = finalRows.stream()
+                .map(StandingView.StandingRowView::getUserId)
+                .collect(Collectors.toSet());
+        int nextRank = finalRows.size() + 1;
+        for (RollboardView.RevealGroupView g : reveals) {
+            if (presentIds.contains(g.getUserId())) continue;
+            presentIds.add(g.getUserId());
+            UserEntity u = users.get(Long.parseLong(g.getUserId()));
+            Map<String, Object> cells = new LinkedHashMap<>();
+            for (ContextProblemEntity p : problems) {
+                cells.put(p.getLabel(), Map.of("state", "empty"));
+            }
+            finalRows.add(StandingView.StandingRowView.builder()
+                    .userId(g.getUserId())
+                    .username(g.getUsername())
+                    .realName(g.getRealName())
+                    .handle(g.getHandle())
+                    .avatarText(u == null ? "?" : (u.getAvatarText() == null || u.getAvatarText().isBlank()
+                            ? initialOf(u) : u.getAvatarText()))
+                    .virtual(false)
+                    .rank(nextRank++)
+                    .solved(0)
+                    .penalty(0)
+                    .totalScore(0)
+                    .scoreTimeMs(null)
+                    .cells(cells)
+                    .me(false)
+                    .build());
+        }
+
+        return RollboardView.builder()
+                .freezeAt(freezeAt.toString())
+                .startAt(startAt == null ? null : startAt.toString())
+                .format(contest.getFormat())
+                .penaltyMinutes(penaltyMinutes)
+                .ceCountsPenalty(ceCountsPenalty)
+                .rows(finalRows)
+                .reveals(reveals)
+                .build();
+    }
+
+    /**
+     * 滚榜一血：按题目聚合，找出封榜后最早 AC 的提交，标记其所属 reveal group。
+     * 仅对封榜前无人 AC 的题生效（frozenFirstLabels 之外的题）；封榜前已有一血的题不再标记。
+     */
+    private static void markRevealFirstBlood(List<RollboardView.RevealGroupView> reveals, Set<String> frozenFirstLabels) {
+        // label -> (earliestAcTime, group, submissionIndex)
+        Map<String, Object[]> best = new HashMap<>();
+        for (RollboardView.RevealGroupView g : reveals) {
+            if (frozenFirstLabels.contains(g.getProblemLabel())) continue;
+            for (int i = 0; i < g.getSubmissions().size(); i++) {
+                RollboardView.RevealSubmissionView s = g.getSubmissions().get(i);
+                if (!isAcVerdict(s.getVerdict())) continue;
+                int time = s.getSubmitMinutes() == null ? Integer.MAX_VALUE : s.getSubmitMinutes();
+                Object[] prev = best.get(g.getProblemLabel());
+                if (prev == null || time < (int) prev[0]) {
+                    best.put(g.getProblemLabel(), new Object[]{time, g, i});
+                }
+            }
+        }
+        for (Object[] entry : best.values()) {
+            ((RollboardView.RevealGroupView) entry[1]).setFirstBlood(true);
+        }
+    }
+
+    private static boolean isAcVerdict(String verdict) {
+        return verdict != null && "AC".equalsIgnoreCase(verdict.trim());
+    }
+
+    private static Map<String, Object> castCell(Object raw) {
+        if (!(raw instanceof Map<?, ?> m)) return Map.of();
+        return castMap(m);
     }
 
     private void recomputeUserTracks(ContestEntity contest, Long userId) {

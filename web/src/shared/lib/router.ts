@@ -8,10 +8,58 @@ export function currentAppRoute(): string {
   return `${window.location.pathname}${window.location.search || ''}` || '/';
 }
 
+/**
+ * 全局离开守卫（编辑页未保存修改保护）：
+ * - 编辑页通过 setLeaveGuard 注册/注销"是否有未保存修改"（见 shared/hooks/useLeaveGuard）
+ * - navigate() 在 pathname 变化且守卫生效时拦截，广播 onRouteBlocked 交由上层确认
+ * - 确认后调用 forceNavigate 绕过守卫真正导航
+ */
+let leaveGuard: (() => boolean) | null = null;
+const routeBlockedListeners = new Set<(target: string) => void>();
+
+export function setLeaveGuard(fn: (() => boolean) | null) {
+  leaveGuard = fn;
+}
+
+/** 当前是否有未保存修改（编辑页注册的守卫返回 true） */
+export function hasPendingLeave(): boolean {
+  return leaveGuard ? leaveGuard() : false;
+}
+
+/** 监听"导航被未保存修改拦截"，返回取消订阅函数 */
+export function onRouteBlocked(fn: (target: string) => void): () => void {
+  routeBlockedListeners.add(fn);
+  return () => { routeBlockedListeners.delete(fn); };
+}
+
+/** 通知"导航被拦截"（供 App 层 popstate 回滚后触发确认） */
+export function notifyRouteBlocked(target: string) {
+  routeBlockedListeners.forEach((fn) => fn(target));
+}
+
+function performNavigation(path: string, options: { replace?: boolean }) {
+  const current = `${window.location.pathname}${window.location.search || ''}`;
+  if (current === path) return;
+  history[options.replace ? 'replaceState' : 'pushState']({}, '', path);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+}
+
 export function navigate(path: string, options: { replace?: boolean } = {}) {
   const next = normalizeAppPath(path);
   const current = `${window.location.pathname}${window.location.search || ''}`;
   if (current === next) return;
-  history[options.replace ? 'replaceState' : 'pushState']({}, '', next);
-  window.dispatchEvent(new PopStateEvent('popstate'));
+  // 仅 pathname 变化视为"离开当前页面"；同页 query 调整（如 ?tab=、移除 fresh）不拦截
+  const nextPath = next.split('?')[0];
+  const currentPath = current.split('?')[0];
+  if (leaveGuard?.() && nextPath !== currentPath) {
+    notifyRouteBlocked(next);
+    return;
+  }
+  performNavigation(next, options);
+}
+
+/** 用户确认放弃未保存修改后强制导航（绕过守卫，避免 popstate 回滚死循环） */
+export function forceNavigate(path: string, options: { replace?: boolean } = {}) {
+  leaveGuard = null;
+  performNavigation(normalizeAppPath(path), options);
 }

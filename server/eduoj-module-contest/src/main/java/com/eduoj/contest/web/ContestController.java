@@ -7,11 +7,15 @@ import com.eduoj.common.security.Capability;
 import com.eduoj.common.security.SecurityChecks;
 import com.eduoj.common.util.ProblemIds;
 import com.eduoj.contest.dto.ContestAnnouncementView;
+import com.eduoj.contest.dto.ContestBalloonConfigView;
+import com.eduoj.contest.dto.ContestBalloonView;
 import com.eduoj.contest.dto.ContestClarificationView;
 import com.eduoj.contest.dto.ContestView;
 import com.eduoj.contest.dto.ContestProblemListItemView;
+import com.eduoj.contest.dto.RollboardView;
 import com.eduoj.contest.dto.StandingView;
 import com.eduoj.contest.service.ContestAnnouncementService;
+import com.eduoj.contest.service.ContestBalloonService;
 import com.eduoj.contest.service.ContestClarificationService;
 import com.eduoj.contest.service.ContestService;
 import com.eduoj.contest.service.ContestAuditService;
@@ -47,6 +51,7 @@ public class ContestController {
     private final ContestAuditService contestAuditService;
     private final ContestSubmissionService contestSubmissionService;
     private final ContestProblemListService contestProblemListService;
+    private final ContestBalloonService contestBalloonService;
     private final ContestExamService contestExamService;
     private final CourseActivityGuard courseActivityGuard;
 
@@ -57,9 +62,10 @@ public class ContestController {
                                                               @RequestParam(name = "status", required = false) String status,
                                                               @RequestParam(name = "participated", required = false) Boolean participated,
                                                               @RequestParam(name = "keyword", required = false) String keyword,
+                                                              @RequestParam(name = "format", required = false) String format,
                                                               @RequestParam(name = "pageNo", required = false) Integer pageNo,
                                                               @RequestParam(name = "pageSize", required = false) Integer pageSize) {
-        // 服务端分页返回 items/total（docs/19）：status 过滤 + participated（我参赛的）+ keyword 搜索
+        // 服务端分页返回 items/total（docs/19）：status 过滤 + participated（我参赛的）+ keyword 搜索 + format（赛制）过滤
         return ApiResponse.ok(contestService.list(me == null ? null : me.userId(),
                 me != null && me.can(Capability.CONTEST_MANAGE_ALL),
                 owner,
@@ -67,6 +73,7 @@ public class ContestController {
                 status,
                 participated,
                 keyword,
+                format,
                 pageNo,
                 pageSize));
     }
@@ -78,6 +85,16 @@ public class ContestController {
         courseActivityGuard.guardCourseRead(me, id, false);
         return ApiResponse.ok(contestService.get(me == null ? null : me.userId(),
                 me != null && me.can(Capability.CONTEST_MANAGE_ALL),
+                id));
+    }
+
+    @GetMapping("/{id}/manage")
+    public ApiResponse<ContestView> getManage(@AuthenticationPrincipal AuthPrincipal me,
+                                              @PathVariable("id") String id) {
+        requireCapability(me, Capability.CONTEST_UPDATE_OWN);
+        blockCourseActivity(id);
+        return ApiResponse.ok(contestService.getManage(me.userId(),
+                me.can(Capability.CONTEST_MANAGE_ALL),
                 id));
     }
 
@@ -120,6 +137,19 @@ public class ContestController {
         return ApiResponse.ok(contestService.archive(me.userId(),
                 me.can(Capability.CONTEST_MANAGE_ALL),
                 id));
+    }
+
+    /** 置顶/取消置顶到列表 Hero（任意状态可置顶；课程活动不可） */
+    @PostMapping("/{id}/pin")
+    public ApiResponse<ContestView> pin(@AuthenticationPrincipal AuthPrincipal me,
+                                        @PathVariable("id") String id,
+                                        @RequestBody(required = false) Map<String, Object> payload) {
+        requireCapability(me, Capability.CONTEST_UPDATE_OWN);
+        blockCourseActivity(id); // P1-1
+        boolean pinned = payload != null && Boolean.parseBoolean(String.valueOf(payload.get("pinned")));
+        return ApiResponse.ok(contestService.pin(me.userId(),
+                me.can(Capability.CONTEST_MANAGE_ALL),
+                id, pinned));
     }
 
     @DeleteMapping("/{id}")
@@ -272,7 +302,7 @@ public class ContestController {
                                                                         @PathVariable("id") String id) {
         // P0-2（docs/19）：课程活动公告——非课程成员 404（SecurityConfig 匿名放行该端点，必须补门禁）
         courseActivityGuard.guardCourseRead(me, id, false);
-        denyExamCandidateResource(me, id, "公告");
+        // 公告为公开信息：考试模式同样可看（不拦考生）；POST 发布仍受管理权限约束
         return ApiResponse.ok(contestAnnouncementService.list(
                 me == null ? null : me.userId(),
                 me != null && me.can(Capability.CONTEST_MANAGE_ALL),
@@ -483,6 +513,71 @@ public class ContestController {
     // v2 移除 standings/stream-token 和 standings/stream(SSE);榜单改为 30s 轮询 + Redis 缓存
     // admin 全局端点(calendar/stats/upcoming)已移至 ContestAdminController(/api/admin/contests/**),
     // 避免与类前缀 /api/contests 拼接成错位路由(docs/18 T1)。
+
+    @GetMapping("/{id}/rollboard")
+    public ApiResponse<RollboardView> rollboard(@AuthenticationPrincipal AuthPrincipal me,
+                                                @PathVariable("id") String id) {
+        return ApiResponse.ok(contestStandingService.getRollboard(
+                me == null ? null : me.userId(),
+                me != null && me.can(Capability.CONTEST_MANAGE_ALL),
+                id));
+    }
+
+    // 发气球（ACM 管理工具）：权限在 Service 层 ensureManage（拥有者 + 超管），
+    // 与 rollboard 同模式——不 requireCapability，普通创建者角色也能管理自己的比赛。
+    @GetMapping("/{id}/balloons")
+    public ApiResponse<List<ContestBalloonView>> balloons(@AuthenticationPrincipal AuthPrincipal me,
+                                                          @PathVariable("id") String id) {
+        return ApiResponse.ok(contestBalloonService.list(
+                me == null ? null : me.userId(),
+                me != null && me.can(Capability.CONTEST_MANAGE_ALL),
+                id));
+    }
+
+    // 气球配置独立接口：读（能看内容即可）写（仅拥有者/超管），与榜单/题目接口解耦
+    @GetMapping("/{id}/balloon-config")
+    public ApiResponse<ContestBalloonConfigView> balloonConfig(@AuthenticationPrincipal AuthPrincipal me,
+                                                               @PathVariable("id") String id) {
+        return ApiResponse.ok(contestBalloonService.getConfig(
+                me == null ? null : me.userId(),
+                me != null && me.can(Capability.CONTEST_MANAGE_ALL),
+                id));
+    }
+
+    @PatchMapping("/{id}/balloon-config")
+    public ApiResponse<ContestBalloonConfigView> updateBalloonConfig(@AuthenticationPrincipal AuthPrincipal me,
+                                                                     @PathVariable("id") String id,
+                                                                     @RequestBody(required = false) Map<String, Object> body) {
+        return ApiResponse.ok(contestBalloonService.updateConfig(
+                me == null ? null : me.userId(),
+                me != null && me.can(Capability.CONTEST_MANAGE_ALL),
+                id,
+                body == null ? Map.of() : body));
+    }
+
+    @PostMapping("/{id}/balloons/{deliveryId}/confirm")
+    public ApiResponse<Boolean> confirmBalloon(@AuthenticationPrincipal AuthPrincipal me,
+                                               @PathVariable("id") String id,
+                                               @PathVariable("deliveryId") Long deliveryId) {
+        contestBalloonService.confirm(
+                me == null ? null : me.userId(),
+                me != null && me.can(Capability.CONTEST_MANAGE_ALL),
+                id,
+                deliveryId);
+        return ApiResponse.ok(true);
+    }
+
+    @PostMapping("/{id}/balloons/{deliveryId}/unconfirm")
+    public ApiResponse<Boolean> unconfirmBalloon(@AuthenticationPrincipal AuthPrincipal me,
+                                                 @PathVariable("id") String id,
+                                                 @PathVariable("deliveryId") Long deliveryId) {
+        contestBalloonService.unconfirm(
+                me == null ? null : me.userId(),
+                me != null && me.can(Capability.CONTEST_MANAGE_ALL),
+                id,
+                deliveryId);
+        return ApiResponse.ok(true);
+    }
 
     @GetMapping("/{id}/export")
     public ResponseEntity<byte[]> export(@AuthenticationPrincipal AuthPrincipal me,

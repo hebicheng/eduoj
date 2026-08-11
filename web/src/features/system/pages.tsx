@@ -35,6 +35,7 @@ import {
 } from '../../shared/ui';
 import { SelectMenu } from '../../shared/components/SelectMenu';
 import { useUpload } from '../../shared/ui/useUpload';
+import { useLeaveGuard } from '../../shared/hooks/useLeaveGuard';
 import type {
   AccountConfig,
   AuditRecord,
@@ -147,6 +148,18 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
     }
   }
   useEffect(() => { load(); /* eslint-disable-next-line */ }, []);
+
+  // 未保存离开保护：刷新/关闭拦截 + 浏览器后退/站内 navigate 拦截（编辑态 dirty 时）
+  useEffect(() => {
+    const handler = (e: BeforeUnloadEvent) => {
+      if (!dirty) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [dirty]);
+  useLeaveGuard(dirty);
 
   // 评测机状态 15s 轮询
   useEffect(() => {
@@ -276,7 +289,7 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
           <SiteSection data={data.site} update={(p) => updateGroup('site', p)}
             noticeOpen={noticeOpen} setNoticeOpen={setNoticeOpen} noticeDraft={noticeDraft} setNoticeDraft={setNoticeDraft} toast={toast} />
         )}
-        {active === 'account' && <AccountSection data={data.account} update={(p) => updateGroup('account', p)} toast={toast} />}
+        {active === 'account' && <AccountSection data={data.account} update={(p) => updateGroup('account', p)} toast={toast} mailEnabled={data.mail.enabled} />}
         {active === 'mail' && (
           <MailSection data={data.mail} update={(p) => updateGroup('mail', p)} toast={toast}
             mailTo={mailTo} setMailTo={setMailTo} mailBusy={mailBusy} onTest={mailTest} />
@@ -399,7 +412,7 @@ function SiteSection({ data, update, noticeOpen, setNoticeOpen, noticeDraft, set
           onClear={() => update({ faviconUrl: '' })} />
       </Row>
       <Row label="维护模式" desc="开启后仅管理员可登录，学生看到维护公告">
-        <div className="flex items-center gap-10"><Switch checked={data.maintenance} onChange={(v) => update({ maintenance: v })} /><SwitchText on={data.maintenance} /></div>
+        <div className="flex items-center gap-10"><SwitchText on={data.maintenance} /><Switch checked={data.maintenance} onChange={(v) => update({ maintenance: v })} /></div>
       </Row>
       <Row label="维护公告" desc="维护模式下展示给学生，点击用编辑器维护（Markdown）">
         <div className="flex items-center gap-10">
@@ -421,15 +434,15 @@ function SiteSection({ data, update, noticeOpen, setNoticeOpen, noticeDraft, set
 
 // ── 账号与注册 ──
 
-function AccountSection({ data, update, toast }: {
-  data: AccountConfig; update: (p: Partial<AccountConfig>) => void; toast: ToastFn;
+function AccountSection({ data, update, toast, mailEnabled }: {
+  data: AccountConfig; update: (p: Partial<AccountConfig>) => void; toast: ToastFn; mailEnabled: boolean;
 }) {
   return (
     <div id="account" className="setting-anchor">
       <Card className="card-pad setting-section">
       <SectionHead icon={<UserCog size={16} />} title="账号与注册" sub="用户准入策略" />
       <Row label="开放注册" desc="关闭后仅管理员可创建账号（注册端点接入中，开关先落库）">
-        <div className="flex items-center gap-10"><Switch checked={data.openRegister} onChange={(v) => update({ openRegister: v })} /><SwitchText on={data.openRegister} /></div>
+        <div className="flex items-center gap-10"><SwitchText on={data.openRegister} /><Switch checked={data.openRegister} onChange={(v) => update({ openRegister: v })} /></div>
       </Row>
       <Row label="注册邮箱域名白名单" desc="仅允许这些后缀的邮箱注册。支持精确域名与 *. 前缀子域通配（如 *.campus.edu.cn），留空 = 不限制">
         <div className="w-full">
@@ -447,10 +460,11 @@ function AccountSection({ data, update, toast }: {
           onChange={(v) => update({ defaultRole: v })}
         />
       </Row>
-      <Row label="注册需邮箱激活" desc="开放注册的新用户需通过邮件激活后才能登录（依赖邮件配置，接入中）">
+      <Row label="注册需邮箱激活" desc={mailEnabled ? '开放注册的新用户需通过邮件激活后才能登录' : '邮件服务未开启，激活邮件不会发送；管理员需手动协助用户激活'}>
         <div className="flex items-center gap-10">
-          <Switch checked={data.requireEmailActivation} onChange={(v) => update({ requireEmailActivation: v })} />
+          {!mailEnabled && data.requireEmailActivation && <span className="badge wrn tle">邮件未开，需手动激活</span>}
           <SwitchText on={data.requireEmailActivation} />
+          <Switch checked={data.requireEmailActivation} onChange={(v) => update({ requireEmailActivation: v })} />
         </div>
       </Row>
       <Row label="单账号最大活跃会话" desc="超出后最早的会话将被踢出；0 表示不限制">
@@ -462,8 +476,8 @@ function AccountSection({ data, update, toast }: {
       </Row>
       <Row label="允许 SSO 登录" desc="校园统一身份认证（CAS / OAuth2），接入开发中">
         <div className="flex items-center gap-10">
-          <Switch checked={data.ssoEnabled} onChange={() => toast('info', 'SSO 接入开发中，敬请期待')} />
           <span className="badge tle">待接入</span>
+          <Switch checked={data.ssoEnabled} onChange={() => toast('info', 'SSO 接入开发中，敬请期待')} />
         </div>
       </Row>
       </Card>
@@ -484,7 +498,7 @@ function MailSection({ data, update, toast, mailTo, setMailTo, mailBusy, onTest 
       <Card className="card-pad setting-section">
       <SectionHead icon={<Mail size={16} />} title="邮件通知" sub="SMTP 发信配置" />
       <Row label="启用邮件服务" desc="关闭后忘记密码 / 激活等邮件将无法发送">
-        <div className="flex items-center gap-10"><Switch checked={data.enabled} onChange={(v) => update({ enabled: v })} /><SwitchText on={data.enabled} /></div>
+        <div className="flex items-center gap-10"><SwitchText on={data.enabled} /><Switch checked={data.enabled} onChange={(v) => update({ enabled: v })} /></div>
       </Row>
       <Row label="SMTP 服务器" desc="邮件服务器地址，如 smtp.exmail.qq.com">
         <input className="input" placeholder="smtp.exmail.qq.com" value={data.host} onChange={(e) => update({ host: e.target.value })} />
@@ -638,7 +652,7 @@ function SecuritySection({ data, update, onDanger }: {
       <Card className="card-pad setting-section">
       <SectionHead icon={<ShieldAlert size={16} />} title="安全策略" sub="防护与风控" />
       <Row label="提交频率限制" desc="固定窗口限流（每分钟 N 次），超限后进入指数退避冷却">
-        <div className="flex items-center gap-10"><Switch checked={data.submitLimitEnabled} onChange={(v) => update({ submitLimitEnabled: v })} /><SwitchText on={data.submitLimitEnabled} /></div>
+        <div className="flex items-center gap-10"><SwitchText on={data.submitLimitEnabled} /><Switch checked={data.submitLimitEnabled} onChange={(v) => update({ submitLimitEnabled: v })} /></div>
       </Row>
       <Row label="提交频率阈值" desc="每分钟最大提交次数">
         <div className="flex items-center gap-10">
@@ -659,7 +673,7 @@ function SecuritySection({ data, update, onDanger }: {
         </div>
       </Row>
       <Row label="登录失败锁定" desc="连续失败达到阈值后临时锁定账号">
-        <div className="flex items-center gap-10"><Switch checked={data.loginFailLockEnabled} onChange={(v) => update({ loginFailLockEnabled: v })} /><SwitchText on={data.loginFailLockEnabled} /></div>
+        <div className="flex items-center gap-10"><SwitchText on={data.loginFailLockEnabled} /><Switch checked={data.loginFailLockEnabled} onChange={(v) => update({ loginFailLockEnabled: v })} /></div>
       </Row>
       <Row label="锁定阈值" desc="连续失败次数与锁定分钟数">
         <div className="flex items-center gap-10">

@@ -4,9 +4,8 @@
  * 抽出前原本全在 managePages.tsx 一个文件里，按角色拆分后就近放 feature 内。
  */
 import type { ReactNode } from 'react';
-import { Badge, diffName } from '../../../shared/ui';
+import { Badge } from '../../../shared/ui';
 import type { Problem } from '../../../shared/types';
-import { problemCanonicalId, problemPublicCode } from '../../../shared/lib/problemIdentity';
 
 // ─────────────── 域逻辑函数（纯函数，无副作用） ───────────────
 
@@ -66,40 +65,6 @@ export function canSubmitPublicReview(problem: Problem): boolean {
 
 // ─────────────── UI 子组件 ───────────────
 
-/** 题号 + 标题 + 角色/场景行 */
-export function ProblemIdentityCell({ problem }: { problem: Problem }) {
-  return (
-    <div>
-      <a className="title" href={`/problems/${problemCanonicalId(problem)}`}>{problem.title}</a>
-      <div className="muted mono mt-4">{problemPublicCode(problem)}</div>
-    </div>
-  );
-}
-
-export function ProblemOwnerCell({ problem }: { problem: Problem }) {
-  const primary = problem.ownerUsername ?? problem.ownerRealName ?? '-';
-  const secondary = problem.ownerRealName && problem.ownerUsername && problem.ownerRealName !== problem.ownerUsername
-    ? problem.ownerRealName
-    : null;
-  return (
-    <div className="problem-owner-cell">
-      <b>{primary}</b>
-      {secondary ? <small>{secondary}</small> : null}
-    </div>
-  );
-}
-
-/** 提交 / 通过率 / 引用 */
-export function ProblemMetrics({ problem }: { problem: Problem }) {
-  return (
-    <div className="muted">
-      <div>{problem.submissions} 提交</div>
-      <div>{problem.acceptance.toFixed(1)}% 通过率</div>
-      <div>{problem.referenceCount ?? 0} 次引用</div>
-    </div>
-  );
-}
-
 /** 顶部 KPI 卡片 */
 export function ProblemMetric({ icon, label, value, suffix = '' }: { icon: ReactNode; label: string; value: number; suffix?: string }) {
   return (
@@ -110,7 +75,6 @@ export function ProblemMetric({ icon, label, value, suffix = '' }: { icon: React
   );
 }
 
-/** 状态 Badge（draft / published / pending_review / rejected / retired / archived） */
 export function ProblemStatus({ problem }: { problem: Problem }) {
   const map = {
     draft: ['gray', '草稿'],

@@ -29,8 +29,23 @@ public interface ActivityEngineFacade {
     /** 更新活动时间窗（作业/考试时间调整后同步，保证列表与详情状态一致） */
     void updateActivityWindow(long operatorId, String activityId, OffsetDateTime startAt, OffsetDateTime endAt);
 
+    /** 手动封榜（课程考试；hideOwnResult 封榜强度、freezeAt 截断时间可选，行为与比赛封榜一致） */
+    void freeze(long operatorId, String activityId, Boolean hideOwnResult, String freezeAt);
+
+    /** 手动解封（行为与比赛解封一致） */
+    void unfreeze(long operatorId, String activityId);
+
+    /** 更新活动竞赛配置（封榜强度等；透传到比赛引擎 competitive） */
+    void updateCompetitiveConfig(long operatorId, String activityId, Map<String, Object> competitive);
+
+    /** 读回活动竞赛配置（编辑页回显；含封榜实时状态 frozen/active） */
+    Map<String, Object> competitiveConfig(long operatorId, String activityId);
+
     /** 归档活动 */
     void archive(long operatorId, String activityId);
+
+    /** 删除活动（级联清理题单/克隆题/注册/提交；running/archived 拒绝，语义同比赛删除） */
+    void deleteActivity(long operatorId, String activityId);
 
     /** 活动题单（operatorId 为调用者真实用户，只读方法也透传，日志/审计不匿名） */
     List<ActivityProblemView> listProblems(long operatorId, String activityId);
@@ -73,10 +88,12 @@ public interface ActivityEngineFacade {
 
     /** 活动规格（创建时描述） */
     record ActivitySpec(String title, String description, boolean examMode,
-                        OffsetDateTime startAt, OffsetDateTime endAt) {
+                        OffsetDateTime startAt, OffsetDateTime endAt,
+                        Boolean freezeHideOwnResult) {
     }
 
     /** 活动题单条目 */
-    record ActivityProblemView(String label, String problemId, String title, Integer score, String practiceMode) {
+    record ActivityProblemView(String label, String problemId, String title, Integer score, String practiceMode,
+                               String aliasTitle, Boolean released) {
     }
 }

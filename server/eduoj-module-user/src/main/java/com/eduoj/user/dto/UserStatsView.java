@@ -7,8 +7,6 @@ import lombok.Data;
 @Builder
 public class UserStatsView {
     private int solvedCount;
-    private int triedCount;
-    private int totalSubmissions;
     private double acceptanceRate;
     private int currentStreak;
     private int longestStreak;

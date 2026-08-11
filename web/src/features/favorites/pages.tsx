@@ -46,17 +46,15 @@ export function FavoritesPage({ user, toast }: { user: User; toast: ToastFn }) {
       .finally(() => setLoading(false));
   }, [tab, page, user?.id]);
 
-  // 三个 tab 的收藏总数（切换 tab 不重复请求；取消收藏时本地递减）
+  // 三个 tab 的收藏总数（一次接口取齐，切换 tab 不重复请求；取消收藏时本地递减）
   useEffect(() => {
     let alive = true;
-    Promise.all([
-      api.listFavorites('problem', { pageNo: 1, pageSize: 1 }),
-      api.listFavorites('course', { pageNo: 1, pageSize: 1 }),
-      api.listFavorites('contest', { pageNo: 1, pageSize: 1 }),
-    ]).then(([p, c, co]) => {
-      if (!alive) return;
-      setCounts({ problem: p.total ?? 0, course: c.total ?? 0, contest: co.total ?? 0 });
-    }).catch(() => { /* 数量加载失败不阻塞页面 */ });
+    api.favoriteCounts()
+      .then((res) => {
+        if (!alive) return;
+        setCounts({ problem: res.problem ?? 0, course: res.course ?? 0, contest: res.contest ?? 0 });
+      })
+      .catch(() => { /* 数量加载失败不阻塞页面 */ });
     return () => { alive = false; };
   }, [user?.id]);
 

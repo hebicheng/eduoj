@@ -35,6 +35,8 @@ public class CourseSubmissionStandingListener {
         if (event == null) return;
         String contextType = event.contextType();
         if (!"homework".equalsIgnoreCase(contextType) && !"exam".equalsIgnoreCase(contextType)) return;
+        // 管理员验题提交（admin_test）不进榜单（docs/20 修复：之前触发重算把管理员建行进榜）
+        if ("admin_test".equals(event.contestRunKind())) return;
         String contextId = event.contextId();
         if (contextId == null || contextId.isBlank() || event.userId() == null) return;
         String activityId = null;

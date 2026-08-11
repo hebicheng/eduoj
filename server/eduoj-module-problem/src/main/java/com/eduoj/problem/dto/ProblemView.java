@@ -5,6 +5,7 @@ import lombok.Builder;
 import lombok.Data;
 
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -44,6 +45,8 @@ public class ProblemView {
     private int submissions;
     private Boolean solved;
     private Boolean tried;
+    /** 当前用户是否已收藏 */
+    private Boolean favorited;
     private String statement;
     private String inputDescription;
     private String outputDescription;
@@ -113,7 +116,7 @@ public class ProblemView {
                 .sourceContextType(p.getSourceContextType())
                 .sourceContextId(p.getSourceContextId())
                 .referenceCount(p.getReferenceCount() == null ? 0 : p.getReferenceCount())
-                .tags(p.getTags())
+                .tags(List.of())  // 标签由 Service 按视角 join（decorateTags）：作者完整 / 他人仅 approved
                 .source(p.getSource())
                 .acceptance(acceptance)
                 .submissions(sub)
@@ -184,5 +187,64 @@ public class ProblemView {
             return "";
         }
         return trimmed;
+    }
+
+    /**
+     * 列表视图（题库/收藏/比赛/作业题目选择器）：仅元数据，剥离题面与判题机密字段。
+     * 用于列表接口，避免匿名/普通用户从列表拖回完整题面与答案类数据。
+     */
+    public static ProblemView fromList(ProblemEntity p, Boolean solved, Boolean tried) {
+        ProblemView v = from(p, solved, tried);
+        v.setStatement(null);
+        v.setInputDescription(null);
+        v.setOutputDescription(null);
+        v.setSampleInput(null);
+        v.setSampleOutput(null);
+        v.setSamples(null);
+        v.setConstraints(null);
+        v.setAllowedLanguages(null);
+        v.setHints(null);
+        v.setCheckerType(null);
+        v.setStopOnFirstFailure(null);
+        v.setReportMode(null);
+        v.setSpjCode(null);
+        v.setFunctionTemplates(null);
+        v.setBlankConfig(null);
+        v.setTestcaseId(null);
+        return v;
+    }
+
+    /**
+     * 用户面详情/做题视图：保留题面展示所需字段，剥离判题机密
+     * （SPJ 源码、填空题答案、判题拼接代码 wrapperPre/Post、测试数据 id）。
+     * 仅拥有者/超管/审核等管理场景使用完整 {@link #from(ProblemEntity)}。
+     */
+    public static ProblemView fromPublic(ProblemEntity p, Boolean solved, Boolean tried) {
+        ProblemView v = from(p, solved, tried);
+        v.setSpjCode(null);
+        v.setFunctionTemplates(publicFunctionTemplates(v.getFunctionTemplates()));
+        v.setBlankConfig(publicBlankConfig(v.getBlankConfig()));
+        v.setTestcaseId(null);
+        return v;
+    }
+
+    /** 函数题模板仅保留 skeleton（判题拼接代码 wrapperPre/wrapperPost 属判题机密，仅编辑页可见） */
+    private static Map<String, Object> publicFunctionTemplates(Map<String, Object> templates) {
+        if (templates == null || templates.isEmpty()) return Collections.emptyMap();
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> e : templates.entrySet()) {
+            if (e.getValue() instanceof Map<?, ?> lang && lang.get("skeleton") != null) {
+                out.put(e.getKey(), Map.of("skeleton", lang.get("skeleton")));
+            }
+        }
+        return out;
+    }
+
+    /** 填空题配置去掉 answer（参考答案），保留判题策略字段 */
+    private static Map<String, Object> publicBlankConfig(Map<String, Object> blank) {
+        if (blank == null || blank.isEmpty()) return Collections.emptyMap();
+        Map<String, Object> out = new LinkedHashMap<>(blank);
+        out.remove("answer");
+        return out;
     }
 }

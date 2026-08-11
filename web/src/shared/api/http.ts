@@ -111,6 +111,27 @@ export const http = {
     const { data } = await request<T>('POST', path, { body });
     return data;
   },
+  /**
+   * 页面卸载/离开场景的尽力送达上报（keepalive：请求在页面卸载后仍会被发出）。
+   * 无响应读取、不抛错；用于审计事件等低价值高可靠需求的最后兜底。
+   */
+  postKeepalive(path: string, body?: unknown): void {
+    const token = getToken();
+    // keepalive 请求体上限 64KB，事件上报体积很小
+    try {
+      void fetch(buildUrl(path), {
+        method: 'POST',
+        keepalive: true,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify(body ?? {}),
+      });
+    } catch {
+      // 卸载窗口异常时静默丢弃（尽力而为）
+    }
+  },
   async postForm<T>(path: string, formData: FormData): Promise<T> {
     const { data } = await request<T>('POST', path, { body: formData });
     return data;

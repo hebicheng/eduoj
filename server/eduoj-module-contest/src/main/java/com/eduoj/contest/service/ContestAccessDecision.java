@@ -14,20 +14,24 @@ public record ContestAccessDecision(
         boolean virtualParticipant,
         ContestRegistrationEntity virtualRegistration,
         String phase,
-        String visibility
+        String visibility,
+        boolean courseActivity,
+        boolean courseMember
 ) {
     public boolean entered() {
         return officialParticipant || virtualParticipant;
     }
 
     public boolean canReadOverview() {
+        if (courseActivity) return manager || courseMember;
         return manager || !"private".equals(visibility);
     }
 
     public boolean canReadContent() {
         if (manager) return true;
-        if ("public".equals(visibility)) return true;
-        return "password".equals(visibility) && entered();
+        if (courseActivity) return courseMember;
+        if ("private".equals(visibility)) return false;
+        return entered();
     }
 
     public boolean isVirtualWindowActive() {

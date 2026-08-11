@@ -245,10 +245,13 @@ public class TestcaseService {
      * 文件数据从磁盘临时目录读回（上传时保存的原始文件）。
      */
     @SuppressWarnings("unchecked")
-    public TestcaseView updateConfig(Long userId, String id, Map<String, Object> config) {
+    public TestcaseView updateConfig(Long userId, boolean canManageAll, String id, Map<String, Object> config) {
         TestcaseEntity e = testcaseMapper.selectById(id);
         if (e == null) throw ApiException.notFound("测试数据不存在");
-        if (!e.getUploadedBy().equals(userId)) throw ApiException.forbidden("只能修改自己上传的测试数据");
+        // 上传者可改；题目管理（超管/管理员）同样可改（与 delete 权限模型一致，供编辑他人题目题面时联动保存）
+        if (!canManageAll && (e.getUploadedBy() == null || !e.getUploadedBy().equals(userId))) {
+            throw ApiException.forbidden("只能修改自己上传的测试数据");
+        }
 
         Map<String, Object> mate = e.getMateJson();
         if (mate == null) mate = new LinkedHashMap<>();

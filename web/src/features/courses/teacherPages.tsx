@@ -1,9 +1,9 @@
-import { Archive, BookOpen, GraduationCap, Plus, Send, Users } from 'lucide-react';
+import { Archive, BookOpen, GraduationCap, KeyRound, Plus, Send, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
 import { Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
-import { courseStatusMeta, courseVisibilityMeta } from './components/courseManageCells';
+import { courseStatusMeta, courseVisibilityMeta, CourseThumb } from './components/courseManageCells';
 import type { Course, User } from '../../shared/types';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
@@ -36,7 +36,7 @@ export function TeacherCoursesPage({ user, toast }: { user: User; toast: ToastFn
       setTotal(result.total);
       setMemberTotal(result.memberTotal ?? 0);
       const c = result.counts ?? {};
-      setCounts({ all: result.total, draft: c.draft ?? 0, published: c.published ?? 0, archived: c.archived ?? 0 });
+      setCounts({ all: c.all ?? result.total, draft: c.draft ?? 0, published: c.published ?? 0, archived: c.archived ?? 0 });
     }).catch(() => toast('error', '课程加载失败'));
   };
   useEffect(() => { load(); }, [user, filter, keyword, page]);
@@ -98,41 +98,44 @@ export function TeacherCoursesPage({ user, toast }: { user: User; toast: ToastFn
         </div>
       </div>
 
-      <Card>
+      <Card className="card-list-card">
         <CardHeader title="课程列表" icon={<BookOpen style={{ color: 'var(--brand)' }} />} />
         {visible.length ? (
-          <table className="table">
-            <thead><tr><th>课程</th><th>加课码</th><th>成员</th><th>状态</th><th>可见性</th><th className="num">操作</th></tr></thead>
-            <tbody>
-              {visible.map((course) => {
-                const status = courseStatusMeta(course.status);
-                const visibility = courseVisibilityMeta(course.visibility);
-                return (
-                  <tr key={course.id}>
-                    <td><a className="title" href={`/teacher/courses/${course.id}/edit`}>{course.name}</a>
-                      <div className="muted t-xs">{course.brief || course.description || '暂无简介'}</div></td>
-                    <td className="mono muted">{course.joinCode}</td>
-                    <td className="num">{course.memberCount}</td>
-                    <td><Badge tone={status.tone}>{status.label}</Badge></td>
-                    <td><Badge tone={visibility.tone}>{visibility.label}</Badge></td>
-                    <td>
-                      <div className="row-actions">
-                        <a className="btn btn-sm btn-ghost" href={`/teacher/courses/${course.id}/edit`}>管理</a>
-                        {course.status === 'draft' ? (
-                          <Button className="btn-sm btn-ghost" icon={<Send />}
-                            onClick={() => setConfirm({ title: '发布课程', detail: '发布后学生即可通过加课码/公开加入进入课程。', action: async () => { await api.publishCourse(course.id); toast('success', '课程已发布'); load(); } })}>发布</Button>
-                        ) : null}
-                        {course.status === 'published' ? (
-                          <Button className="btn-icon btn-sm btn-ghost" icon={<Archive />} title="归档"
-                            onClick={() => setConfirm({ title: '归档课程', detail: '归档后课程进入只读状态，学生仍可查看但不可加入。', action: async () => { await api.archiveCourse(course.id); toast('success', '课程已归档'); load(); } })} />
-                        ) : null}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <div className="card-row-list">
+            {visible.map((course) => {
+              const status = courseStatusMeta(course.status);
+              const visibility = courseVisibilityMeta(course.visibility);
+              return (
+                <div key={course.id} className="card-row">
+                  <CourseThumb course={course} />
+                  <div className="card-row-main">
+                    <div className="card-row-title">
+                      <a className="title" href={`/teacher/courses/${course.id}/edit`}>{course.name}</a>
+                      <Badge tone={visibility.tone}>{visibility.label}</Badge>
+                    </div>
+                    <div className="card-row-meta">
+                      <span className="card-meta-item"><KeyRound size={13} />加课码 {course.joinCode}</span>
+                      <span className="card-meta-item"><Users size={13} />{course.memberCount} 人</span>
+                    </div>
+                  </div>
+                  <div className="card-row-side">
+                    <Badge tone={status.tone}>{status.label}</Badge>
+                    <div className="row-actions">
+                      {course.status === 'draft' ? (
+                        <Button className="btn-sm btn-ghost" icon={<Send />}
+                          onClick={() => setConfirm({ title: '发布课程', detail: '发布后学生即可通过加课码/公开加入进入课程。', action: async () => { await api.publishCourse(course.id); toast('success', '课程已发布'); load(); } })}>发布</Button>
+                      ) : null}
+                      {course.status === 'published' ? (
+                        <Button className="btn-icon btn-sm btn-ghost" icon={<Archive />} title="归档"
+                          onClick={() => setConfirm({ title: '归档课程', detail: '归档后课程进入只读状态，学生仍可查看但不可加入。', action: async () => { await api.archiveCourse(course.id); toast('success', '课程已归档'); load(); } })} />
+                      ) : null}
+                      <a className="btn btn-sm btn-ghost" href={`/teacher/courses/${course.id}/edit`}>管理</a>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         ) : (
           <div className="empty-state" style={{ border: 0 }}>
             <GraduationCap />

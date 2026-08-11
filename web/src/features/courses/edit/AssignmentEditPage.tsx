@@ -2,6 +2,7 @@ import { ArrowLeft, Info, Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../../shared/api';
 import { currentAppRoute, navigate } from '../../../shared/lib/router';
+import { useLeaveGuard } from '../../../shared/hooks/useLeaveGuard';
 import { Badge, Button, ConfirmDialog, EmptyState } from '../../../shared/ui';
 import type { Assignment, AssignmentProblem, Course, User } from '../../../shared/types';
 import { assignmentStatusMeta } from '../components/courseManageCells';
@@ -109,6 +110,8 @@ export function AssignmentEditPage({
   const typeMeta = isExam ? TYPE_META.exam : TYPE_META.homework;
   const statusMeta = assignmentStatusMeta(assignment?.status ?? 'draft', { startsAt: assignment?.startsAt, endsAt: assignment?.endsAt });
   const dirty = Boolean(!isNew && draft && savedDraft && isDirty(draft, savedDraft));
+  // 全局离开守卫：浏览器后退 / 站内 navigate 离开时拦截（刷新/关闭由 beforeunload 覆盖）
+  useLeaveGuard(dirty);
 
   // 未保存离开保护：浏览器刷新/关闭时拦截
   useEffect(() => {
@@ -138,7 +141,8 @@ export function AssignmentEditPage({
         const saved = await api.createAssignment(courseId, normalizeAssignmentDraftPatch(draft));
         setAssignment(saved);
         setDraft(toAssignmentDraft(saved));
-        setSavedDraft(structuredClone(draft));
+        // 快照取后端返回的规范化视图（title/description trim、空值归一），确保保存后 dirty 立即清零
+        setSavedDraft(structuredClone(toAssignmentDraft(saved)));
         toast('success', `${label}已创建，去配置题目吧`);
         // 新建后回到当前操作域（超管→/super，教师→/teacher），避免跨域跳转
         navigate(`${superMode ? '/super' : '/teacher'}/courses/${courseId}/assignments/${saved.id}/edit?tab=basic&fresh=1`, { replace: true });
@@ -146,7 +150,7 @@ export function AssignmentEditPage({
         const saved = await api.updateAssignment(assignmentId, normalizeAssignmentDraftPatch(draft));
         setAssignment(saved);
         setDraft(toAssignmentDraft(saved));
-        setSavedDraft(structuredClone(draft));
+        setSavedDraft(structuredClone(toAssignmentDraft(saved)));
         toast('success', '配置已保存');
       }
     } catch (e) {

@@ -66,7 +66,41 @@ public class ActivityEngineFacadeImpl implements ActivityEngineFacade {
             if (spec.endAt() != null) window.put("endAt", spec.endAt().toString());
             contestService.update(creatorId, SYSTEM_DELEGATED, created.getId(), window);
         }
+        // 封榜强度默认值（创建时透传 hideOwnResult；enabled/freezeMinutes 不设置 = 无自动封榜）
+        if (spec.freezeHideOwnResult() != null) {
+            Map<String, Object> freeze = new LinkedHashMap<>();
+            freeze.put("hideOwnResult", spec.freezeHideOwnResult());
+            Map<String, Object> competitive = new LinkedHashMap<>();
+            competitive.put("freeze", freeze);
+            contestService.update(creatorId, SYSTEM_DELEGATED, created.getId(), Map.of("competitive", competitive));
+        }
         return created.getId();
+    }
+
+    @Override
+    public void freeze(long operatorId, String activityId, Boolean hideOwnResult, String freezeAt) {
+        requireOperator(operatorId);
+        contestService.freeze(operatorId, SYSTEM_DELEGATED, activityId, true, hideOwnResult, freezeAt);
+    }
+
+    @Override
+    public void unfreeze(long operatorId, String activityId) {
+        requireOperator(operatorId);
+        contestService.freeze(operatorId, SYSTEM_DELEGATED, activityId, false, null, null);
+    }
+
+    @Override
+    public void updateCompetitiveConfig(long operatorId, String activityId, Map<String, Object> competitive) {
+        requireOperator(operatorId);
+        if (competitive == null || competitive.isEmpty()) return;
+        contestService.update(operatorId, SYSTEM_DELEGATED, activityId, Map.of("competitive", competitive));
+    }
+
+    @Override
+    public Map<String, Object> competitiveConfig(long operatorId, String activityId) {
+        requireOperator(operatorId);
+        ContestView view = contestService.getManage(operatorId, SYSTEM_DELEGATED, activityId);
+        return view == null ? Map.of() : (view.getCompetitive() == null ? Map.of() : view.getCompetitive());
     }
 
     @Override
@@ -93,10 +127,20 @@ public class ActivityEngineFacadeImpl implements ActivityEngineFacade {
     }
 
     @Override
+    public void deleteActivity(long operatorId, String activityId) {
+        requireOperator(operatorId);
+        contestService.delete(operatorId, SYSTEM_DELEGATED, activityId);
+    }
+
+    @Override
     public List<ActivityProblemView> listProblems(long operatorId, String activityId) {
         requireOperator(operatorId);
+        // title 优先用别名（教师可自定义），未设置时回退原题标题——否则课程作业题单 title 恒为 null
         return contestService.listProblems(operatorId, SYSTEM_DELEGATED, activityId).stream()
-                .map(p -> new ActivityProblemView(p.getLabel(), p.getProblemId(), p.getAliasTitle(), p.getScore(), p.getProblemPracticeMode()))
+                .map(p -> new ActivityProblemView(p.getLabel(), p.getProblemId(),
+                        p.getAliasTitle() != null ? p.getAliasTitle() : p.getProblemTitle(),
+                        p.getScore(), p.getProblemPracticeMode(),
+                        p.getAliasTitle(), p.getReleased()))
                 .toList();
     }
 

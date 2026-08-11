@@ -48,6 +48,8 @@ public class ProblemSolveEnvelope {
     public static class ContextProblemView {
         private String contextType;
         private String contextId;
+        /** 活动 id（作业/考试 = 比赛引擎活动 id，题目列表/统计按活动查询用；与 contextId 不同） */
+        private String activityId;
         private String contextTitle;   // 比赛/作业标题
         private Boolean examMode;      // 比赛考试模式：受控工作台
         private Boolean virtual;       // 虚拟参赛上下文

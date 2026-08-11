@@ -14,6 +14,7 @@ import {
   FileText,
   Gauge,
   GraduationCap,
+  Info,
   LayoutDashboard,
   ListChecks,
   LogOut,
@@ -257,14 +258,19 @@ export function RoleBadge({ role }: { role: Role }) {
 }
 
 export function Toasts({ toasts, onClose }: { toasts: Toast[]; onClose: (id: Toast['id']) => void }) {
+  const icons = { success: CheckCircle2, error: AlertTriangle, info: Info } as const;
   return (
     <div className="toasts">
-      {toasts.map((toast) => (
-        <button key={toast.id} className={`toast ${toast.type}`} onClick={() => onClose(toast.id)}>
-          {toast.message}
-          <X />
-        </button>
-      ))}
+      {toasts.map((toast) => {
+        const Icon = icons[toast.type] ?? Info;
+        return (
+          <button key={toast.id} className={`toast ${toast.type}`} onClick={() => onClose(toast.id)}>
+            <Icon className="toast-icon" />
+            <span>{toast.message}</span>
+            <X />
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -299,8 +305,12 @@ const superNav: NavItem[] = [
   { label: '系统设置', path: '/super/system', icon: Settings, capability: 'system.config.manage' },
 ];
 
-function NavGroup({ label, items, user, route, allowAnonymous = false }: { label: string; items: NavItem[]; user: User; route: string; allowAnonymous?: boolean }) {
-  const visible = items.filter((item) => allowAnonymous || hasCapability(user, item.capability));
+function NavGroup({ label, items, user, route, allowAnonymous = false, roles }: { label: string; items: NavItem[]; user: User; route: string; allowAnonymous?: boolean; roles?: Role[] }) {
+  // 角色门槛：组内项先按"用户是否持任一指定角色"过滤（如「出题管理」仅 admin/super），再按能力过滤。
+  const visible = items.filter((item) =>
+    (allowAnonymous || hasCapability(user, item.capability)) &&
+    (!roles || (user.roles ?? []).some((r) => roles.includes(r))),
+  );
   if (!visible.length) return null;
   // 路径匹配：精确命中，或作为子路径前缀（需保证路径边界，避免 '/admin' 误匹配 '/admin/problems'）。
   // 在可见项中取最长匹配路径（最具体的导航项被激活），避免父项被误点亮。
@@ -509,7 +519,7 @@ export function AppShell({
           <div className="nav-scroll">
             <NavGroup label="学习" items={user ? studentNav : anonymousStudentNav} user={shellUser} route={route} allowAnonymous={!user} />
             {user ? <NavGroup label="教师" items={teacherNav} user={shellUser} route={route} /> : null}
-            {user ? <NavGroup label="出题管理" items={adminNav} user={shellUser} route={route} /> : null}
+            {user ? <NavGroup label="出题管理" items={adminNav} user={shellUser} route={route} roles={['admin', 'super']} /> : null}
             {user ? <NavGroup label="超级管理员" items={superNav} user={shellUser} route={route} /> : null}
           </div>
           <div className="foot">

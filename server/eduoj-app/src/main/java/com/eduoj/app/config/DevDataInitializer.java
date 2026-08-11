@@ -30,6 +30,7 @@ public class DevDataInitializer implements CommandLineRunner {
     private final ProblemMapper problemMapper;
     private final TestcaseService testcaseService;
     private final PasswordEncoder passwordEncoder;
+    private final com.eduoj.problem.service.TagService tagService;
 
     @Value("${eduoj.dev.super-password:admin123}")
     private String password;
@@ -37,8 +38,10 @@ public class DevDataInitializer implements CommandLineRunner {
     @Override
     public void run(String... args) {
         seedUsers();
-        seedProblems();
-        ensureSeedTestcases();
+        // 2026-08-06: 数据库已合并为单基线并清空业务数据，仅保留 4 个出厂账号；
+        // 种子题目/测试数据停用（seedProblems/ensureSeedTestcases），避免启动时重建演示数据。
+        // seedProblems();
+        // ensureSeedTestcases();
     }
 
     private void seedUsers() {
@@ -51,17 +54,22 @@ public class DevDataInitializer implements CommandLineRunner {
         };
         for (Object[] u : users) {
             String username = (String) u[0];
-            if (userMapper.exists(new LambdaQueryWrapper<UserEntity>().eq(UserEntity::getUsername, username))) continue;
+            String email = username + "@campus.edu.cn";
+            String role = (String) u[5];
+            String studentNo = "USER".equals(role) ? username : null;
+            if (findSeedUser(username, email, studentNo) != null) {
+                log.info("dev 账号已存在，跳过创建:{} ({})", username, role);
+                continue;
+            }
             UserEntity e = new UserEntity();
             e.setUsername(username);
             e.setHandle((String) u[1]);
             e.setRealName((String) u[2]);
             e.setAvatarText((String) u[3]);
-            e.setEmail(username + "@campus.edu.cn");
-            String role = (String) u[5];
+            e.setEmail(email);
             if ("USER".equals(role)) {
                 e.setClassName((String) u[4]);
-                e.setStudentNo(username);
+                e.setStudentNo(studentNo);
             } else {
                 e.setDepartment((String) u[4]);
             }
@@ -76,6 +84,18 @@ public class DevDataInitializer implements CommandLineRunner {
             userMapper.insert(e);
             log.info("dev 账号已创建:{} / {} ({})", username, password, role);
         }
+    }
+
+    private UserEntity findSeedUser(String username, String email, String studentNo) {
+        LambdaQueryWrapper<UserEntity> query = new LambdaQueryWrapper<UserEntity>()
+                .eq(UserEntity::getUsername, username)
+                .or()
+                .eq(UserEntity::getEmail, email);
+        if (studentNo != null && !studentNo.isBlank()) {
+            query.or().eq(UserEntity::getStudentNo, studentNo);
+        }
+        query.last("LIMIT 1");
+        return userMapper.selectOne(query);
     }
 
     private void seedProblems() {
@@ -134,7 +154,7 @@ public class DevDataInitializer implements CommandLineRunner {
             e.setCreatorId(seedOwnerId);
             @SuppressWarnings("unchecked")
             List<String> tags = (List<String>) p[5];
-            e.setTags(tags);
+            e.setTagIds(tagService.seedTagIds(tags));
             e.setKnowledgeTag(tags.isEmpty() ? null : tags.get(0));
             e.setSource((String) p[6]);
             e.setPracticeMode("acm");

@@ -360,9 +360,10 @@ const ProblemEditorImpl = ({
           id = createdRef?.problemId ?? lastProblem?.problemId ?? null;
           if (!id) throw new Error('比赛题创建成功但未返回题目 ID');
         } else {
+          // 普通题库（asset）新建：一步传完整 payload（含 practiceMode/testcaseId/题面），
+          // 后端 create 已支持完整字段——避免 create 壳 + update 补的两步不一致
           const created = await api.createProblem({
-            title: payload.title as string,
-            displayIndex: form.displayIndex,
+            ...payload,
             kind: createContext?.kind ?? 'asset',
             manageScope,
             sourceContextType: createContext?.sourceContextType,
@@ -372,7 +373,12 @@ const ProblemEditorImpl = ({
         }
       }
       if (!id) throw new Error('题目已创建，但未找到题目 ID');
-      await api.updateProblem(id, payload);
+      // 编辑已有题、或比赛/作业·考试内新建（create 只建壳拿 id）需要 update 填完整内容；
+      // 普通 asset 新建已一步完成，不再重复 update（否则 practiceMode 等"创建期定案"字段会撞校验）。
+      const plainAssetCreate = !problemId && createContext?.kind !== 'context';
+      if (!plainAssetCreate) {
+        await api.updateProblem(id, payload);
+      }
       if (createContext?.sourceContextType === 'contest' && createContext.sourceContextId) {
         await api.updateContestProblem(createContext.sourceContextId, id, {
           label: (form.displayIndex.trim() || createContext.displayIndex || '').toUpperCase() || undefined,

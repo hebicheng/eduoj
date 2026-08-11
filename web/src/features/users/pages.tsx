@@ -19,7 +19,6 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../shared/api';
 import { FilterSelect } from '../../shared/components/FilterSelect';
-import { SelectMenu } from '../../shared/components/SelectMenu';
 import { Badge, Button, Card, CardHeader, ConfirmDialog, Modal, Pagination, SearchBox } from '../../shared/ui';
 import type { Role, User, UserImportItem } from '../../shared/types';
 
@@ -50,8 +49,61 @@ const AVATAR_BG: Record<string, string> = {
   teacher: 'linear-gradient(135deg,#34a3f5,#2f6feb)',
   user: 'linear-gradient(135deg,#8b95a3,#5a6472)',
 };
-const STATUS_DOT: Record<string, string> = { active: 'on', pending: 'off', disabled: 'ban', locked: 'ban' };
-const STATUS_LABEL: Record<string, string> = { active: '活跃', pending: '未激活', disabled: '已封禁', locked: '已锁定' };
+const STATUS_DOT: Record<string, string> = { active: 'on', pending: 'off', inactive: 'off', disabled: 'ban', locked: 'ban' };
+const STATUS_LABEL: Record<string, string> = { active: '活跃', pending: '待审核', inactive: '未激活', disabled: '已封禁', locked: '已锁定' };
+
+const ROLE_OPTIONS: Array<{ value: Role; label: string }> = [
+  { value: 'user', label: '学生' },
+  { value: 'teacher', label: '教师' },
+  { value: 'admin', label: '管理员' },
+  { value: 'super', label: '超级管理员' },
+];
+
+/**
+ * 角色多选（有序 chips，符合项目 segmented 风格）：
+ * - 主角色 = 第一个勾选（仅用于展示/登录落地页，权限取并集）；
+ * - 勾超管 → 折叠为仅超管，且教师/管理员/学生均不可再选（超管独立，其余必禁用）；
+ * - 勾任一管理角色 → 自动取消学生（学生是公共基础，冗余）。
+ */
+function RoleMultiSelect({ value, onChange }: { value: Role[]; onChange: (roles: Role[]) => void }) {
+  const hasStaff = value.some((v) => v !== 'user');
+  const superSelected = value.includes('super');
+  const toggle = (r: Role) => {
+    if (r === 'super') {
+      onChange(superSelected ? ['user'] : ['super']);
+      return;
+    }
+    if (superSelected) return; // 已选超管：教师/管理员/学生均不可选
+    if (r === 'user') {
+      if (hasStaff) return;
+      onChange(value.includes('user') ? [] : ['user']);
+      return;
+    }
+    const next = value.includes(r)
+      ? value.filter((v) => v !== r)
+      : [...value.filter((v) => v !== 'user'), r];
+    onChange(next.length ? next : ['user']);
+  };
+  return (
+    <div className="segmented role-multi-select">
+      {ROLE_OPTIONS.map((opt) => {
+        const active = value.includes(opt.value);
+        const disabled = opt.value !== 'super' && (superSelected || (opt.value === 'user' && hasStaff));
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            className={active ? 'active' : ''}
+            disabled={disabled}
+            onClick={() => toggle(opt.value)}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 const fmtDate = (iso?: string) => (iso ? iso.slice(0, 10) : '-');
 
@@ -151,14 +203,14 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
     else setPage(1);
   };
 
-  const createOne = async (values: { realName: string; studentNo?: string; email?: string; role: Role; className?: string; password?: string }) => {
+  const createOne = async (values: { realName: string; studentNo?: string; email?: string; roles: Role[]; className?: string; password?: string }) => {
     try {
       await api.createUser({
         username: values.studentNo || `u${Date.now()}`,
         realName: values.realName,
         studentNo: values.studentNo || undefined,
         email: values.email || undefined,
-        role: values.role,
+        roles: values.roles,
         className: values.className || undefined,
         password: values.password,
       });
@@ -295,16 +347,26 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
               <tr key={target.id}>
                 <td>
                   <div className="user-cell">
-                    <span className="avatar sm" style={{ background: AVATAR_BG[target.role] ?? AVATAR_BG.user }}>
-                      {(target.realName || target.username).slice(0, 1)}
-                    </span>
+                    {target.avatarUrl ? (
+                      <span className="avatar sm img"><img src={target.avatarUrl} alt="" /></span>
+                    ) : (
+                      <span className="avatar sm" style={{ background: AVATAR_BG[target.role] ?? AVATAR_BG.user }}>
+                        {(target.realName || target.username).slice(0, 1)}
+                      </span>
+                    )}
                     <span className="meta">
                       <b>{target.realName}</b>
                       <small>{target.studentNo || target.username}</small>
                     </span>
                   </div>
                 </td>
-                <td><Badge tone={ROLE_TONE[target.role] ?? 'gray'}>{ROLE_ICON[target.role]}{ROLE_LABEL[target.role] ?? target.role}</Badge></td>
+                <td>
+                  <div className="flex gap-4" style={{ flexWrap: 'wrap', rowGap: 4 }}>
+                    {(target.roles?.length ? target.roles : [target.role]).map((r) => (
+                      <Badge key={r} tone={ROLE_TONE[r] ?? 'gray'}>{ROLE_ICON[r]}{ROLE_LABEL[r] ?? r}</Badge>
+                    ))}
+                  </div>
+                </td>
                 <td style={{ maxWidth: 140 }}><span className="td-ellipsis">{target.className || target.department || '-'}</span></td>
                 <td><span className={`status-dot ${STATUS_DOT[target.status] ?? 'off'}`} /><span className="t-sm">{STATUS_LABEL[target.status] ?? target.status}</span></td>
                 <td className="num muted tabnum">{fmtDate(target.registeredAt)}</td>
@@ -436,13 +498,13 @@ function Metric({ icon, label, value }: { icon: React.ReactNode; label: string; 
 
 /** 快速添加表单（添加用户 Modal 内，项目 form-field 风格） */
 function QuickAddForm({ onSubmit, submitLabel }: {
-  onSubmit: (values: { realName: string; studentNo?: string; email?: string; role: Role; className?: string; password?: string }) => void;
+  onSubmit: (values: { realName: string; studentNo?: string; email?: string; roles: Role[]; className?: string; password?: string }) => void;
   submitLabel: string;
 }) {
   const [realName, setRealName] = useState('');
   const [studentNo, setStudentNo] = useState('');
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState<Role>('user');
+  const [roles, setRoles] = useState<Role[]>(['user']);
   const [className, setClassName] = useState('');
   const [password, setPassword] = useState('');
 
@@ -454,7 +516,7 @@ function QuickAddForm({ onSubmit, submitLabel }: {
         realName: realName.trim(),
         studentNo: studentNo.trim() || undefined,
         email: email.trim() || undefined,
-        role,
+        roles,
         className: className.trim() || undefined,
         password: password || undefined,
       });
@@ -470,12 +532,8 @@ function QuickAddForm({ onSubmit, submitLabel }: {
       <div className="form-2col">
         <div className="form-field">
           <label>角色</label>
-          <SelectMenu value={role} onChange={setRole} options={[
-            { value: 'user', label: '学生' },
-            { value: 'teacher', label: '教师' },
-            { value: 'admin', label: '管理员' },
-            { value: 'super', label: '超级管理员' },
-          ]} />
+          <RoleMultiSelect value={roles} onChange={setRoles} />
+          <p className="muted t-xs" style={{ marginTop: 6 }}>主角色：{ROLE_LABEL[roles[0]] ?? '学生'}（可多选，第一个为主；勾超管自动收起其他，管理角色会去掉学生）</p>
         </div>
         <div className="form-field"><label>所属班级/院系</label><input className="input" placeholder="如 计算机2301" value={className} onChange={(e) => setClassName(e.target.value)} /></div>
       </div>
@@ -494,18 +552,21 @@ function EditForm({ target, currentUserId, toast, onChanged, onResetPassword, on
   const [email, setEmail] = useState(target.email ?? '');
   const [className, setClassName] = useState(target.className ?? '');
   const [department, setDepartment] = useState(target.department ?? '');
-  const [role, setRole] = useState<Role>(target.role);
+  const [roles, setRoles] = useState<Role[]>(() =>
+    target.roles?.length ? [...target.roles] : [target.role],
+  );
   const [saving, setSaving] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmDisable, setConfirmDisable] = useState(false);
 
   // 超管账号与当前登录账号不可在前端禁用（后端同样有保护）
-  const isSuper = target.role === 'super';
+  const isSuper = (target.roles ?? []).includes('super');
   const isSelf = target.id === currentUserId;
   const canToggleDisable = !isSuper && !isSelf;
   // 字段级 dirty：资料或角色任一变化即视为有修改
   const profileChanged = realName !== target.realName || email !== (target.email ?? '') || className !== (target.className ?? '') || department !== (target.department ?? '');
-  const roleChanged = role !== target.role;
+  const initialRoles = target.roles?.length ? [...target.roles] : [target.role];
+  const roleChanged = roles.length !== initialRoles.length || roles.some((r, i) => r !== initialRoles[i]);
   const dirty = profileChanged || roleChanged;
 
   useEffect(() => {
@@ -520,19 +581,30 @@ function EditForm({ target, currentUserId, toast, onChanged, onResetPassword, on
         onChanged(await api.updateUser(target.id, { realName, email, className, department }));
       }
       if (roleChanged) {
-        onChanged(await api.assignRole(target.id, role));
+        onChanged(await api.assignRole(target.id, roles));
       }
       toast('success', '已保存');
-    } catch {
-      toast('error', '保存失败');
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : '保存失败');
     } finally {
       setSaving(false);
     }
   };
 
-  const toggleDisable = async () => {
+  // 状态操作：active→禁用；disabled→启用；inactive/pending→激活（管理员代激活）
+  const statusAction = target.status === 'disabled' ? 'enable'
+    : target.status === 'inactive' || target.status === 'pending' ? 'activate'
+    : 'disable';
+  const runStatusAction = async () => {
     try {
-      const disabled = target.status !== 'disabled';
+      if (statusAction === 'activate') {
+        const updated = await api.activateUser(target.id);
+        toast('success', '账号已激活');
+        setConfirmDisable(false);
+        onChanged(updated);
+        return;
+      }
+      const disabled = statusAction === 'disable';
       const updated = await api.disableUser(target.id, disabled);
       toast('success', disabled ? '账号已禁用' : '账号已启用');
       setConfirmDisable(false);
@@ -548,9 +620,13 @@ function EditForm({ target, currentUserId, toast, onChanged, onResetPassword, on
     <div className="edit-form">
       {/* 目标用户信息条（紧凑） */}
       <div className="flex items-center gap-10">
-        <span className="avatar sm" style={{ background: AVATAR_BG[target.role] ?? AVATAR_BG.user }}>
-          {(target.realName || target.username).slice(0, 1)}
-        </span>
+        {target.avatarUrl ? (
+          <span className="avatar sm img"><img src={target.avatarUrl} alt="" /></span>
+        ) : (
+          <span className="avatar sm" style={{ background: AVATAR_BG[target.role] ?? AVATAR_BG.user }}>
+            {(target.realName || target.username).slice(0, 1)}
+          </span>
+        )}
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="flex items-center gap-8">
             <b className="t-sm">{target.realName}</b>
@@ -573,12 +649,14 @@ function EditForm({ target, currentUserId, toast, onChanged, onResetPassword, on
       </div>
       <div className="form-field">
         <label>角色</label>
-        <SelectMenu value={role} onChange={setRole} disabled={isSelf} options={[
-          { value: 'user', label: '学生' },
-          { value: 'teacher', label: '教师' },
-          { value: 'admin', label: '管理员' },
-          { value: 'super', label: '超级管理员' },
-        ]} />
+        {isSelf ? (
+          <div className="flex gap-6" style={{ flexWrap: 'wrap' }}>
+            {roles.map((r) => <Badge key={r} tone={ROLE_TONE[r] ?? 'gray'}>{ROLE_ICON[r]}{ROLE_LABEL[r] ?? r}</Badge>)}
+          </div>
+        ) : (
+          <RoleMultiSelect value={roles} onChange={setRoles} />
+        )}
+        {!isSelf ? <p className="muted t-xs" style={{ marginTop: 6 }}>主角色：{ROLE_LABEL[roles[0]] ?? '学生'}（可多选，第一个为主；勾超管自动收起其他，管理角色会去掉学生）</p> : null}
       </div>
 
       {/* 操作（edit-form gap 16 分隔；底部留足间距不贴边） */}
@@ -586,9 +664,10 @@ function EditForm({ target, currentUserId, toast, onChanged, onResetPassword, on
         <Button className="btn-primary btn-sm" icon={<UserCog />} disabled={saving || !dirty} onClick={save}>保存修改</Button>
         <Button className="btn-ghost btn-sm" icon={<KeyRound />} onClick={() => setConfirmReset(true)}>重置密码</Button>
         {canToggleDisable ? (
-          <Button className="btn-ghost btn-sm" icon={target.status === 'disabled' ? <ShieldCheck /> : <Users />}
+          <Button className="btn-ghost btn-sm"
+            icon={statusAction === 'activate' ? <UserCheck /> : statusAction === 'enable' ? <ShieldCheck /> : <Users />}
             onClick={() => setConfirmDisable(true)}>
-            {target.status === 'disabled' ? '启用账号' : '禁用账号'}
+            {statusAction === 'activate' ? '激活账号' : statusAction === 'enable' ? '启用账号' : '禁用账号'}
           </Button>
         ) : null}
       </div>
@@ -603,14 +682,16 @@ function EditForm({ target, currentUserId, toast, onChanged, onResetPassword, on
       />
       <ConfirmDialog
         open={confirmDisable}
-        title={target.status === 'disabled' ? '启用账号' : '禁用账号'}
-        detail={target.status === 'disabled'
-          ? `启用后「${target.realName}」可正常登录。`
-          : `禁用后「${target.realName}」将无法登录，历史提交与成绩保留。`}
-        danger={target.status !== 'disabled'}
-        confirmText={target.status === 'disabled' ? '确认启用' : '确认禁用'}
+        title={statusAction === 'activate' ? '激活账号' : statusAction === 'enable' ? '启用账号' : '禁用账号'}
+        detail={statusAction === 'activate'
+          ? `将激活「${target.realName}」的账号，激活后可直接登录。`
+          : statusAction === 'enable'
+            ? `启用后「${target.realName}」可正常登录。`
+            : `禁用后「${target.realName}」将无法登录，历史提交与成绩保留。`}
+        danger={statusAction === 'disable'}
+        confirmText={statusAction === 'activate' ? '确认激活' : statusAction === 'enable' ? '确认启用' : '确认禁用'}
         onCancel={() => setConfirmDisable(false)}
-        onConfirm={toggleDisable}
+        onConfirm={runStatusAction}
       />
     </div>
   );

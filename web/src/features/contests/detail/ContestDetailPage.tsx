@@ -1,5 +1,6 @@
 import { contestIsFrozen } from '../components/contestManageCells';
 import {
+  Balloon,
   BarChart3,
   Calendar,
   History,
@@ -18,19 +19,21 @@ import { api } from '../../../shared/api';
 import { navigate } from '../../../shared/lib/router';
 import { normalizeProblemIdLike } from '../../../shared/lib/problemIdentity';
 import { Button, EmptyState, Modal } from '../../../shared/ui';
-import type { Contest, ContestAnnouncement, ContestClarification, ContestProblemListItem, Submission, User } from '../../../shared/types';
+import type { Contest, ContestAnnouncement, ContestBalloonConfig, ContestClarification, ContestProblemListItem, ContestRollboard, Submission, User } from '../../../shared/types';
 import { contestProblemHref, formatCountdown, formatContestPeriod } from '../utils/contest';
-import { mapStandingBoard } from '../utils/standings';
+import { mapProblemStats, mapStandingBoard } from '../utils/standings';
 import type { ContestStandingBoard } from '../../../shared/types';
 import { AnnouncementsTab } from './components/AnnouncementsTab';
 import { ClarificationsTab } from './components/ClarificationsTab';
+import { ContestToolsTab } from './components/ContestToolsTab';
 import { OverviewTab } from './components/OverviewTab';
 import { ProblemsTab } from './components/ProblemsTab';
+import { RollingBoard } from './components/RollingBoard';
 import { StandingTab } from './components/StandingTab';
 import { SubmissionsTab } from './components/SubmissionsTab';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
-type Tab = 'overview' | 'problems' | 'standing' | 'submissions' | 'announcements' | 'clarifications' | 'proctor';
+type Tab = 'overview' | 'problems' | 'standing' | 'submissions' | 'announcements' | 'clarifications' | 'proctor' | 'tools';
 type SubmissionQuery = { pageNo: number; pageSize: number; problemId?: string; verdict?: string; keyword?: string; scope?: 'official' | 'admin_test' };
 
 const EXAM_EVENT_COPY: Record<string, { title: string; description: string; risk?: boolean }> = {
@@ -65,7 +68,7 @@ function examEventDetail(detail?: Record<string, unknown>) {
 function tabFromLocation(): Tab {
   const requested = new URLSearchParams(window.location.search).get('tab');
   return requested === 'problems' || requested === 'standing' || requested === 'submissions' || requested === 'proctor'
-    || requested === 'announcements' || requested === 'clarifications'
+    || requested === 'announcements' || requested === 'clarifications' || requested === 'tools'
     ? requested
     : 'overview';
 }
@@ -115,6 +118,8 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
 
   const [announcements, setAnnouncements] = useState<ContestAnnouncement[]>([]);
   const [clarifications, setClarifications] = useState<ContestClarification[]>([]);
+  /** ACM 气球配置（独立接口；驱动榜单题头颜色） */
+  const [balloonConfig, setBalloonConfig] = useState<ContestBalloonConfig | null>(null);
   const [pwdOpen, setPwdOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -125,6 +130,9 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
   // P1-5（docs/19）：榜单加载失败与"真无榜"区分，避免失败被伪装成"暂无榜单"
   const [standingError, setStandingError] = useState(false);
   const [includeVirtual, setIncludeVirtual] = useState(false);
+  const [rollboardOpen, setRollboardOpen] = useState(false);
+  const [rollboardData, setRollboardData] = useState<ContestRollboard | null>(null);
+  const [rollboardLoading, setRollboardLoading] = useState(false);
   const [proctorRows, setProctorRows] = useState<Array<Record<string, unknown>>>([]);
   const [proctorSummary, setProctorSummary] = useState<Record<string, number>>({});
   const [proctorCandidateId, setProctorCandidateId] = useState<string | null>(null);
@@ -170,6 +178,17 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
     if (contestRef.current?.access?.canViewContent) api.listContestProblems(contestId).then(setContestProblems).catch(() => setContestProblems([]));
   }, [contestId]);
 
+  // ACM 气球配置（独立接口）：驱动榜单题头颜色；无权限/未参赛时静默不展示
+  const loadBalloonConfig = useCallback(() => {
+    if (!contestRef.current?.access?.canViewContent) {
+      setBalloonConfig(null);
+      return;
+    }
+    api.getContestBalloonConfig(contestId)
+      .then(setBalloonConfig)
+      .catch(() => setBalloonConfig(null));
+  }, [contestId]);
+
   const loadStandings = useCallback(() => {
     if (!contestRef.current?.access?.canViewContent) {
       setStandingBoard(null);
@@ -188,6 +207,18 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
       })
       .finally(() => setStandingLoading(false));
   }, [contestId, includeVirtual]);
+
+  // 打开全屏滚榜：拉取滚榜数据（封榜时刻榜单 + 封榜后提交聚合）
+  const openRollboard = useCallback(() => {
+    setRollboardLoading(true);
+    api.getContestRollboard(contestId)
+      .then((data) => {
+        setRollboardData(data);
+        setRollboardOpen(true);
+      })
+      .catch((error) => toast('error', error instanceof Error ? error.message : '滚榜数据加载失败'))
+      .finally(() => setRollboardLoading(false));
+  }, [contestId, toast]);
 
   useEffect(() => {
     if (tab !== 'proctor' || !contest?.examMode || !effectiveAccessRef.current?.canManage) return;
@@ -233,8 +264,11 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
   // 题目列表：可看内容即加载（不依赖当前 tab），保证首次进入总览/题目 tab 时题目数不为 0；
   // 题目 tab 内的定时刷新由下方 20s 轮询负责，切 tab 到题目时 activateTab 也会主动刷新。
   useEffect(() => {
-    if (contest?.access?.canViewContent) refreshContestProblems();
-  }, [contest?.access?.canViewContent, refreshContestProblems]);
+    if (contest?.access?.canViewContent) {
+      refreshContestProblems();
+      void loadBalloonConfig();
+    }
+  }, [contest?.access?.canViewContent, loadBalloonConfig, refreshContestProblems]);
 
   // 倒计时实时更新:每秒 tick 一次触发重渲染
   useEffect(() => {
@@ -380,6 +414,11 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
         ? '距结束剩余'
         : '比赛状态';
   const frozen = contestIsFrozen(contest);
+  // 滚榜入口条件：管理员 + 比赛已结束 + ACM 赛制 + 已封榜（有冻结快照可揭示）
+  const canRoll = Boolean(effectiveAccess?.canManage)
+    && status === 'ended'
+    && (contest.format === 'ACM' || standingBoard?.format === 'ACM')
+    && frozen;
   // 后端 standings.me 恒为 null（me 由前端按行标记识别），从 rows 里找自己的行
   const boardMe = standingBoard?.rows?.find((row) => row.me) ?? null;
   const myRank = boardMe?.rank ?? null;
@@ -417,26 +456,13 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
   };
 
   const standings = mapStandingBoard(standingBoard, probs.map((item) => ({ label: item.label, problemId: item.problemId })));
-  const firstBy = probs.map((_, i) => {
-    const idx = standings.findIndex((r) => {
-      const c = r.cells[i];
-      return c?.state === 'ac' && Boolean(c.first);
-    });
-    if (idx >= 0) return idx;
-    let best = Infinity;
-    let who = -1;
-    standings.forEach((r, ri) => {
-      const c = r.cells[i];
-      if (c.state === 'ac' && (c.tm ?? 0) < best) { best = c.tm ?? 0; who = ri; }
-    });
-    return who;
-  });
-
-  const solveCount = (i: number) => standings.filter((row) => {
-    const cell = row.cells[i];
-    return cell.state === 'ac' || (cell.state === 'score' && cell.score > 0);
-  }).length;
-
+  // 一血/AC 人数复用后端 problemStats，避免前端 O(rows×problems) 重算
+  const problemStats = mapProblemStats(standingBoard, probs.map((item) => ({ label: item.label, problemId: item.problemId })));
+  const firstBy = problemStats.map((s) => s.firstRowIndex);
+  const solveCount = (i: number) => problemStats[i]?.solvedCount ?? 0;
+  // 榜单题头气球颜色（ACM 配置）：来自独立接口 balloon-config，与榜单数据解耦
+  const balloonColors: Record<string, string> = balloonConfig?.colors ?? {};
+  const showOnBoard = Boolean(balloonConfig?.showOnBoard);
   return (
     <div className={pageFull ? 'contest-fs' : undefined}>
       {pageFull ? (
@@ -520,6 +546,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
               <MessageSquareText />答疑{clarifications.length ? ` · ${clarifications.length}` : ''}
             </button> : null}
             {contest.examMode && effectiveAccess?.canManage ? <button className={tab === 'proctor' ? 'active' : ''} onClick={() => activateTab('proctor')}><Users />考试台</button> : null}
+            {!contest.examMode && effectiveAccess?.canManage && contest.format === 'ACM' ? <button className={tab === 'tools' ? 'active' : ''} onClick={() => activateTab('tools')}><Balloon />工具</button> : null}
           </div>
         )}
 
@@ -630,6 +657,13 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
           </div>
         ) : null}
 
+        {!contentLocked && tab === 'tools' && !contest.examMode && effectiveAccess?.canManage && contest.format === 'ACM' ? (
+          <ContestToolsTab contest={contest} problems={contestProblems} toast={toast} onContestRefresh={() => {
+            refreshContest();
+            void loadBalloonConfig();
+          }} />
+        ) : null}
+
         {!contentLocked && tab === 'standing' && (!contest.examMode || effectiveAccess?.canManage || scoresPublished || (contest.examMode && !contest.competitive?.freeze?.active)) ? (
           status === 'waiting' && !effectiveAccess?.canManage ? (
             <EmptyState title="比赛尚未开始" detail="排行榜将在比赛开始后开放。" />
@@ -651,6 +685,10 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
               format={standingBoard?.format || contest.format}
               includeVirtual={includeVirtual}
               onIncludeVirtualChange={setIncludeVirtual}
+              canRoll={canRoll}
+              onRoll={openRollboard}
+              balloonColors={balloonColors}
+              showOnBoard={showOnBoard}
             />
           )
         ) : null}
@@ -769,6 +807,17 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
         <p className="muted mb-12">该比赛需要口令验证。</p>
         <input className="input" type="password" value={password} placeholder="请输入比赛口令" onChange={(e) => setPassword(e.target.value)} />
       </Modal>
+
+      {rollboardOpen && rollboardData ? (
+        <RollingBoard
+          contestTitle={contest.title}
+          probLabels={probLabels}
+          roll={rollboardData}
+          onClose={() => setRollboardOpen(false)}
+          balloonColors={balloonColors}
+          showOnBoard={showOnBoard}
+        />
+      ) : null}
     </div>
   );
 }

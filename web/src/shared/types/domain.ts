@@ -469,6 +469,11 @@ export interface CompetitiveConfig {
   /** 终榜确认但未结算（如参赛人数不足 2 人），记录原因供管理端提示 */
   ratingSkipped?: boolean;
   ratingSkippedReason?: string;
+  /** ACM 发气球配置：题目颜色映射 + 榜单题头是否显示气球 */
+  balloon?: {
+    colors?: Record<string, string>;
+    showOnBoard?: boolean;
+  };
 }
 
 // v2: 无报名机制,myRegistration 移除;虚拟参赛状态由后端单独接口返回
@@ -496,7 +501,8 @@ export interface ContestListItem {
   id: string;
   slug?: string;
   title: string;
-  description: string;
+  /** 完整介绍仅详情接口返回，列表不下发 */
+  description?: string;
   tagline?: string;
   difficultyHint?: { level: 1 | 2 | 3; text: string };
   format: 'ACM' | 'OI';
@@ -651,6 +657,60 @@ export interface ContestStandingBoard {
   me?: ContestStandingRow | null;
 }
 
+/** 比赛气球配置（独立接口 GET/PATCH /api/contests/{id}/balloon-config） */
+export interface ContestBalloonConfig {
+  /** 每题气球颜色（label -> hex）；未配置的题不包含 */
+  colors: Record<string, string>;
+  /** 榜单题头是否显示气球 */
+  showOnBoard: boolean;
+}
+
+/** 发气球列表条目（ACM 赛制管理工具：每用户每题的首次 AC） */
+export interface ContestBalloon {
+  id?: string | null;            // contest_balloon_deliveries 主键；确认/撤回时定位
+  userId: string;
+  username?: string | null;
+  realName?: string | null;
+  problemId?: string | null;
+  problemLabel: string;
+  color?: string | null;
+  firstBlood: boolean;
+  confirmed: boolean;
+  confirmedBy?: string | null;
+  confirmedAt?: string | null;
+  submittedAt: string;
+}
+
+/** ACM 赛后滚榜数据：封榜时刻榜单 + 封榜后提交聚合（选手 × 题目，按提交时间升序） */
+export interface ContestRollboard {
+  freezeAt?: string | null;
+  startAt?: string | null;
+  format?: 'ACM' | 'OI' | string;
+  penaltyMinutes?: number;
+  /** CE 是否计入罚时（前端揭示计数需保持一致） */
+  ceCountsPenalty?: boolean;
+  /** 题号列（A/B/C...）。mock 演示数据直接下发；真实后端可省略（前端回退用比赛题目推导） */
+  problemLabels?: string[];
+  rows: ContestStandingRow[];
+  reveals: Array<{
+    userId: string;
+    username?: string | null;
+    realName?: string | null;
+    handle?: string | null;
+    problemLabel: string;
+    /** 封榜前该题的错误提交次数（该题最终 AC 时计入罚时） */
+    frozenWrong?: number;
+    /** 该题在封榜前无人 AC 时，本组中最早 AC 的提交即一血（揭示时用于标记 first） */
+    firstBlood?: boolean;
+    submissions: Array<{
+      submissionId: string;
+      verdict?: string | null;
+      /** 相对比赛开始时间的分钟数 */
+      submitMinutes?: number;
+    }>;
+  }>;
+}
+
 export interface ContestAuditLog {
   id: string;
   contestId: string;
@@ -765,8 +825,6 @@ export interface SubmissionSummary {
   accepted: number;
   acceptanceRate: number;
   today: number;
-  thisMonth: number;
-  pending: number;
 }
 
 export interface RunResult {
@@ -886,6 +944,10 @@ export interface AssignmentProblem {
   score?: number | null;
   /** 计分模式：acm（全对满分/否则0）| oi（按测试点部分分） */
   practiceMode?: 'acm' | 'oi';
+  /** 别名（教师自定义题名，未设置时回退原题标题） */
+  aliasTitle?: string | null;
+  /** 对学生可见（false = 该题暂不对学生展示） */
+  released?: boolean;
 }
 
 export interface Homework {
@@ -1029,7 +1091,6 @@ export interface SystemData {
   config: SystemConfigGroup;
   /** 最近审计记录（后端 auditView 结构） */
   auditLogs: AuditRecord[];
-  backups: never[];
 }
 
 /** 通用审计日志（后端 audit_logs 表结构） */
@@ -1054,8 +1115,6 @@ export interface AuditLogPage {
 
 export interface UserStats {
   solvedCount: number;
-  triedCount: number;
-  totalSubmissions: number;
   acceptanceRate: number;
   currentStreak: number;
   longestStreak: number;
@@ -1067,13 +1126,6 @@ export interface UserStats {
   yearlySubmissions: number;
   activeDaysPastYear: number;
   peakDailySubmissionsPastYear: number;
-  accepted?: number;
-  avgProgress?: number;
-  avgScore?: number;
-  count?: number;
-  pendingHomeworks?: number;
-  today?: number;
-  total?: number;
 }
 
 export interface UserActivityPoint {

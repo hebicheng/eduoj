@@ -7,6 +7,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.eduoj.common.error.ApiException;
 import com.eduoj.common.error.ErrorCode;
 import com.eduoj.common.security.ContextPolicy;
+import com.eduoj.common.security.ProblemSolveContextResult;
 import com.eduoj.judge.config.JudgeProperties;
 import com.eduoj.judge.service.JudgerClient;
 import com.eduoj.problem.entity.ProblemEntity;
@@ -71,6 +72,10 @@ public class SubmissionService {
     private final JudgeProperties judgeProperties;
     private final ProblemSolveContextResolver contextResolver;
     private final ApplicationEventPublisher eventPublisher;
+    /** 提交记录分类标签（按 tag_ids join 名字） */
+    private final com.eduoj.problem.service.TagService tagService;
+    /** 提交频率限制（06 安全策略：固定窗口 + 指数退避冷却） */
+    private final SubmitRateLimiter submitRateLimiter;
 
     public SubmissionService(SubmissionMapper submissionMapper, ProblemMapper problemMapper,
                               JudgeTaskMapper judgeTaskMapper,
@@ -80,7 +85,9 @@ public class SubmissionService {
                               StreamTicketService streamTicketService,
                               JudgeProperties judgeProperties,
                               ProblemSolveContextResolver contextResolver,
-                              ApplicationEventPublisher eventPublisher) {
+                              ApplicationEventPublisher eventPublisher,
+                              com.eduoj.problem.service.TagService tagService,
+                              SubmitRateLimiter submitRateLimiter) {
         this.submissionMapper = submissionMapper;
         this.problemMapper = problemMapper;
         this.judgeTaskMapper = judgeTaskMapper;
@@ -92,6 +99,8 @@ public class SubmissionService {
         this.judgeProperties = judgeProperties;
         this.contextResolver = contextResolver;
         this.eventPublisher = eventPublisher;
+        this.tagService = tagService;
+        this.submitRateLimiter = submitRateLimiter;
     }
 
 
@@ -108,7 +117,8 @@ public class SubmissionService {
                     e.getScore(),
                     e.getSubmittedAt() == null ? null : e.getSubmittedAt().toString(),
                     e.getJudgedAt() == null ? null : e.getJudgedAt().toString(),
-                    rejudge
+                    rejudge,
+                    e.getContestRunKind()
             ));
         } catch (Exception ex) {
             log.warn("publish SubmissionJudgedEvent failed submissionId={}: {}", e.getId(), ex.getMessage());
@@ -126,6 +136,9 @@ public class SubmissionService {
      * @return {@link AckView}（异步）或 {@link SubmissionView}（blank 同步）
      */
     public Object submit(Long userId, String ip, Map<String, Object> body) {
+        // 0. 提交频率限制（06 安全策略：固定窗口 + 指数退避；超限 429 + Retry-After）
+        submitRateLimiter.checkAndMark(userId);
+
         Integer problemId = parseIntObj(body.get("problemId"));
         String contextType = str(body, "contextType", "public");
         String contextId = str(body, "contextId", null);
@@ -138,27 +151,47 @@ public class SubmissionService {
         if (problem == null) {
             throw ApiException.notFound("题目不存在");
         }
-        ContextPolicy policy = contextResolver.resolveForSolve(userId, problemId, contextType, contextId).getPolicy();
+        ProblemSolveContextResult solveResult = contextResolver.resolveForSolve(userId, problemId, contextType, contextId);
+        ContextPolicy policy = solveResult.getPolicy();
         if (!policy.isCanSubmit()) {
             throw new ApiException(ErrorCode.FORBIDDEN, policy.getRejectReason() == null ? "当前场景不允许提交" : policy.getRejectReason());
         }
+        // 提交次数上限（作业/考试配置 maxSubmissions；null 不限）
+        if (policy.getMaxSubmissions() != null && policy.getMaxSubmissions() > 0
+                && countUserContextSubmissions(userId, problemId, contextType, contextId) >= policy.getMaxSubmissions()) {
+            throw new ApiException(ErrorCode.FORBIDDEN, "已达提交次数上限（" + policy.getMaxSubmissions() + " 次），无法继续提交");
+        }
+        // 作业逾期标记：contextType=homework 且已过截止时间（提交时判定）
+        boolean late = "homework".equals(contextType)
+                && solveResult.getContext() != null
+                && solveResult.getContext().getTimeWindowEnd() != null
+                && OffsetDateTime.now().isAfter(parseIso(solveResult.getContext().getTimeWindowEnd()));
 
         // 2. 生成 ID
         String id = nextId();
 
         // 3. blank 题：服务端直接字符串比对（同步）
         if ("blank".equals(problem.getType())) {
-            SubmissionView submitted = submitBlank(id, userId, problem, contextType, contextId, answer, ip, policy);
+            SubmissionView submitted = submitBlank(id, userId, problem, contextType, contextId, answer, ip, policy, late);
             return maskSubmissionView(submitted, policy.resultVisibilityFor(
                     submitted.submittedAt() == null ? null : submitted.submittedAt().toString()));
         }
 
         // 4. program/function 题
         if (judgeProperties.isAsync()) {
-            return submitProgramAsync(id, userId, problem, contextType, contextId, language, code, ip, policy);
+            return submitProgramAsync(id, userId, problem, contextType, contextId, language, code, ip, policy, late);
         } else {
-            return submitProgram(id, userId, problem, contextType, contextId, language, code, ip, policy);
+            return submitProgram(id, userId, problem, contextType, contextId, language, code, ip, policy, late);
         }
+    }
+
+    /** 用户在指定上下文内对某题的已提交次数（maxSubmissions 校验用） */
+    private long countUserContextSubmissions(Long userId, Integer problemId, String contextType, String contextId) {
+        return submissionMapper.selectCount(new LambdaQueryWrapper<SubmissionEntity>()
+                .eq(SubmissionEntity::getUserId, userId)
+                .eq(SubmissionEntity::getProblemId, problemId)
+                .eq(SubmissionEntity::getContextType, contextType)
+                .eq(contextId != null, SubmissionEntity::getContextId, contextId));
     }
 
     /**
@@ -353,7 +386,7 @@ public class SubmissionService {
     @Transactional
     public AckView submitProgramAsync(String id, Long userId, ProblemEntity problem,
                                        String contextType, String contextId,
-                                       String language, String code, String ip, ContextPolicy policy) {
+                                       String language, String code, String ip, ContextPolicy policy, boolean late) {
         if (code == null || code.isBlank()) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "代码不能为空");
         }
@@ -370,6 +403,7 @@ public class SubmissionService {
         e.setContextType(contextType);
         e.setContextId(contextId);
         applyContestSubmissionKind(e, contextType, policy);
+        e.setLate(late);
         e.setLanguage(language);
         e.setCode(code);
         e.setCodeLength(code.length());
@@ -428,7 +462,7 @@ public class SubmissionService {
 
     private SubmissionView submitBlank(String id, Long userId, ProblemEntity problem,
                                         String contextType, String contextId,
-                                        String answer, String ip, ContextPolicy policy) {
+                                        String answer, String ip, ContextPolicy policy, boolean late) {
         if (answer == null || answer.isBlank()) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "填空题答案不能为空");
         }
@@ -462,6 +496,7 @@ public class SubmissionService {
         e.setContextType(contextType);
         e.setContextId(contextId);
         applyContestSubmissionKind(e, contextType, policy);
+        e.setLate(late);
         e.setAnswer(answer);
         e.setCodeLength(answer.length());
         e.setVerdict(ac ? "AC" : "WA");
@@ -487,7 +522,7 @@ public class SubmissionService {
      */
     private SubmissionView submitProgram(String id, Long userId, ProblemEntity problem,
                                           String contextType, String contextId,
-                                          String language, String code, String ip, ContextPolicy policy) {
+                                          String language, String code, String ip, ContextPolicy policy, boolean late) {
         if (code == null || code.isBlank()) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "代码不能为空");
         }
@@ -505,6 +540,7 @@ public class SubmissionService {
         e.setContextType(contextType);
         e.setContextId(contextId);
         applyContestSubmissionKind(e, contextType, policy);
+        e.setLate(late);
         e.setLanguage(language);
         e.setCode(code);
         e.setCodeLength(code.length());
@@ -843,11 +879,19 @@ public class SubmissionService {
                 && (pidRaw == null || pidRaw.isEmpty());
 
         var w = new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SubmissionEntity>();
-        if (!isPublicGlobal && !canManageAll) {
+        // 权限过滤：
+        //  - 全局公开视图（public 且无上下文/无过滤）：所有人可见
+        //  - 查看自己：完整可见（含课程作业等自己提交）
+        //  - 查看他人（含游客按 userId 查询）：仅公开刷题上下文（contextType=public），防泄露课程作业/私有比赛提交
+        boolean viewingOthers = userIdFilterLong != null && (userId == null || !userIdFilterLong.equals(userId));
+        if (!isPublicGlobal && !canManageAll && !viewingOthers) {
             w.eq(SubmissionEntity::getUserId, userId);
         }
         if (userIdFilterLong != null) {
             w.eq(SubmissionEntity::getUserId, userIdFilterLong);
+            if (viewingOthers && !canManageAll) {
+                w.eq(SubmissionEntity::getContextType, "public");
+            }
         }
         if (contextType != null) w.eq(SubmissionEntity::getContextType, contextType);
         if (contextId != null && !contextId.isEmpty()) w.eq(SubmissionEntity::getContextId, contextId);
@@ -914,6 +958,37 @@ public class SubmissionService {
         return java.util.Map.of("items", items, "total", total, "pageNo", safePageNo, "pageSize", safePageSize);
     }
 
+    /**
+     * 活动提交记录（docs/20 修复）：课程作业/考试提交以 contextType=homework/exam + contextId=assignmentId 落库，
+     * 与活动（contest+activityId）不在同一 contextId——按 contextIds 集合归集查询（比赛/作业/考试都计入）。
+     */
+    public java.util.Map<String, Object> listActivityReadable(Long userId, List<String> contextIds, int pageNo, int pageSize,
+                                                              String verdict, Integer problemId, String keyword, String contestRunKind,
+                                                              OffsetDateTime submittedBefore) {
+        int safePageNo = Math.max(1, pageNo);
+        int safePageSize = Math.max(1, Math.min(100, pageSize));
+        LambdaQueryWrapper<SubmissionEntity> query = new LambdaQueryWrapper<SubmissionEntity>()
+                .in(SubmissionEntity::getContextType, List.of("contest", "homework", "exam"))
+                .in(SubmissionEntity::getContextId, contextIds)
+                .eq(SubmissionEntity::getContestRunKind, contestRunKind);
+        if ("official".equals(contestRunKind)) query.eq(SubmissionEntity::getContestScoreEligible, true);
+        if (submittedBefore != null) query.lt(SubmissionEntity::getSubmittedAt, submittedBefore);
+        if (verdict != null && !verdict.isBlank()) query.eq(SubmissionEntity::getVerdict, verdict);
+        if (problemId != null) query.eq(SubmissionEntity::getProblemId, problemId);
+        if (keyword != null && !keyword.isBlank()) {
+            String match = "%" + keyword.trim().toLowerCase() + "%";
+            query.and(w -> w.apply("LOWER(id) LIKE {0}", match).or().apply("LOWER(language) LIKE {0}", match));
+        }
+        long total = submissionMapper.selectCount(query);
+        query.orderByDesc(SubmissionEntity::getSubmittedAt)
+                .last("LIMIT " + safePageSize + " OFFSET " + ((safePageNo - 1L) * safePageSize));
+        List<SubmissionEntity> entities = submissionMapper.selectList(query);
+        List<SubmissionView> items = SubmissionView.fromBatch(entities, problemMapper).stream()
+                .map(item -> redactContestListing(maskSubmissionView(item, resultVisibilityOf(userId, item))))
+                .toList();
+        return java.util.Map.of("items", items, "total", total, "pageNo", safePageNo, "pageSize", safePageSize);
+    }
+
     public SubmissionSummaryView summary(Long userId, boolean canManageAll, Map<String, String> filter) {
         String scope = filter.getOrDefault("scope", "public");
         String userIdFilter = filter.get("userId");
@@ -933,21 +1008,14 @@ public class SubmissionService {
         List<SubmissionEntity> rows = submissionMapper.selectList(w);
         int total = rows.size();
         int accepted = (int) rows.stream().filter(item -> "AC".equals(item.getVerdict())).count();
-        int pending = (int) rows.stream().filter(item ->
-                "queued".equals(item.getJudgeStatus())
-                        || "compiling".equals(item.getJudgeStatus())
-                        || "running".equals(item.getJudgeStatus())).count();
         OffsetDateTime now = OffsetDateTime.now();
         int today = (int) rows.stream().filter(item -> sameDay(item.getSubmittedAt(), now)).count();
-        int thisMonth = (int) rows.stream().filter(item -> sameMonth(item.getSubmittedAt(), now)).count();
         double acceptanceRate = total == 0 ? 0 : Math.round((accepted * 1000.0) / total) / 10.0;
         return SubmissionSummaryView.builder()
                 .total(total)
                 .accepted(accepted)
                 .acceptanceRate(acceptanceRate)
                 .today(today)
-                .thisMonth(thisMonth)
-                .pending(pending)
                 .build();
     }
 
@@ -981,10 +1049,11 @@ public class SubmissionService {
 
     public List<UserRecommendedProblemView> recommendedProblems(Long userId, int limit) {
         int safeLimit = Math.max(1, Math.min(limit, 12));
+
+        // 1. 全场景已解决：任意上下文中正式提交 AC 过的题，一律不再推荐
         List<Integer> solvedProblemIds = submissionMapper.selectList(new LambdaQueryWrapper<SubmissionEntity>()
                         .select(SubmissionEntity::getProblemId)
                         .eq(SubmissionEntity::getUserId, userId)
-                        .eq(SubmissionEntity::getContextType, "public")
                         .eq(SubmissionEntity::getJudgeStatus, "finished")
                         .eq(SubmissionEntity::getVerdict, "AC")
                         .and(x -> x.eq(SubmissionEntity::getRejudgeRunKind, "submit").or().isNull(SubmissionEntity::getRejudgeRunKind)))
@@ -995,37 +1064,109 @@ public class SubmissionService {
                 .toList();
 
         LinkedHashSet<Integer> candidateIds = new LinkedHashSet<>();
+
+        // 2. 最近尝试（全场景信号，只留题库题）：最近 200 条正式提交中未 AC 的题，
+        //    先筛出题库题（public + published），再按尝试时间先后进候选
         List<SubmissionEntity> recentAttempts = submissionMapper.selectList(new LambdaQueryWrapper<SubmissionEntity>()
                 .eq(SubmissionEntity::getUserId, userId)
-                .eq(SubmissionEntity::getContextType, "public")
                 .and(x -> x.eq(SubmissionEntity::getRejudgeRunKind, "submit").or().isNull(SubmissionEntity::getRejudgeRunKind))
                 .orderByDesc(SubmissionEntity::getSubmittedAt)
-                .last("LIMIT 100"));
+                .last("LIMIT 200"));
+        List<Integer> attemptedIds = new ArrayList<>();
         for (SubmissionEntity row : recentAttempts) {
             Integer problemId = row.getProblemId();
-            if (problemId != null && !solvedProblemIds.contains(problemId)) {
-                candidateIds.add(problemId);
+            if (problemId != null && !solvedProblemIds.contains(problemId) && !attemptedIds.contains(problemId)) {
+                attemptedIds.add(problemId);
             }
-            if (candidateIds.size() >= safeLimit) break;
+        }
+        if (!attemptedIds.isEmpty()) {
+            Map<Integer, ProblemEntity> attemptedProblems = problemMapper.selectList(new LambdaQueryWrapper<ProblemEntity>()
+                            .in(ProblemEntity::getId, attemptedIds)
+                            .eq(ProblemEntity::getVisibility, "public")
+                            .eq(ProblemEntity::getStatus, "published"))
+                    .stream()
+                    .collect(java.util.stream.Collectors.toMap(ProblemEntity::getId, p -> p, (a, b) -> a));
+            for (Integer problemId : attemptedIds) {
+                if (attemptedProblems.containsKey(problemId)) {
+                    candidateIds.add(problemId);
+                    if (candidateIds.size() >= safeLimit) break;
+                }
+            }
         }
 
-        LambdaQueryWrapper<ProblemEntity> popularWrapper = new LambdaQueryWrapper<ProblemEntity>()
-                .eq(ProblemEntity::getVisibility, "public")
-                .eq(ProblemEntity::getStatus, "published")
-                .orderByDesc(ProblemEntity::getSubmissionCount)
-                .orderByAsc(ProblemEntity::getAcceptedCount)
-                .orderByAsc(ProblemEntity::getId)
-                .last("LIMIT " + Math.max(safeLimit * 4, 24));
-        if (!solvedProblemIds.isEmpty()) {
-            popularWrapper.notIn(ProblemEntity::getId, solvedProblemIds);
-        }
-        List<ProblemEntity> popularProblems = problemMapper.selectList(popularWrapper);
-        for (ProblemEntity problem : popularProblems) {
-            if (problem.getId() != null) {
-                candidateIds.add(problem.getId());
+        // 3. 难度画像：最近 50 条 AC 提交对应题目的难度，取最高频难度作为偏好
+        String preferredDifficulty = "mid";
+        List<SubmissionEntity> recentAc = submissionMapper.selectList(new LambdaQueryWrapper<SubmissionEntity>()
+                .eq(SubmissionEntity::getUserId, userId)
+                .eq(SubmissionEntity::getJudgeStatus, "finished")
+                .eq(SubmissionEntity::getVerdict, "AC")
+                .and(x -> x.eq(SubmissionEntity::getRejudgeRunKind, "submit").or().isNull(SubmissionEntity::getRejudgeRunKind))
+                .orderByDesc(SubmissionEntity::getSubmittedAt)
+                .last("LIMIT 50"));
+        if (!recentAc.isEmpty()) {
+            List<Integer> acProblemIds = recentAc.stream()
+                    .map(SubmissionEntity::getProblemId)
+                    .filter(java.util.Objects::nonNull)
+                    .distinct()
+                    .toList();
+            List<ProblemEntity> acProblems = problemMapper.selectList(new LambdaQueryWrapper<ProblemEntity>()
+                    .in(ProblemEntity::getId, acProblemIds));
+            Map<String, Integer> diffCount = new HashMap<>();
+            for (ProblemEntity p : acProblems) {
+                diffCount.merge(nonBlank(p.getDifficulty(), "mid"), 1, Integer::sum);
             }
-            if (candidateIds.size() >= safeLimit) break;
+            preferredDifficulty = diffCount.entrySet().stream()
+                    .max(Map.Entry.comparingByValue())
+                    .map(Map.Entry::getKey)
+                    .orElse("mid");
         }
+
+        // 4. 热度候选（题库题）：优先同难度，再补其他难度
+        if (candidateIds.size() < safeLimit) {
+            LambdaQueryWrapper<ProblemEntity> popularWrapper = new LambdaQueryWrapper<ProblemEntity>()
+                    .eq(ProblemEntity::getVisibility, "public")
+                    .eq(ProblemEntity::getStatus, "published")
+                    .orderByDesc(ProblemEntity::getSubmissionCount)
+                    .orderByAsc(ProblemEntity::getId)
+                    .last("LIMIT " + Math.max(safeLimit * 6, 36));
+            if (!solvedProblemIds.isEmpty()) {
+                popularWrapper.notIn(ProblemEntity::getId, solvedProblemIds);
+            }
+            List<ProblemEntity> popularProblems = problemMapper.selectList(popularWrapper);
+            for (ProblemEntity problem : popularProblems) {
+                if (problem.getId() == null || candidateIds.contains(problem.getId())) continue;
+                if (preferredDifficulty.equals(nonBlank(problem.getDifficulty(), "mid"))) {
+                    candidateIds.add(problem.getId());
+                    if (candidateIds.size() >= safeLimit) break;
+                }
+            }
+            if (candidateIds.size() < safeLimit) {
+                for (ProblemEntity problem : popularProblems) {
+                    if (problem.getId() == null || candidateIds.contains(problem.getId())) continue;
+                    candidateIds.add(problem.getId());
+                    if (candidateIds.size() >= safeLimit) break;
+                }
+            }
+        }
+
+        // 5. 随机兜底：候选仍不足时，从未做过的题库题中随机补足，保证不返回空
+        if (candidateIds.size() < safeLimit) {
+            LambdaQueryWrapper<ProblemEntity> fallbackWrapper = new LambdaQueryWrapper<ProblemEntity>()
+                    .eq(ProblemEntity::getVisibility, "public")
+                    .eq(ProblemEntity::getStatus, "published");
+            if (!solvedProblemIds.isEmpty()) {
+                fallbackWrapper.notIn(ProblemEntity::getId, solvedProblemIds);
+            }
+            if (!candidateIds.isEmpty()) {
+                fallbackWrapper.notIn(ProblemEntity::getId, candidateIds);
+            }
+            List<ProblemEntity> fallbackProblems = problemMapper.selectList(fallbackWrapper
+                    .last("ORDER BY random() LIMIT " + (safeLimit - candidateIds.size())));
+            for (ProblemEntity problem : fallbackProblems) {
+                if (problem.getId() != null) candidateIds.add(problem.getId());
+            }
+        }
+
         if (candidateIds.isEmpty()) return List.of();
 
         Map<Integer, ProblemEntity> problemMap = problemMapper.selectList(new LambdaQueryWrapper<ProblemEntity>()
@@ -1093,6 +1234,16 @@ public class SubmissionService {
         }
     }
 
+    /** 解析 ISO 时间字符串（后端生成，解析失败返回 null 视为未逾期） */
+    private OffsetDateTime parseIso(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return OffsetDateTime.parse(value);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private boolean sameDay(OffsetDateTime value, OffsetDateTime now) {
         if (value == null) return false;
         return value.toLocalDate().equals(now.toLocalDate());
@@ -1110,8 +1261,8 @@ public class SubmissionService {
     }
 
     private String firstTag(ProblemEntity problem) {
-        if (problem.getTags() == null || problem.getTags().isEmpty()) return "练习";
-        String first = problem.getTags().get(0);
+        List<String> names = tagService.namesByIds(problem.getTagIds());
+        String first = names.isEmpty() ? null : names.get(0);
         return first == null || first.isBlank() ? "练习" : first;
     }
 
@@ -1147,7 +1298,18 @@ public class SubmissionService {
         if (userId == null) throw ApiException.forbidden("无权访问该提交");
         if (e.getUserId() != null && e.getUserId().equals(userId)) return;
         if (e.getProblemId() != null && canManageContext(userId, e)) return;
+        // 赛后互看代码：比赛结束 + showOthersCodeAfterEnd 开关开启 + 正式参赛者（policy 按查看者解析）
+        if (e.getProblemId() != null && canViewCodeOthers(userId, e)) return;
         throw ApiException.forbidden("无权访问该提交");
+    }
+
+    private boolean canViewCodeOthers(Long userId, SubmissionEntity e) {
+        try {
+            return contextResolver.resolveForSolve(userId, e.getProblemId(), e.getContextType(), e.getContextId())
+                    .getPolicy().isCanViewCodeOthers();
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private boolean canManageContext(Long userId, SubmissionEntity entity) {
@@ -1225,9 +1387,12 @@ public class SubmissionService {
     }
 
     private void applyContestSubmissionKind(SubmissionEntity submission, String contextType, ContextPolicy policy) {
-        if (!"contest".equalsIgnoreCase(contextType)) return;
-        submission.setContestRunKind(policy.getContestRunKind());
-        submission.setContestScoreEligible(policy.isContestScoreEligible());
+        if (!"contest".equalsIgnoreCase(contextType)
+                && !"homework".equalsIgnoreCase(contextType)
+                && !"exam".equalsIgnoreCase(contextType)) return;
+        // 比赛与作业/考试提交都计入榜单（作业/考试由 course 模块按 assignmentId→activityId 归集）
+        submission.setContestRunKind(policy == null || policy.getContestRunKind() == null ? "official" : policy.getContestRunKind());
+        submission.setContestScoreEligible(policy == null || policy.getContestRunKind() == null ? true : policy.isContestScoreEligible());
     }
 
     private boolean isAdminTestSubmission(SubmissionEntity submission) {

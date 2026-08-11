@@ -33,12 +33,18 @@ public class ContestView {
     private String endAt;
     // v2 移除: requireRegistration / registrationOpenAt / allowLateJoin
     private Integer participants;
+    /** 题目总数（题单引用数；未开始/无查看权限时也返回，仅展示数量不泄露题目内容） */
+    private Integer problemCount;
     private List<ContestProblemRefView> problems;
     private List<String> registeredUserIds;
     private Boolean allowVirtual;
     private Boolean rated;
     private Boolean examMode;
     private Boolean frozen;
+    /** 置顶到列表 Hero（管理端手动设置） */
+    private Boolean pinned;
+    /** 当前用户是否已收藏 */
+    private Boolean favorited;
     private Map<String, Object> competitive;
     // v2 移除 myRegistration(无报名机制)
     private AccessFlags access;
@@ -80,6 +86,7 @@ public class ContestView {
                 .rated(Boolean.TRUE.equals(entity.getRated()))
                 .examMode(Boolean.TRUE.equals(entity.getExamMode()))
                 .frozen(resolveFrozen(entity))
+                .pinned(Boolean.TRUE.equals(entity.getPinned()))
                 .competitive(includeContent ? entity.getCompetitiveConfig() : Collections.emptyMap())
                 .access(access)
                 .createdAt(toIso(entity.getCreatedAt()))
@@ -87,7 +94,7 @@ public class ContestView {
                 .build();
     }
 
-    private static boolean resolveFrozen(ContestEntity entity) {
+    public static boolean resolveFrozen(ContestEntity entity) {
         if (entity == null) return false;
         Map<String, Object> competitive = entity.getCompetitiveConfig();
         if (competitive != null && competitive.get("freeze") instanceof Map<?, ?> freeze) {
@@ -105,11 +112,11 @@ public class ContestView {
         return stored;
     }
 
-    private static String deriveStatus(ContestEntity entity) {
+    public static String deriveStatus(ContestEntity entity) {
         String lifecycle = entity.getLifecycleStatus();
         if ("draft".equals(lifecycle) || "archived".equals(lifecycle)) return lifecycle;
         OffsetDateTime now = OffsetDateTime.now();
-        if (entity.getStartAt() != null && now.isBefore(entity.getStartAt())) return "upcoming";
+        if (entity.getStartAt() != null && now.isBefore(entity.getStartAt())) return "waiting";
         if (entity.getEndAt() != null && !now.isBefore(entity.getEndAt())) return "ended";
         return "running";
     }
@@ -148,6 +155,7 @@ public class ContestView {
         private String problemKind;
         private String problemAssetScope;
         private String problemOwnerType;
+        private String problemPracticeMode;   // acm | oi（作业/考试题单展示计分模式用）
         private Integer originProblemId;
         private String testcaseId;
 
@@ -164,6 +172,7 @@ public class ContestView {
                     .problemKind(problem == null ? null : problem.getKind())
                     .problemAssetScope(problem == null ? null : problem.getAssetScope())
                     .problemOwnerType(problem == null ? null : problem.getOwnerType())
+                    .problemPracticeMode(problem == null ? null : problem.getPracticeMode())
                     .originProblemId(problem == null ? null : problem.getOriginProblemId())
                     .testcaseId(problem == null ? null : problem.getTestcaseId())
                     .build();
@@ -171,4 +180,44 @@ public class ContestView {
     }
 
     public record DifficultyHint(Integer level, String text) {}
+
+    public static ContestView overview(ContestEntity entity,
+                                       AccessFlags access,
+                                       int problemCount,
+                                       boolean includeSecrets) {
+        boolean passwordContest = "password".equals(entity.getVisibility());
+        boolean hasPassword = entity.getPassword() != null && !entity.getPassword().isBlank();
+        return ContestView.builder()
+                .id(entity.getId())
+                .slug(entity.getSlug())
+                .title(entity.getTitle())
+                .description(entity.getDescription())
+                .tagline(entity.getTagline())
+                .difficultyHint(entity.getDifficultyLevel() == null
+                        ? null
+                        : new DifficultyHint(entity.getDifficultyLevel(), entity.getDifficultyText()))
+                .creatorId(entity.getCreatorId() == null ? null : String.valueOf(entity.getCreatorId()))
+                .format(entity.getFormat())
+                .visibility(entity.getVisibility())
+                .hasPassword(includeSecrets ? hasPassword : null)
+                .passwordRequired(passwordContest && hasPassword)
+                .password(includeSecrets ? echoablePassword(entity.getPassword()) : null)
+                .status(deriveStatus(entity))
+                .startAt(toIso(entity.getStartAt()))
+                .endAt(toIso(entity.getEndAt()))
+                .participants(entity.getParticipants() == null ? 0 : entity.getParticipants())
+                .problemCount(problemCount)
+                .problems(Collections.emptyList())
+                .registeredUserIds(Collections.emptyList())
+                .allowVirtual(entity.getAllowVirtual() == null || entity.getAllowVirtual())
+                .rated(Boolean.TRUE.equals(entity.getRated()))
+                .examMode(Boolean.TRUE.equals(entity.getExamMode()))
+                .frozen(resolveFrozen(entity))
+                .pinned(Boolean.TRUE.equals(entity.getPinned()))
+                .competitive(entity.getCompetitiveConfig() == null ? Collections.emptyMap() : entity.getCompetitiveConfig())
+                .access(access)
+                .createdAt(toIso(entity.getCreatedAt()))
+                .updatedAt(toIso(entity.getUpdatedAt()))
+                .build();
+    }
 }

@@ -7,7 +7,7 @@ import java.util.Map;
  * 用户管理列表响应：分页 + 角色计数 + 页头统计（对齐原型 admin-users.html）。
  */
 public record UserListResult(
-        List<UserView> items,
+        List<UserListRow> items,
         long pageNo,
         long pageSize,
         long total,

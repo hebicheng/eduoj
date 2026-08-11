@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 比赛榜单 Redis 缓存(cache-aside,invalidation)。
@@ -115,15 +116,17 @@ public class ContestStandingCache {
         }
     }
 
-    /** 提交终态后:失效 manager 视图(管理员立刻看到新榜);用户视图留给封榜/解封/重算时失效 */
+    /** 提交终态后:同时失效 manager + 用户视图（普通用户不封榜也要实时看到新榜，不再依赖 30s TTL 兜底） */
     public void evictForSubmission(String contestId) {
         try {
-            List<String> keys = new ArrayList<>(2);
+            List<String> keys = new ArrayList<>(4);
             keys.add(key(contestId, false, true));
             keys.add(key(contestId, true, true));
+            keys.add(key(contestId, false, false));
+            keys.add(key(contestId, true, false));
             redis.delete(keys);
         } catch (Exception e) {
-            log.warn("standings cache evict(manager) failed contestId={}: {}", contestId, e.getMessage());
+            log.warn("standings cache evict(submission) failed contestId={}: {}", contestId, e.getMessage());
         }
     }
 
@@ -138,6 +141,18 @@ public class ContestStandingCache {
             redis.delete(keys);
         } catch (Exception e) {
             log.warn("standings cache evict(all) failed contestId={}: {}", contestId, e.getMessage());
+        }
+    }
+
+    /** 比赛删除后:清掉该比赛全部榜单缓存(含冻结快照 key,避免孤儿残留) */
+    public void evictContest(String contestId) {
+        try {
+            Set<String> keys = redis.keys(KEY_PREFIX + contestId + "*");
+            if (keys != null && !keys.isEmpty()) {
+                redis.delete(keys);
+            }
+        } catch (Exception e) {
+            log.warn("standings cache evict(contest) failed contestId={}: {}", contestId, e.getMessage());
         }
     }
 

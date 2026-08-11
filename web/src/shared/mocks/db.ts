@@ -1239,7 +1239,6 @@ export const rules = {
     return {
       config: structuredClone(systemConfig),
       auditLogs: db.auditLogs,
-      backups: [],
     };
   },
 

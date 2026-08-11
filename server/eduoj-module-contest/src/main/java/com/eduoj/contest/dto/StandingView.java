@@ -1,13 +1,21 @@
 package com.eduoj.contest.dto;
 
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
+import lombok.NoArgsConstructor;
 
 import java.util.List;
 import java.util.Map;
 
+/**
+ * 比赛榜单视图（Redis 缓存反序列化依赖无参构造：
+ * 必须显式 @NoArgsConstructor，@Builder 会吞掉默认构造导致 Jackson 反序列化失败）。
+ */
 @Data
 @Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class StandingView {
     private boolean frozen;
     private String freezeAt;
@@ -19,6 +27,8 @@ public class StandingView {
 
     @Data
     @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
     public static class StandingRowView {
         private String userId;
         private String username;
@@ -38,6 +48,8 @@ public class StandingView {
 
     @Data
     @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
     public static class ProblemStatView {
         private String label;
         private String problemId;
@@ -48,6 +60,8 @@ public class StandingView {
 
     @Data
     @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
     public static class FirstBlood {
         private String userId;
         private String userName;

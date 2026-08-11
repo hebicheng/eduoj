@@ -48,26 +48,7 @@ public record SubmissionView(
 
     /** 单条视图 + 题目信息. */
     public static SubmissionView from(SubmissionEntity e, ProblemEntity p) {
-        return new SubmissionView(
-                e.getId(),
-                e.getUserId() == null ? null : String.valueOf(e.getUserId()),
-                e.getProblemId() == null ? null : String.valueOf(e.getProblemId()),
-                p == null ? null : p.getTitle(),
-                p == null ? null : p.getDifficulty(),
-                e.getContextType(),
-                e.getContextId(),
-                e.getLanguage(),
-                null, // code 不随列表返回，单独查
-                e.getVerdict(),
-                e.getScore(),
-                e.getTimeMs(),
-                e.getMemoryKb(),
-                e.getTestcaseResults(),
-                e.getSubmittedAt(),
-                e.getCompileOutput(),
-                e.getJudgeStatus(),
-                e.getJudgedAt()
-        );
+        return build(e, p, true);
     }
 
     /** 含 code 的详情视图(不带 problem — 详情页题目信息来自 envelope). */
@@ -97,6 +78,7 @@ public record SubmissionView(
     /**
      * 列表接口批量构建: 采出本页所有 distinct problemId,单次 IN 查拼装 Map, O(distinct) 次 DB 往返.
      * 比每提交单独查 problem(N+1) 或前端先拉全部 problems 再做 client-side join 都更省网络与内存.
+     * 列表不返回 compileOutput（编译输出常含本地路径/代码片段，属详情级信息，仅详情/本人接口可见）。
      */
     public static List<SubmissionView> fromBatch(List<SubmissionEntity> entities, ProblemMapper pm) {
         if (entities.isEmpty()) return Collections.emptyList();
@@ -108,6 +90,29 @@ public record SubmissionView(
                         .stream().collect(java.util.stream.Collectors.toMap(ProblemEntity::getId, x -> x));
         // 2. 逐个拼装(pmap 中无对应题时填 null — 已被删除的题)
         ProblemEntity placeholder = null;
-        return entities.stream().map(e -> from(e, pmap.getOrDefault(e.getProblemId(), placeholder))).toList();
+        return entities.stream().map(e -> build(e, pmap.getOrDefault(e.getProblemId(), placeholder), false)).toList();
+    }
+
+    private static SubmissionView build(SubmissionEntity e, ProblemEntity p, boolean includeCompileOutput) {
+        return new SubmissionView(
+                e.getId(),
+                e.getUserId() == null ? null : String.valueOf(e.getUserId()),
+                e.getProblemId() == null ? null : String.valueOf(e.getProblemId()),
+                p == null ? null : p.getTitle(),
+                p == null ? null : p.getDifficulty(),
+                e.getContextType(),
+                e.getContextId(),
+                e.getLanguage(),
+                null, // code 不随列表返回，单独查
+                e.getVerdict(),
+                e.getScore(),
+                e.getTimeMs(),
+                e.getMemoryKb(),
+                e.getTestcaseResults(),
+                e.getSubmittedAt(),
+                includeCompileOutput ? e.getCompileOutput() : null,
+                e.getJudgeStatus(),
+                e.getJudgedAt()
+        );
     }
 }

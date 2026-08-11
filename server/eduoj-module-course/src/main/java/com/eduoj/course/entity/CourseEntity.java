@@ -16,6 +16,8 @@ public class CourseEntity {
     private Long id;
 
     private String name;
+    /** 课程简介（简短，用于卡片/侧边信息展示） */
+    private String brief;
     private String description;
     /** 加课码（private 课程凭码加入，等价比赛口令） */
     private String joinCode;
@@ -23,6 +25,10 @@ public class CourseEntity {
     private String visibility;
     /** draft | published | archived */
     private String status;
+    /** 课程封面图 URL（COS course-cover 目录；可复用封面池中其他封面上传记录） */
+    private String coverUrl;
+    /** 对学生隐藏（hidden=true 时学生端列表/详情不可见，管理端仍可见；与 archived 只读可见独立） */
+    private Boolean hidden;
     private Long ownerId;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;

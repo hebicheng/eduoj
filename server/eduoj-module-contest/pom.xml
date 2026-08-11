@@ -16,6 +16,7 @@
     <dependency><groupId>com.eduoj</groupId><artifactId>eduoj-module-problem</artifactId></dependency>
     <dependency><groupId>com.eduoj</groupId><artifactId>eduoj-module-user</artifactId></dependency>
     <dependency><groupId>com.eduoj</groupId><artifactId>eduoj-module-submission</artifactId></dependency>
+    <dependency><groupId>com.eduoj</groupId><artifactId>eduoj-module-favorite</artifactId></dependency>
     <dependency>
       <groupId>com.baomidou</groupId>
       <artifactId>mybatis-plus-spring-boot3-starter</artifactId>

@@ -155,12 +155,12 @@ export function useSubmissionStreaming(opts: {
   }, [subView.finalEvent, activeSubmissionId, user.id, problem?.id, problem?.versionNo, problem?.testcaseVersion, solveMode, contextId, language, placeholderSubmission?.submittedAt, onRefreshSubmissions, onUpsertSubmission]);
 
   /** 提交代码 */
-  const submitCode = useCallback(async () => {
-    if (!problem) return;
+  const submitCode = useCallback(async (): Promise<boolean> => {
+    if (!problem) return false;
     const currentCode = getCode();
     if (problem.type === 'blank' && !currentCode.trim()) {
       toast('error', '请先在作答区填写答案');
-      return;
+      return false;
     }
     setSubmitting(true);
     setRunState('running');
@@ -220,19 +220,21 @@ export function useSubmissionStreaming(opts: {
         onUpsertSubmission?.(placeholder);
         setActiveSubmissionId(ack.targetId!);
         api.getSubmissionCode(ack.targetId!).then(setLastSubmissionCode).catch(() => {});
-      } else {
-        // 同步短路径（如 blank 题）
-        const submission = result as Submission;
-        setRunState(submission.verdict === 'AC' ? 'passed' : 'failed');
-        setLastSubmission(submission);
-        setPlaceholderSubmission(null);
-        api.getSubmissionCode(submission.id).then(setLastSubmissionCode).catch(() => setLastSubmissionCode(null));
-        onRefreshSubmissions();
+        return true;
       }
+      // 同步短路径（如 blank 题）
+      const submission = result as Submission;
+      setRunState(submission.verdict === 'AC' ? 'passed' : 'failed');
+      setLastSubmission(submission);
+      setPlaceholderSubmission(null);
+      api.getSubmissionCode(submission.id).then(setLastSubmissionCode).catch(() => setLastSubmissionCode(null));
+      onRefreshSubmissions();
+      return true;
     } catch (error) {
       setRunState('failed');
       setPlaceholderSubmission(null);
       toast('error', error instanceof Error ? error.message : '提交失败');
+      return false;
     } finally {
       setSubmitting(false);
     }

@@ -6,9 +6,11 @@ import com.eduoj.problem.dto.CommentView;
 import com.eduoj.problem.dto.DiscussionView;
 import com.eduoj.problem.entity.CommentEntity;
 import com.eduoj.problem.entity.DiscussionEntity;
+import com.eduoj.problem.entity.SolutionEntity;
 import com.eduoj.problem.mapper.CommentMapper;
 import com.eduoj.problem.mapper.DiscussionMapper;
 import com.eduoj.problem.mapper.DiscussionVoteMapper;
+import com.eduoj.problem.mapper.SolutionMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -23,6 +25,8 @@ public class DiscussionService {
     private final DiscussionMapper discussionMapper;
     private final CommentMapper commentMapper;
     private final DiscussionVoteMapper voteMapper;
+    private final SolutionMapper solutionMapper;
+    private final com.eduoj.infra.notification.service.NotificationService notificationService;
 
     /** 讨论列表(含作者信息,replyCount/myUpvoted 后置填充) */
     public List<DiscussionView> listDiscussions(Integer problemId, Long userId) {
@@ -99,6 +103,14 @@ public class DiscussionService {
     public void markAdopted(Integer problemId, String discussionId) {
         discussionMapper.clearAdoptedStatus(problemId);
         discussionMapper.updateStatus(discussionId, "adopted");
+        // 通知讨论作者：讨论被采纳为题解
+        DiscussionEntity d = discussionMapper.selectById(discussionId);
+        if (d != null && d.getAuthorId() != null) {
+            notificationService.notify(d.getAuthorId(), "interact",
+                    "你的讨论被采纳为题解",
+                    d.getTitle() == null || d.getTitle().isBlank() ? null : "「" + d.getTitle() + "」已收录为官方题解。",
+                    "/problems/" + problemId, "problem", String.valueOf(problemId), null);
+        }
     }
 
     /** 点赞/取消点赞(幂等 toggle),返回最新计数与状态 */
@@ -117,6 +129,15 @@ public class DiscussionService {
         int newCount = Math.max(0, (d.getUpvoteCount() == null ? 0 : d.getUpvoteCount()) + delta);
         d.setUpvoteCount(newCount);
         discussionMapper.updateById(d);
+        // 点赞通知（仅新增点赞、非本人）；link 精准定位题目讨论 tab 深链
+        if (delta > 0 && d.getAuthorId() != null && !d.getAuthorId().equals(userId)) {
+            String link = d.getProblemId() != null
+                    ? "/problems/" + d.getProblemId() + "?tab=discussion&_anchor=discussion-" + discussionId
+                    : null;
+            notificationService.notify(d.getAuthorId(), "interact",
+                    "有人赞了你的讨论", d.getTitle() == null ? null : "「" + d.getTitle() + "」", link,
+                    "discussion", discussionId, userId);
+        }
         return new VoteResult(newCount, !exists);
     }
 
@@ -137,9 +158,68 @@ public class DiscussionService {
         c.setContentMarkdown(contentMarkdown);
         c.setCreatedAt(OffsetDateTime.now());
         commentMapper.insert(c);
+        // 回复/评论通知（docs/20 P0 修复）：先判断 parentId 是否是一条评论（回复场景，无论挂讨论/题解下都通知被回复者），
+        // 否则按挂载对象通知讨论/题解作者；parentType 兼容单复数（discussion/discussions/solutions/comment），
+        // link 精准定位到题目讨论 tab 深链
+        Long targetAuthor = null;
+        String targetTitle = null;
+        String targetLink = null;
+        String bizId = parentId;
+        CommentEntity pc = commentMapper.selectById(parentId);
+        if (pc != null) {
+            targetAuthor = pc.getAuthorId();
+            targetTitle = "你的评论";
+            targetLink = linkOfCommentParent(pc);
+        } else if ("solutions".equals(parentType)) {
+            SolutionEntity s = solutionMapper.selectById(parentId);
+            if (s != null) {
+                targetAuthor = s.getAuthorId();
+                targetTitle = "你的题解";
+                if (s.getProblemId() != null) {
+                    bizId = String.valueOf(s.getProblemId());
+                    targetLink = "/problems/" + s.getProblemId() + "?tab=discussion";
+                }
+            }
+        } else {
+            // discussion / discussions（评论讨论）
+            DiscussionEntity d = discussionMapper.selectById(parentId);
+            if (d != null) {
+                targetAuthor = d.getAuthorId();
+                targetTitle = d.getTitle();
+                if (d.getProblemId() != null) {
+                    bizId = String.valueOf(d.getProblemId());
+                    targetLink = "/problems/" + d.getProblemId() + "?tab=discussion&_anchor=discussion-" + parentId;
+                }
+            }
+        }
+        if (targetAuthor != null && !targetAuthor.equals(userId)) {
+            notificationService.notify(targetAuthor, "interact",
+                    targetTitle == null || targetTitle.isBlank() ? "有人回复了你" : "有人回复了「" + targetTitle + "」",
+                    null, targetLink, "discussion", bizId, userId);
+        }
         CommentEntity created = commentMapper.selectByIdWithAuthor(id);
         return created != null ? CommentView.from(created) : CommentView.from(c);
     }
 
     public record VoteResult(int upvoteCount, boolean myUpvoted) {}
+
+    /** 评论的跳转定位：回溯其挂载的讨论/题解，取题目讨论 tab 深链（评论挂评论最多两层） */
+    private String linkOfCommentParent(CommentEntity pc) {
+        if (pc == null || pc.getParentId() == null) return null;
+        String pt = pc.getParentType();
+        String pid = pc.getParentId();
+        if ("solutions".equals(pt)) {
+            SolutionEntity s = solutionMapper.selectById(pid);
+            return s != null && s.getProblemId() != null
+                    ? "/problems/" + s.getProblemId() + "?tab=discussion" : null;
+        }
+        if ("comment".equals(pt)) {
+            return linkOfCommentParent(commentMapper.selectById(pid));
+        }
+        // discussions / discussion
+        DiscussionEntity d = discussionMapper.selectById(pid);
+        return d != null && d.getProblemId() != null
+                ? "/problems/" + d.getProblemId() + "?tab=discussion&_anchor=discussion-" + pid
+                : null;
+    }
 }

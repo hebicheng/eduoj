@@ -84,11 +84,12 @@ export function CourseListPage({ user, toast }: { user: User; toast: ToastFn }) 
       setCourses(result.items);
       setTotal(result.total);
       setStatsMap({}); // 分页/搜索变化后重置，仅聚合当前页
-      result.items.forEach((course) => {
-        api.getCourseStats(course.id).then((stats) => {
-          setStatsMap((prev) => ({ ...prev, [course.id]: stats }));
-        }).catch(() => {});
-      });
+      if (result.items.length) {
+        // 批量取统计，避免逐课 N+1
+        api.getCourseStatsBatch(result.items.map((course) => course.id))
+          .then(setStatsMap)
+          .catch(() => {});
+      }
     }).catch(() => toast('error', '课程加载失败'));
   };
   useEffect(() => { load(); }, [user, keyword, page]);

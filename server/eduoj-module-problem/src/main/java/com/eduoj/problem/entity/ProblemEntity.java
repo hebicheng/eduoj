@@ -46,7 +46,7 @@ public class ProblemEntity {
     private String sourceContextId;
 
     @TableField(typeHandler = JacksonTypeHandler.class)
-    private List<String> tags;
+    private List<Long> tagIds;
 
     private String knowledgeTag;
     private String source;
