@@ -122,6 +122,7 @@ export function BasicAssignmentForm({
               minHeight={120}
               maxHeight={480}
               placeholder="补充作业/考试说明、注意事项等，支持 Markdown"
+              toast={toast}
             />
           </div>
         </div>

@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Maximize2, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ContestRollboard } from '../../../../shared/types';
 import { Avatar } from '../../../../shared/ui';
+import { profileHref } from '../../../../shared/lib/router';
 import { BalloonIcon } from '../../components/BalloonIcon';
 import { fmtMin } from '../../utils/contest';
 import {
@@ -320,7 +321,12 @@ function RollRowView({
             <span className={`avatar sm ${row.tone}`}>{row.avatar}</span>
           )}
           <div>
-            <b>{row.name}{row.virtual ? ' · 虚拟' : ''}</b>
+            {profileHref(row.userId) ? (
+              <a className="board-player-name" href={profileHref(row.userId)!}>{row.name}</a>
+            ) : (
+              <b>{row.name}</b>
+            )}
+            {row.virtual ? ' · 虚拟' : ''}
             <small>{row.cls || '—'}</small>
           </div>
         </div>

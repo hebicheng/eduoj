@@ -71,7 +71,7 @@ export function DiscussionPanel(props: {
           <div className="composer-avatar"><span className="avatar sm">{user.avatarText}</span></div>
           <div className="composer-body">
             <input className="input composer-title" placeholder="一句话总结你的想法(可选)" value={title} onChange={(e) => setTitle(e.target.value)} />
-            <MarkdownToolbarEditor value={text} onChange={setText} height={180} minHeight={120} maxHeight={420} />
+            <MarkdownToolbarEditor value={text} onChange={setText} height={180} minHeight={120} maxHeight={420} toast={toast} />
             <div className="composer-footer">
               <span className="composer-hint">支持 Markdown + KaTeX 公式</span>
               <div className="flex gap-6">

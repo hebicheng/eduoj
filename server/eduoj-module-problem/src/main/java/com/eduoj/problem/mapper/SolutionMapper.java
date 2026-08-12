@@ -13,7 +13,7 @@ public interface SolutionMapper extends BaseMapper<SolutionEntity> {
     /** 联 users 表拿作者名+头像,跨模块只读查询例外 */
     @Select("""
             SELECT s.id, s.problem_id, s.author_id, s.content_markdown, s.language, s.created_at, s.updated_at,
-                   u.real_name AS author_name, u.avatar_text AS author_avatar_text
+                   u.real_name AS author_name, u.avatar_text AS author_avatar_text, u.avatar_url AS author_avatar_url
             FROM solutions s
             LEFT JOIN users u ON u.id = s.author_id
             WHERE s.problem_id = #{problemId}

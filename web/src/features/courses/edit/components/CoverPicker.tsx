@@ -31,6 +31,11 @@ export function CoverPicker({ value, onChange, toast }: {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
+    // 与后端 course-cover 上限一致：≤ 5MB
+    if (file.size > 5 * 1024 * 1024) {
+      toast('error', '图片过大，最大 5MB');
+      return;
+    }
     setUploading(true);
     try {
       const res = await api.uploadCourseCover(file);

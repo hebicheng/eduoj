@@ -6,6 +6,7 @@ import { FilterSelect } from './FilterSelect';
 import { hasCapability } from '../auth/policy';
 import { problemHref } from '../../features/problems/utils/routing';
 import { normalizeProblemIdLike, sameProblem } from '../lib/problemIdentity';
+import { profileHref } from '../lib/router';
 
 /**
  * 提交列表表格（比赛 / 作业 / 全站提交中心 共用）。
@@ -228,6 +229,7 @@ export function SubmissionTable(props: {
               const submitterName = submitter?.realName ?? s.userName ?? s.userId;
               const submitterAvatarText = submitter?.avatarText ?? s.userAvatar;
               const submitterAvatarUrl = submitter?.avatarUrl ?? s.avatarUrl;
+              const submitterHref = profileHref(s.userId);
               const isActive = s.judgeStatus === 'queued' || s.judgeStatus === 'compiling' || s.judgeStatus === 'running';
               return (
                 <tr key={s.id} className={`sub-tr ${verdictTone(s.verdict)} ${isActive ? 'active' : ''}`} onClick={() => onRowClick(s)}>
@@ -245,7 +247,9 @@ export function SubmissionTable(props: {
                       <div className="submitter-cell">
                         <Avatar name={submitterName} avatarText={submitterAvatarText} avatarUrl={submitterAvatarUrl} size="sm" />
                         <div className="submitter-info">
-                          <b>{submitterName}</b>
+                          {submitterHref ? (
+                            <a className="submitter-name" href={submitterHref} onClick={(event) => event.stopPropagation()}>{submitterName}</a>
+                          ) : <b>{submitterName}</b>}
                           {submitter?.studentNo ? <small>{submitter.studentNo}</small> : null}
                         </div>
                       </div>

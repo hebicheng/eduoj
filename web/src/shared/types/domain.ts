@@ -323,6 +323,8 @@ export interface Solution {
   authorId: string;
   authorName: string;
   authorAvatarText: string;
+  /** 作者头像图片 URL（后端联查用户表填充；无则回退文字头像） */
+  authorAvatarUrl?: string;
   contentMarkdown: string;
   language?: string;
   createdAt: string;
@@ -336,6 +338,8 @@ export interface Discussion {
   authorId: string;
   authorName: string;
   authorAvatarText: string;
+  /** 作者头像图片 URL（后端联查用户表填充；无则回退文字头像） */
+  authorAvatarUrl?: string;
   title: string;
   contentMarkdown: string;
   upvoteCount: number;
@@ -353,6 +357,8 @@ export interface Comment {
   authorId: string;
   authorName: string;
   authorAvatarText: string;
+  /** 作者头像图片 URL（后端联查用户表填充；无则回退文字头像） */
+  authorAvatarUrl?: string;
   contentMarkdown: string;
   createdAt: string;
 }
@@ -602,12 +608,16 @@ export interface ContestClarification {
   authorId?: string;
   authorName?: string;
   authorAvatar?: string;
+  /** 提问者头像图片 URL（无则回退文字头像） */
+  authorAvatarUrl?: string;
   problemLabel?: string | null;
   title: string;
   contentMd: string;
   replyMd?: string | null;
   replyAuthorId?: string | null;
   replyAuthorName?: string | null;
+  /** 官方回复者头像图片 URL（无则回退文字头像） */
+  replyAuthorAvatarUrl?: string | null;
   repliedAt?: string | null;
   status: 'open' | 'answered' | 'closed' | string;
   hidden?: boolean;

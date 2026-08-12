@@ -3,7 +3,8 @@ import { formatDistanceStrict } from 'date-fns';
 import { zhCN } from 'date-fns/locale';
 import { useState } from 'react';
 import type { Comment } from '../../../shared/types';
-import { Button, MarkdownToolbarEditor, RichText } from '../../../shared/ui';
+import { profileHref } from '../../../shared/lib/router';
+import { Button, Avatar, MarkdownToolbarEditor, RichText } from '../../../shared/ui';
 
 /** 精致评论串(题解/讨论共用):头像 + 内容 + composer */
 export function CommentThread({ comments, onPost, disabled }: {
@@ -24,9 +25,14 @@ export function CommentThread({ comments, onPost, disabled }: {
         <div className="comment-list">
           {comments.map((c) => (
             <div className="comment-item" key={c.id}>
-              <div className="comment-avatar"><span className={`avatar xs g${hashTone(c.authorName)}`}>{c.authorAvatarText || c.authorName.slice(0, 1)}</span></div>
+              <div className="comment-avatar"><Avatar name={c.authorName} avatarText={c.authorAvatarText} avatarUrl={c.authorAvatarUrl} size="xs" /></div>
               <div className="comment-main">
-                <div className="comment-head"><b>{c.authorName}</b><time className="t-xs">{formatDistanceStrict(new Date(c.createdAt), new Date(), { addSuffix: true, locale: zhCN })}</time></div>
+                <div className="comment-head">
+                  {profileHref(c.authorId) ? (
+                    <a className="comment-author" href={profileHref(c.authorId)!}>{c.authorName}</a>
+                  ) : <b>{c.authorName}</b>}
+                  <time className="t-xs">{formatDistanceStrict(new Date(c.createdAt), new Date(), { addSuffix: true, locale: zhCN })}</time>
+                </div>
                 <div className="comment-text"><RichText text={c.contentMarkdown} compact /></div>
               </div>
             </div>
@@ -48,4 +54,3 @@ export function CommentThread({ comments, onPost, disabled }: {
     </div>
   );
 }
-function hashTone(name: string): number { let h = 0; for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 5; return h + 1; }

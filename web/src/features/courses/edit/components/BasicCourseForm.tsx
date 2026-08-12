@@ -50,6 +50,7 @@ export function BasicCourseForm({
               onChange={(v) => setDraft({ ...draft, description: v })}
               placeholder="课程完整介绍、授课安排、考核方式等，学生可在课程详情弹窗中查看（可选）"
               height={140}
+              toast={toast}
             />
           </div>
           <div className="form-field span-2">

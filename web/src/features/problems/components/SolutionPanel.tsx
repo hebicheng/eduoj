@@ -2,6 +2,7 @@ import { Award, MessageSquare, Pencil, Share2, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import type { Solution, User } from '../../../shared/types';
 import { Avatar, Badge, Button, ConfirmDialog, MarkdownToolbarEditor, RichText } from '../../../shared/ui';
+import { profileHref } from '../../../shared/lib/router';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
 
@@ -85,9 +86,11 @@ export function SolutionPanel(props: {
       ) : solution && !editing ? (
         <article id={`solution-${solution.id}`} className="lc-card solution-card">
           <div className="lc-card-hd">
-            <span className={`avatar sm g${hashTone(solution.authorName)}`}>{solution.authorAvatarText || solution.authorName.slice(0, 1)}</span>
+            <Avatar name={solution.authorName} avatarText={solution.authorAvatarText} avatarUrl={solution.authorAvatarUrl} size="sm" />
             <div>
-              <b>{solution.authorName}</b>
+              {profileHref(solution.authorId) ? (
+                <a className="lc-author-name" href={profileHref(solution.authorId)!}>{solution.authorName}</a>
+              ) : <b>{solution.authorName}</b>}
               <small>{solution.language ? `参考语言: ${solution.language}` : '官方题解 · 复杂度分析'}</small>
             </div>
             <div className="sp" />
@@ -110,7 +113,7 @@ export function SolutionPanel(props: {
               <small>正在编辑题解</small>
             </div>
           </div>
-          <MarkdownToolbarEditor value={editContent} onChange={setEditContent} height={240} minHeight={180} maxHeight={520} />
+          <MarkdownToolbarEditor value={editContent} onChange={setEditContent} height={240} minHeight={180} maxHeight={520} toast={toast} />
           <div className="composer-footer">
             <span className="composer-hint">支持 Markdown + KaTeX 公式</span>
             <div className="flex gap-6">
@@ -149,5 +152,3 @@ export function SolutionPanel(props: {
     </div>
   );
 }
-
-function hashTone(name: string): number { let h = 0; for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 5; return h + 1; }

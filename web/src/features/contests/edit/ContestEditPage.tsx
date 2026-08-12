@@ -196,7 +196,7 @@ export function ContestEditPage({ contestId, user, toast, superMode = false }: {
         onChange={setTab}
       />
 
-      {tab === 'basic' ? <BasicContestForm draft={draft} setDraft={setDraft} formatLocked={!isNew} /> : null}
+      {tab === 'basic' ? <BasicContestForm draft={draft} setDraft={setDraft} formatLocked={!isNew} toast={toast} /> : null}
       {tab === 'rules' ? <ContestRulesPanel draft={draft} setDraft={setDraft} contest={contest} onContestChange={syncContest} toast={toast} /> : null}
       {tab === 'problems' ? (
         contest

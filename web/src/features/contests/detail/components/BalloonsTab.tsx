@@ -2,6 +2,7 @@ import { Check, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../../../shared/api';
 import { Avatar, Badge, Button, EmptyState, Pagination } from '../../../../shared/ui';
+import { profileHref } from '../../../../shared/lib/router';
 import { SelectMenu } from '../../../../shared/components/SelectMenu';
 import { BalloonIcon } from '../../components/BalloonIcon';
 import type { Contest, ContestBalloon, ContestProblemListItem } from '../../../../shared/types';
@@ -138,10 +139,16 @@ export function BalloonsTab({ contest, problems, toast }: {
                   <td>
                     <span className="flex items-center gap-8">
                       <Avatar name={balloon.realName || balloon.username || undefined} avatarUrl={balloon.avatarUrl} size="sm" />
-                      <span>{balloon.username || `ID ${balloon.userId}`}</span>
+                      {profileHref(balloon.userId) ? (
+                        <a className="balloon-username" href={profileHref(balloon.userId)!}>{balloon.username || `ID ${balloon.userId}`}</a>
+                      ) : <span>{balloon.username || `ID ${balloon.userId}`}</span>}
                     </span>
                   </td>
-                  <td>{balloon.realName || '—'}</td>
+                  <td>
+                    {profileHref(balloon.userId) ? (
+                      <a className="balloon-username" href={profileHref(balloon.userId)!}>{balloon.realName || '—'}</a>
+                    ) : <span>{balloon.realName || '—'}</span>}
+                  </td>
                   <td>
                     {balloon.color ? (
                       <span className="flex items-center gap-6">

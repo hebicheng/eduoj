@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../shared/api';
+import { profileHref } from '../../shared/lib/router';
 import { FilterSelect } from '../../shared/components/FilterSelect';
 import { Badge, Button, Card, CardHeader, ConfirmDialog, Modal, Pagination, SearchBox } from '../../shared/ui';
 import type { Role, User, UserImportItem } from '../../shared/types';
@@ -391,8 +392,12 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
                       </span>
                     )}
                     <span className="meta">
-                      <b>{target.realName}</b>
-                      <small>{target.username}</small>
+                      {profileHref(target.id) ? (
+                        <a className="user-list-name" href={profileHref(target.id)!}>{target.realName}</a>
+                      ) : <b>{target.realName}</b>}
+                      {profileHref(target.id) ? (
+                        <a className="user-list-username" href={profileHref(target.id)!}>{target.username}</a>
+                      ) : <small>{target.username}</small>}
                     </span>
                   </div>
                 </td>

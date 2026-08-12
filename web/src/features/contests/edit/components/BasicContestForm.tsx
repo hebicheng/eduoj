@@ -8,11 +8,13 @@ export function BasicContestForm({
   draft,
   setDraft,
   formatLocked = false,
+  toast,
 }: {
   draft: ContestDraft;
   setDraft: (draft: ContestDraft) => void;
   formatLocked?: boolean;
   contestId?: string;
+  toast?: (type: 'success' | 'error' | 'info', message: string) => void;
 }) {
   return (
     <div className="flex col gap-16">
@@ -110,6 +112,7 @@ export function BasicContestForm({
               minHeight={160}
               maxHeight={520}
               placeholder="补充赛制说明、注意事项与奖励信息，支持 Markdown"
+              toast={toast}
             />
           </div>
         </div>

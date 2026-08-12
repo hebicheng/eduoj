@@ -165,6 +165,7 @@ export function AnnouncementsTab({
               minHeight={160}
               maxHeight={520}
               placeholder="支持 Markdown、代码块和 KaTeX 公式"
+              toast={toast}
             />
           </label>
           <div className="work-item">

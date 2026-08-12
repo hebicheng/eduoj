@@ -13,12 +13,13 @@ public class SolutionView {
     private String authorId;
     private String authorName;
     private String authorAvatarText;
+    private String authorAvatarUrl;
     private String contentMarkdown;
     private String language;
     private String createdAt;
     private String updatedAt;
 
-    /** 从 entity 组装(联查已带 authorName/avatarText) */
+    /** 从 entity 组装(联查已带 authorName/avatarText/avatarUrl) */
     public static SolutionView from(SolutionEntity e) {
         return SolutionView.builder()
                 .id(e.getId())
@@ -26,6 +27,7 @@ public class SolutionView {
                 .authorId(e.getAuthorId() == null ? null : String.valueOf(e.getAuthorId()))
                 .authorName(e.getAuthorName() != null ? e.getAuthorName() : "EduOJ")
                 .authorAvatarText(e.getAuthorAvatarText() != null ? e.getAuthorAvatarText() : "E")
+                .authorAvatarUrl(e.getAuthorAvatarUrl())
                 .contentMarkdown(e.getContentMarkdown())
                 .language(e.getLanguage())
                 .createdAt(e.getCreatedAt() == null ? null : e.getCreatedAt().toString())

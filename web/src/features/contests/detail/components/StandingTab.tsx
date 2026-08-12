@@ -1,6 +1,7 @@
 import { Expand, Info, Lock, Medal, RefreshCw, Trophy, UserRound } from 'lucide-react';
 import { Avatar, Button, Card, CardHeader, EmptyState, Switch } from '../../../../shared/ui';
 import type { Contest } from '../../../../shared/types';
+import { profileHref } from '../../../../shared/lib/router';
 import { BalloonIcon } from '../../components/BalloonIcon';
 import { BOARD_COL, fmtMin } from '../../utils/contest';
 import type { StandingRow } from '../../utils/standings';
@@ -141,7 +142,12 @@ export function StandingTab({
                           <span className={`avatar sm ${r.tone}`}>{r.avatar}</span>
                         )}
                         <div>
-                          <b>{r.name}{r.virtual ? ' · 虚拟' : ''}</b>
+                          {profileHref(r.id) ? (
+                            <a className="board-player-name" href={profileHref(r.id)!}>{r.name}</a>
+                          ) : (
+                            <b>{r.name}</b>
+                          )}
+                          {r.virtual ? ' · 虚拟' : ''}
                           <small>{r.cls || '—'}</small>
                         </div>
                         {r.me ? <span className="tag-me" style={{ marginLeft: 4 }}><UserRound style={{ width: 12, height: 12 }} />我</span> : null}

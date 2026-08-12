@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Medal, TrendingUp, Trophy, Users } from 'lucide-react';
 import { api } from '../../shared/api';
 import { Avatar, Badge, Card, CardHeader, EmptyState, Pagination } from '../../shared/ui';
+import { profileHref } from '../../shared/lib/router';
 import type { RankingBoard, RankingRow, User } from '../../shared/types';
 
 function tierTone(tier?: string): 'gray' | 'green' | 'brand' | 'purple' | 'orange' {
@@ -128,7 +129,9 @@ export function RankingPage({ user }: { user: User | null }) {
                   <tr key={row.userId} style={user && String(user.id) === String(row.userId) ? { background: 'color-mix(in oklab, var(--brand) 8%, transparent)' } : undefined}>
                     <td className="mono">#{row.rank}</td>
                     <td>
-                      <b>{row.realName || row.username}</b>
+                      {profileHref(row.userId) ? (
+                        <a className="rank-name" href={profileHref(row.userId)!}>{row.realName || row.username}</a>
+                      ) : <b>{row.realName || row.username}</b>}
                       <div className="muted t-xs">{row.className || row.department || tierLabel(row.tier)}</div>
                     </td>
                     <td className="num">
@@ -172,7 +175,9 @@ export function RankingPage({ user }: { user: User | null }) {
                                 <Avatar name={row.realName || row.username} avatarText={row.avatarText} avatarUrl={row.avatarUrl} size={size} />
                                 <span className={`podium-medal ${idx === 0 ? 'g1' : idx === 1 ? 'g2' : 'g3'}`}>{idx + 1}</span>
                               </span>
-                              <b className="podium-name">{row.realName || row.username}</b>
+                              {profileHref(row.userId) ? (
+                                <a className="podium-name" href={profileHref(row.userId)!}>{row.realName || row.username}</a>
+                              ) : <b className="podium-name">{row.realName || row.username}</b>}
                               <span className="podium-score">{isCourse ? `${row.score} 分` : row.score}</span>
                             </>
                           ) : null}
@@ -213,7 +218,9 @@ export function RankingPage({ user }: { user: User | null }) {
                       return (
                         <div key={`m-${row.userId}`} className="movers-item">
                           <Avatar name={row.realName || row.username} avatarText={row.avatarText} avatarUrl={row.avatarUrl} size="sm" />
-                          <span className="sp movers-name">{row.realName || row.username}</span>
+                          {profileHref(row.userId) ? (
+                            <a className="sp movers-name" href={profileHref(row.userId)!}>{row.realName || row.username}</a>
+                          ) : <span className="sp movers-name">{row.realName || row.username}</span>}
                           <span className="movers-bar"><i style={{ width: `${pct}%` }} /></span>
                           <b className="movers-up">+{delta}</b>
                         </div>

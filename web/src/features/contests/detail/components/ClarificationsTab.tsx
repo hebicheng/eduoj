@@ -1,7 +1,9 @@
 import { Eye, EyeOff, Megaphone, MessageSquareText, Reply, Send, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../../../../shared/api';
-import { Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, MarkdownToolbarEditor, Modal, RichText } from '../../../../shared/ui';
+import { profileHref } from '../../../../shared/lib/router';
+import { Badge, Button, Avatar, Card, CardHeader, ConfirmDialog, EmptyState, MarkdownToolbarEditor, Modal, RichText } from '../../../../shared/ui';
+import { SelectMenu } from '../../../../shared/components/SelectMenu';
 import type { Contest, ContestClarification, User } from '../../../../shared/types';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
@@ -129,8 +131,10 @@ export function ClarificationsTab({
           ) : items.map((item) => (
             <div key={item.id} className="card card-pad" style={{ background: 'var(--panel-2)' }}>
               <div className="flex items-center gap-8 wrap">
-                <span className="avatar sm">{item.authorAvatar || '?'}</span>
-                <b>{item.authorName || '选手'}</b>
+                <Avatar name={item.authorName || undefined} avatarText={item.authorAvatar} avatarUrl={item.authorAvatarUrl} size="sm" />
+                {profileHref(item.authorId) ? (
+                  <a className="clar-author" href={profileHref(item.authorId)!}>{item.authorName || '选手'}</a>
+                ) : <b>{item.authorName || '选手'}</b>}
                 {item.problemLabel ? <Badge tone="gray">题 {item.problemLabel}</Badge> : <Badge tone="gray">全局</Badge>}
                 <Badge tone={item.status === 'answered' ? 'ac' : item.status === 'closed' ? 'gray' : 'tle'}>
                   {item.status === 'answered' ? '已回复' : item.status === 'closed' ? '已关闭' : '待回复'}
@@ -143,7 +147,9 @@ export function ClarificationsTab({
               <div className="mt-6"><RichText text={item.contentMd} compact /></div>
               {item.replyMd ? (
                 <div className="mt-12" style={{ borderLeft: '3px solid var(--brand)', paddingLeft: 12 }}>
-                  <div className="muted t-xs mb-4">官方回复 · {item.replyAuthorName || '管理员'}</div>
+                  <div className="muted t-xs mb-4">官方回复 · {profileHref(item.replyAuthorId) ? (
+                    <a className="clar-reply-author" href={profileHref(item.replyAuthorId)!}>{item.replyAuthorName || '管理员'}</a>
+                  ) : (item.replyAuthorName || '管理员')}</div>
                   <RichText text={item.replyMd} compact />
                 </div>
               ) : null}
@@ -208,13 +214,15 @@ export function ClarificationsTab({
         <div className="flex col gap-12">
           <label className="form-field">
             <span>关联题目（可选）</span>
-            <select className="select" value={problemLabel} onChange={(e) => setProblemLabel(e.target.value)}>
-              <option value="">全局问题</option>
-              {labels.map((label) => <option key={label} value={label}>{label}</option>)}
-            </select>
+            <SelectMenu
+              value={problemLabel}
+              onChange={setProblemLabel}
+              options={[{ value: '', label: '全局问题' }, ...labels.map((label) => ({ value: label, label }))]}
+              placeholder="全局问题"
+            />
           </label>
           <label className="form-field"><span>标题</span><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="简要描述你的问题" /></label>
-          <label className="form-field"><span>详情</span><MarkdownToolbarEditor value={contentMd} onChange={setContentMd} height={200} minHeight={150} maxHeight={480} placeholder="请勿泄露具体代码" /></label>
+          <label className="form-field"><span>详情</span><MarkdownToolbarEditor value={contentMd} onChange={setContentMd} height={200} minHeight={150} maxHeight={480} placeholder="请勿泄露具体代码" toast={toast} /></label>
         </div>
       </Modal>
 
@@ -229,7 +237,7 @@ export function ClarificationsTab({
           </>
         )}
       >
-        <MarkdownToolbarEditor value={replyMd} onChange={setReplyMd} height={200} minHeight={150} maxHeight={480} placeholder="官方回复内容" />
+        <MarkdownToolbarEditor value={replyMd} onChange={setReplyMd} height={200} minHeight={150} maxHeight={480} placeholder="官方回复内容" toast={toast} />
       </Modal>
       <ConfirmDialog
         open={Boolean(deleteTarget)}

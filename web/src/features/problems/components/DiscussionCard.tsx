@@ -3,11 +3,11 @@ import { formatDistanceStrict } from 'date-fns';
 import { zhCN } from 'date-fns/locale';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../../shared/api';
+import { profileHref } from '../../../shared/lib/router';
 import type { Comment, Discussion, User } from '../../../shared/types';
-import { ConfirmDialog, MarkdownToolbarEditor, RichText } from '../../../shared/ui';
+import { ConfirmDialog, Avatar, MarkdownToolbarEditor, RichText } from '../../../shared/ui';
 
 /* ── 工具 ── */
-function hashTone(name: string): number { let h = 0; for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 5; return h + 1; }
 const timeAgo = (iso: string) => formatDistanceStrict(new Date(iso), new Date(), { addSuffix: true, locale: zhCN });
 
 /* ── 扁平评论:找出某条评论的"被回复者"名字 ── */
@@ -136,9 +136,11 @@ export function DiscussionCard({
     <article id={`discussion-${discussion.id}`} className={`lc-card discussion-card ${discussion.myUpvoted ? 'is-upvoted' : ''}`}>
       {/* 元信息 */}
       <header className="discussion-meta">
-        <span className={`avatar sm g${hashTone(discussion.authorName)}`}>{discussion.authorAvatarText || discussion.authorName.slice(0, 1)}</span>
+        <Avatar name={discussion.authorName} avatarText={discussion.authorAvatarText} avatarUrl={discussion.authorAvatarUrl} size="sm" />
         <div className="discussion-meta-text">
-          <span className="author">{discussion.authorName}</span>
+          {profileHref(discussion.authorId) ? (
+            <a className="author" href={profileHref(discussion.authorId)!}>{discussion.authorName}</a>
+          ) : <span className="author">{discussion.authorName}</span>}
           <span className="dot-sep">·</span>
           <time className="t-xs" title={discussion.createdAt}>{timeAgo(discussion.createdAt)}</time>
           {isAuthor && <span className="dc-tag-author">作者</span>}
@@ -154,6 +156,7 @@ export function DiscussionCard({
           initialContent={discussion.contentMarkdown}
           onCancel={() => setEditing(false)}
           onSave={saveEdit}
+          toast={toast}
         />
       ) : (
         <>
@@ -237,6 +240,7 @@ export function DiscussionCard({
               onCancel={() => { setReplyingTo(null); setShowComments(false); }}
               onSubmit={submitReply}
               placeholder="发表你的评论,支持 Markdown + KaTeX"
+              toast={toast}
             />
           )}
         </div>
@@ -263,11 +267,13 @@ function InlineEditForm({
   initialContent,
   onCancel,
   onSave,
+  toast,
 }: {
   initialTitle: string;
   initialContent: string;
   onCancel: () => void;
   onSave: (title: string, content: string) => Promise<void> | void;
+  toast?: (type: 'success' | 'error' | 'info', msg: string) => void;
 }) {
   const [title, setTitle] = useState(initialTitle);
   const [content, setContent] = useState(initialContent);
@@ -282,7 +288,7 @@ function InlineEditForm({
     <div className="inline-edit-form">
       <input className="input" placeholder="一句话总结你的想法(可选)" value={title} onChange={(e) => setTitle(e.target.value)} />
       <div style={{ height: 10 }} />
-      <MarkdownToolbarEditor value={content} onChange={setContent} height={200} minHeight={150} maxHeight={480} />
+      <MarkdownToolbarEditor value={content} onChange={setContent} height={200} minHeight={150} maxHeight={480} toast={toast} />
       <div className="composer-footer">
         <span className="composer-hint">支持 Markdown + KaTeX 公式</span>
         <div className="flex gap-6">
@@ -329,11 +335,13 @@ function FlatCommentItem({
 
   return (
     <div className="comment-item">
-      <span className={`avatar sm g${hashTone(comment.authorName)}`}>{comment.authorAvatarText || comment.authorName.slice(0, 1)}</span>
+      <Avatar name={comment.authorName} avatarText={comment.authorAvatarText} avatarUrl={comment.authorAvatarUrl} size="sm" />
 
       <div className="comment-main">
         <div className="comment-head">
-          <b>{comment.authorName}</b>
+          {profileHref(comment.authorId) ? (
+            <a className="comment-author" href={profileHref(comment.authorId)!}>{comment.authorName}</a>
+          ) : <b>{comment.authorName}</b>}
           {parentAuthor && <span className="reply-ref">→ @{parentAuthor}</span>}
           <span className="comment-head-spacer" />
           <time>{timeAgo(comment.createdAt)}</time>
@@ -354,6 +362,7 @@ function FlatCommentItem({
             onCancel={() => onSetReplyingTo(null)}
             onSubmit={onSubmit}
             placeholder={`回复 @${comment.authorName},支持 Markdown`}
+            toast={toast}
           />
         )}
       </div>
@@ -369,11 +378,13 @@ function ReplyComposer({
   onCancel,
   onSubmit,
   placeholder,
+  toast,
 }: {
   replyToName: string | null;
   onCancel: () => void;
   onSubmit: (content: string) => Promise<void>;
   placeholder: string;
+  toast?: (type: 'success' | 'error' | 'info', msg: string) => void;
 }) {
   const [text, setText] = useState('');
   const [posting, setPosting] = useState(false);
@@ -390,7 +401,7 @@ function ReplyComposer({
           <button onClick={onCancel} className="t-xs" aria-label="取消回复">×</button>
         </div>
       )}
-      <MarkdownToolbarEditor value={text} onChange={setText} height={120} minHeight={100} maxHeight={360} />
+      <MarkdownToolbarEditor value={text} onChange={setText} height={120} minHeight={100} maxHeight={360} toast={toast} />
       <div className="composer-footer">
         <span className="composer-hint">支持 Markdown + KaTeX 公式</span>
         <div className="flex gap-6">

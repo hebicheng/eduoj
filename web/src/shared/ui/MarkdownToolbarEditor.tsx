@@ -53,6 +53,7 @@ export function MarkdownToolbarEditor({
   minHeight = 160,
   maxHeight = 600,
   placeholder = '题目描述，支持 Markdown 格式...',
+  toast,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -60,13 +61,15 @@ export function MarkdownToolbarEditor({
   minHeight?: number;
   maxHeight?: number;
   placeholder?: string;
+  /** 上传图片失败/超限提示（不传则静默） */
+  toast?: (type: 'success' | 'error' | 'info', message: string) => void;
 }) {
   const [preview, setPreview] = useState(false);
   const [height, setHeight] = useState(initialHeight);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const dragRef = useRef<{ startY: number; startH: number } | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
-  const { uploading: imageUploading, upload: uploadImage } = useUpload('editor');
+  const { uploading: imageUploading, upload: uploadImage } = useUpload('editor', toast ? (msg) => toast('error', msg) : undefined);
 
   const onDragStart = useCallback((e: React.MouseEvent) => {
     e.preventDefault();

@@ -31,4 +31,6 @@ public class DiscussionEntity {
     private String authorName;
     @TableField(exist = false)
     private String authorAvatarText;
+    @TableField(exist = false)
+    private String authorAvatarUrl;
 }

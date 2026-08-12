@@ -13,6 +13,7 @@ public class DiscussionView {
     private String authorId;
     private String authorName;
     private String authorAvatarText;
+    private String authorAvatarUrl;
     private String title;
     private String contentMarkdown;
     private int upvoteCount;
@@ -30,6 +31,7 @@ public class DiscussionView {
                 .authorId(e.getAuthorId() == null ? null : String.valueOf(e.getAuthorId()))
                 .authorName(e.getAuthorName() != null ? e.getAuthorName() : "EduOJ")
                 .authorAvatarText(e.getAuthorAvatarText() != null ? e.getAuthorAvatarText() : "E")
+                .authorAvatarUrl(e.getAuthorAvatarUrl())
                 .title(e.getTitle())
                 .contentMarkdown(e.getContentMarkdown())
                 .upvoteCount(e.getUpvoteCount() == null ? 0 : e.getUpvoteCount())

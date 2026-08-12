@@ -1,10 +1,12 @@
 import { BarChart3, Check, CheckCircle2, ClipboardCheck, FileDown, Gauge } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../../../shared/api';
+import { profileHref } from '../../../../shared/lib/router';
 import { Button, Card, CardHeader, ConfirmDialog, EmptyState } from '../../../../shared/ui';
 import type { ToastFn } from '../types';
 
 interface ScoreRow {
+  userId?: string;
   realName?: string;
   username?: string;
   totalScore?: number;
@@ -153,7 +155,11 @@ export function AssignmentScoresPanel({
               <tbody>
                 {rows.map((r, i) => (
                   <tr key={i}>
-                    <td>{r.realName || r.username || `学生 ${i + 1}`}</td>
+                    <td>
+                      {profileHref(r.userId) ? (
+                        <a className="member-name" href={profileHref(r.userId)!}>{r.realName || r.username || `学生 ${i + 1}`}</a>
+                      ) : <span>{r.realName || r.username || `学生 ${i + 1}`}</span>}
+                    </td>
                     <td className="fw6">{r.totalScore ?? 0}</td>
                     <td className="muted tabnum">{submittedCount(r)}/{stats.length}</td>
                     {stats.map((s, j) => {

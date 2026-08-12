@@ -1,6 +1,7 @@
 import { Users } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../../../../shared/api';
+import { profileHref } from '../../../../shared/lib/router';
 import { Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState } from '../../../../shared/ui';
 import type { CourseMember } from '../../../../shared/types';
 import type { ToastFn } from '../types';
@@ -23,7 +24,11 @@ export function MemberListPanel({ courseId, members, canManage, toast, reload }:
         <tbody>
           {members.map((m) => (
             <tr key={m.userId}>
-              <td>{m.realName || m.userId}</td>
+              <td>
+                {profileHref(m.userId) ? (
+                  <a className="member-name" href={profileHref(m.userId)!}>{m.realName || m.userId}</a>
+                ) : <span>{m.realName || m.userId}</span>}
+              </td>
               <td><Badge tone={m.role === 'owner' ? 'ac' : m.role === 'teacher' ? 'wa' : 'gray'}>
                 {m.role === 'owner' ? '授课教师' : m.role === 'teacher' ? '助教' : '学生'}
               </Badge></td>

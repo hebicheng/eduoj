@@ -40,10 +40,11 @@ public class CosStorageService {
             "site-assets", 1L * 1024 * 1024); // 站点 logo / favicon ≤ 1MB
 
     private static final Set<String> ALLOWED_CONTENT_TYPES = Set.of(
-            "image/jpeg", "image/png", "image/webp", "image/gif");
+            "image/jpeg", "image/png", "image/webp", "image/gif", "image/svg+xml");
 
     private static final Map<String, String> TYPE_EXT = Map.of(
-            "image/jpeg", "jpg", "image/png", "png", "image/webp", "webp", "image/gif", "gif");
+            "image/jpeg", "jpg", "image/png", "png", "image/webp", "webp", "image/gif", "gif",
+            "image/svg+xml", "svg");
 
     private static final DateTimeFormatter MONTH = DateTimeFormatter.ofPattern("yyyyMM");
 
@@ -76,6 +77,10 @@ public class CosStorageService {
         String type = contentType == null ? "" : contentType.toLowerCase(Locale.ROOT);
         if (!ALLOWED_CONTENT_TYPES.contains(type)) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "仅支持 JPG / PNG / WebP / GIF 图片");
+        }
+        // SVG 可含脚本，仅站点素材（logo/favicon）场景允许，避免其他业务目录的 XSS 风险
+        if ("image/svg+xml".equals(type) && !"site-assets".equals(biz)) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "SVG 图片仅用于站点 Logo / 图标");
         }
         if (data.length == 0) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "文件内容为空");

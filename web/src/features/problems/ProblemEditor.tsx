@@ -545,7 +545,7 @@ const ProblemEditorImpl = ({
         <h4 className="edit-section-title">题面</h4>
         <FormField label="题目描述（Markdown）">
           <MarkdownToolbarEditor value={form.statement}
-            onChange={(v) => setForm((f) => ({ ...f, statement: v }))} />
+            onChange={(v) => setForm((f) => ({ ...f, statement: v }))} toast={toast} />
         </FormField>
         <FormField label="数据范围与约束（可选，一行一条）">
           <textarea className="textarea mono" rows={3} value={form.constraints}
@@ -679,7 +679,7 @@ const ProblemEditorImpl = ({
                 const next = [...f.hints];
                 next[i] = { ...next[i], body: v };
                 return { ...f, hints: next };
-              })} />
+              })} toast={toast} />
           </div>
         ))}
         <Button className="btn-ghost btn-sm mt-8" icon={<Plus />}

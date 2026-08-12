@@ -6,6 +6,13 @@ spring:
   threads:
     virtual:
       enabled: true          # Java 21 虚拟线程(00-技术栈 §3.1:SSE/long-poll 依赖)
+  servlet:
+    multipart:
+      # 上传"传送带上限"：须覆盖各业务上限最大值（测试数据 zip 64MB）。
+      # 各业务实际限制仍由 CosStorageService(editor 10MB/course-cover 5MB/avatar 2MB/site-assets 1MB) 与 TestcaseService(64MB) 校验。
+      # 若小于业务上限，Spring 会在进 Controller 前直接拒绝并抛 MaxUploadSizeExceededException。
+      max-file-size: 64MB
+      max-request-size: 68MB
   datasource:
     # stringtype=unspecified:让 PG 对 varchar 参数做类型推断,JacksonTypeHandler 写 jsonb 列必需
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/eduoj?stringtype=unspecified}

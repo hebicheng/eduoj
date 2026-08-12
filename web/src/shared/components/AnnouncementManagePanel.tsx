@@ -223,7 +223,7 @@ export function AnnouncementManagePanel({ adapter, canManage, toast, title = '�
           </div>
           <div className="form-field">
             <label>公告内容（Markdown）</label>
-            <MarkdownToolbarEditor value={draft.contentMd} onChange={(contentMd) => setDraft({ ...draft, contentMd })} height={200} minHeight={120} />
+            <MarkdownToolbarEditor value={draft.contentMd} onChange={(contentMd) => setDraft({ ...draft, contentMd })} height={200} minHeight={120} toast={toast} />
           </div>
           <div className="work-item">
             <div>

@@ -88,7 +88,7 @@ export function ProfilePage({ user, toast }: { user: User; toast: (type: 'succes
     studentNo: user.studentNo ?? '',
     avatarUrl: user.avatarUrl ?? null,
   });
-  const { uploading: avatarUploading, upload: uploadAvatar } = useUpload('avatar');
+  const { uploading: avatarUploading, upload: uploadAvatar } = useUpload('avatar', (msg) => toast('error', msg));
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [pwd, setPwd] = useState({ old: '', next: '', confirm: '' });
   const [pwdBusy, setPwdBusy] = useState(false);

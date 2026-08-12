@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, isNotFoundError } from '../../../shared/api';
-import { navigate } from '../../../shared/lib/router';
+import { navigate, profileHref } from '../../../shared/lib/router';
 import { normalizeProblemIdLike } from '../../../shared/lib/problemIdentity';
 import { ResourceNotFound } from '../../../shared/components/ResourceNotFound';
 import { Button, EmptyState, Modal } from '../../../shared/ui';
@@ -651,10 +651,13 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
                   >
                     <div className="exam-proctor-card-top">
                       <span className="exam-proctor-avatar">{name.slice(0, 1).toUpperCase()}</span>
-                      <div className="exam-proctor-name">
-                        <b>{name}</b>
-                        <span>{identity || String(candidate.username || `ID ${row.userId}`)}</span>
-                      </div>
+                    <div className="exam-proctor-name">
+                      {profileHref(String(row.userId)) ? (
+                        <a className="exam-proctor-user" href={profileHref(String(row.userId))!}
+                          onClick={(event) => { event.preventDefault(); event.stopPropagation(); navigate(profileHref(String(row.userId))!); }}>{name}</a>
+                      ) : <b>{name}</b>}
+                      <span>{identity || String(candidate.username || `ID ${row.userId}`)}</span>
+                    </div>
                       <span className={`exam-proctor-state ${presence}`}>{stateLabel}</span>
                     </div>
                     <div className="exam-proctor-card-meta">

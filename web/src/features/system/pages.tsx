@@ -96,10 +96,10 @@ function SwitchText({ on, onText, offText }: { on: boolean; onText?: string; off
 }
 
 /** 站点 logo / favicon 上传（复用 COS 上传，biz=site-assets） */
-function AssetUpload({ label, url, onUploaded, onClear }: {
-  label: string; url: string; onUploaded: (u: string) => void; onClear: () => void;
+function AssetUpload({ label, url, onUploaded, onClear, toast }: {
+  label: string; url: string; onUploaded: (u: string) => void; onClear: () => void; toast: ToastFn;
 }) {
-  const { uploading, upload } = useUpload('site-assets');
+  const { uploading, upload } = useUpload('site-assets', (msg) => toast('error', msg));
   const inputRef = useRef<HTMLInputElement>(null);
   return (
     <div className="asset-upload">
@@ -353,7 +353,7 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
           </>
         )}>
         <p className="muted t-sm mb-12">维护模式下展示给学生的公告，支持 Markdown 格式。</p>
-        <MarkdownToolbarEditor value={noticeDraft} onChange={setNoticeDraft} height={220} placeholder="系统升级中，预计 2 小时恢复…" />
+        <MarkdownToolbarEditor value={noticeDraft} onChange={setNoticeDraft} height={220} placeholder="系统升级中，预计 2 小时恢复…" toast={toast} />
       </Modal>
 
       {/* 危险操作确认 */}
@@ -409,12 +409,14 @@ function SiteSection({ data, update, noticeOpen, setNoticeOpen, noticeDraft, set
       <Row label="站点 Logo" desc="显示在登录页与邮件中">
         <AssetUpload label="Logo" url={data.logoUrl}
           onUploaded={(u) => { update({ logoUrl: u }); toast('success', 'Logo 已上传，记得保存更改'); }}
-          onClear={() => update({ logoUrl: '' })} />
+          onClear={() => update({ logoUrl: '' })}
+          toast={toast} />
       </Row>
       <Row label="网站图标（Favicon）" desc="显示在浏览器标签页，支持 PNG / SVG，保存后即时生效">
         <AssetUpload label="Favicon" url={data.faviconUrl}
           onUploaded={(u) => { update({ faviconUrl: u }); toast('success', 'Favicon 已上传，保存后即时生效'); }}
-          onClear={() => update({ faviconUrl: '' })} />
+          onClear={() => update({ faviconUrl: '' })}
+          toast={toast} />
       </Row>
       <Row label="维护模式" desc="开启后仅管理员可登录，学生看到维护公告">
         <div className="flex items-center gap-10"><SwitchText on={data.maintenance} /><Switch checked={data.maintenance} onChange={(v) => update({ maintenance: v })} /></div>

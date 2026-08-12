@@ -63,3 +63,13 @@ export function forceNavigate(path: string, options: { replace?: boolean } = {})
   leaveGuard = null;
   performNavigation(normalizeAppPath(path), options);
 }
+
+/**
+ * 用户个人主页链接（/profile?userId=<id>）。
+ * 个人主页以数字 userId 定位，mock 环境的字符串 id（如 u-stu）无法解析，返回 null 不跳转，避免坏链接。
+ */
+export function profileHref(userId: string | number | null | undefined): string | null {
+  if (userId === null || userId === undefined) return null;
+  const raw = String(userId).trim();
+  return /^\d+$/.test(raw) ? `/profile?userId=${raw}` : null;
+}

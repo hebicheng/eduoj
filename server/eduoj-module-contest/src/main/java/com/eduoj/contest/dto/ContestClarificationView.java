@@ -11,12 +11,14 @@ public class ContestClarificationView {
     private String authorId;
     private String authorName;
     private String authorAvatar;
+    private String authorAvatarUrl;
     private String problemLabel;
     private String title;
     private String contentMd;
     private String replyMd;
     private String replyAuthorId;
     private String replyAuthorName;
+    private String replyAuthorAvatarUrl;
     private String repliedAt;
     private String status;
     private boolean hidden;
