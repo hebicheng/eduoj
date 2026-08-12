@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -19,6 +19,19 @@ export function RichText({
   allowLinks?: boolean;
   className?: string;
 }) {
+  /** 富文本图片点击预览：记录当前查看的原图 URL，null 表示关闭 */
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+
+  // ESC 关闭大图预览
+  useEffect(() => {
+    if (!lightboxUrl) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setLightboxUrl(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [lightboxUrl]);
+
   return (
     <div className={`rich-text ${compact ? 'compact' : ''} ${collapsed ? 'collapsed' : ''} ${className}`}>
       <ReactMarkdown
@@ -34,6 +47,18 @@ export function RichText({
               </a>
             );
           },
+          // 富文本图片：容器内限宽显示（styles .rich-text img），点击弹出原图预览
+          img: ({ src, alt }) => (
+            <img
+              src={src}
+              alt={alt}
+              loading="lazy"
+              onClick={(event) => {
+                event.stopPropagation();
+                if (src) setLightboxUrl(src);
+              }}
+            />
+          ),
         }}
         urlTransform={(url) => {
           if (/^(https?:)?\/\/|#|mailto:/.test(url)) return url;
@@ -42,6 +67,11 @@ export function RichText({
       >
         {text}
       </ReactMarkdown>
+      {lightboxUrl ? (
+        <div className="rich-text-lightbox" onClick={() => setLightboxUrl(null)} role="dialog" aria-label="图片预览">
+          <img src={lightboxUrl} alt="预览大图" />
+        </div>
+      ) : null}
     </div>
   );
 }
