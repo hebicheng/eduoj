@@ -273,8 +273,8 @@ export function ProfilePage({ user, toast }: { user: User; toast: (type: 'succes
             <Badge tone="gray">{roleName(publicProfile.role as Role)}</Badge>
           </div>
           <div className="kstats">
-            <div className="k"><div className="v">{publicProfile.solved ?? 0}</div><div className="lab"><CheckCircle2 />已通过题目</div></div>
-            <div className="k"><div className="v">{publicProfile.submissions ?? 0}</div><div className="lab"><Send />提交次数</div></div>
+            <div className="k"><div className="v">{stats?.solvedCount ?? publicProfile.solved ?? 0}</div><div className="lab"><CheckCircle2 />已通过题目</div></div>
+            <div className="k"><div className="v">{stats?.totalSubmissions ?? publicProfile.submissions ?? 0}</div><div className="lab"><Send />提交次数</div></div>
             <div className="k"><div className="v">{publicProfile.rating ?? 0}</div><div className="lab"><TrendingUp />Rating</div></div>
             <div className="k"><div className="v">#{publicProfile.rank ?? 0}</div><div className="lab"><Medal />全校排名</div></div>
           </div>

@@ -1150,6 +1150,8 @@ export interface AuditLogPage {
 
 export interface UserStats {
   solvedCount: number;
+  /** 提交总数（公开口径：不含课程作业/私有比赛） */
+  totalSubmissions: number;
   acceptanceRate: number;
   currentStreak: number;
   longestStreak: number;

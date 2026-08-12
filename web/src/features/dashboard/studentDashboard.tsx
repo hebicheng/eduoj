@@ -74,6 +74,7 @@ type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
 
 const EMPTY_STATS: UserStats = {
   solvedCount: 0,
+  totalSubmissions: 0,
   acceptanceRate: 0,
   currentStreak: 0,
   longestStreak: 0,

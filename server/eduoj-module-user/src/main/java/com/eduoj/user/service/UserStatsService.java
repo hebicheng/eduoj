@@ -53,6 +53,7 @@ public class UserStatsService {
 
         return UserStatsView.builder()
                 .solvedCount(solvedCount)
+                .totalSubmissions(totalSubmissions)
                 .acceptanceRate(acceptanceRate)
                 .currentStreak(currentStreak)
                 .longestStreak(longestStreak)

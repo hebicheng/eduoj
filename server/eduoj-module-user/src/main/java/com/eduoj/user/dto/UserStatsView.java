@@ -7,6 +7,8 @@ import lombok.Data;
 @Builder
 public class UserStatsView {
     private int solvedCount;
+    /** 提交总数（公开口径：不含课程作业/私有比赛） */
+    private int totalSubmissions;
     private double acceptanceRate;
     private int currentStreak;
     private int longestStreak;
