@@ -26,6 +26,14 @@ function clonePatch(item: ContextProblemRef, patch: Partial<ContextProblemRef>):
   return { ...item, ...patch };
 }
 
+/** 行内编辑成功提示文案（按 patch 字段区分） */
+function fieldHint(patch: Partial<ContextProblemRef>): string {
+  if ('label' in patch) return `题号已改为 ${patch.label}`;
+  if ('released' in patch) return patch.released ? '题目已设为可见' : '题目已设为隐藏';
+  if ('aliasTitle' in patch) return '别名已更新';
+  return '已保存';
+}
+
 function emptyLibraryState(): LibraryState {
   return { loading: false, items: [], pageNo: 1, pageSize: PAGE_SIZE, total: 0 };
 }
@@ -144,6 +152,7 @@ export function ContestProblemsEditor({
     try {
       const saved = await api.updateContestProblem(contest.id, item.problemId, patch);
       setContest(saved);
+      toast('success', fieldHint(patch));
     } catch (e) {
       await refreshContest();
       toast('error', e instanceof Error ? e.message : String(e));

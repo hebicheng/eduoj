@@ -202,7 +202,7 @@ export function ContestEditPage({ contestId, user, toast, superMode = false }: {
         contest
           ? (
             <>
-              <div className="edit-notes-bar"><Info /> 赛题的导入、移除、新建，以及题号、别名、可见性、分值的修改均即时生效，无需保存。</div>
+              <div className="edit-notes-bar"><Info /> 赛题的导入、移除、新建，以及题号、别名、可见性的修改均即时生效，无需保存。</div>
               <ContestProblemsEditor contest={contest} setContest={syncContest} toast={toast} superMode={superMode} />
             </>
           )

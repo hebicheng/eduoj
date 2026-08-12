@@ -129,10 +129,10 @@ export function BalloonsTab({ contest, problems, toast }: {
                 <tr key={balloon.id ?? `${balloon.userId}-${balloon.problemLabel}`} className={balloon.confirmed ? 'done' : ''}>
                   <td>
                     <span className="flex items-center gap-6">
-                      <b>{balloon.problemLabel}</b>
                       {balloon.color
                         ? <BalloonIcon color={balloon.color} size={13} title={balloon.color} />
                         : <span className="balloon-empty-dot" title="未配置颜色" />}
+                      <b>{balloon.problemLabel}</b>
                     </span>
                   </td>
                   <td>

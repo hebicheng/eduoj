@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../../../../shared/api';
 import { Button, EmptyState, Switch } from '../../../../shared/ui';
 import { BalloonIcon } from '../../components/BalloonIcon';
+import { normalizeProblemIdLike } from '../../../../shared/lib/problemIdentity';
 import type { Contest, ContestProblemListItem } from '../../../../shared/types';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
@@ -65,11 +66,11 @@ export function BalloonConfigTab({ contest, problems, toast, onSaved }: {
     return () => { cancelled = true; };
   }, [contest.id, toast]);
 
-  const setColor = (label: string, color: string | null) => {
+  const setColor = (problemId: string, color: string | null) => {
     setColors((prev) => {
       const next = { ...prev };
-      if (color === null) delete next[label];
-      else next[label] = color;
+      if (color === null) delete next[problemId];
+      else next[problemId] = color;
       return next;
     });
   };
@@ -122,15 +123,16 @@ export function BalloonConfigTab({ contest, problems, toast, onSaved }: {
             <tbody>
               {problems.map((problem) => {
                 const label = problem.label;
-                const color = colors[label] || null;
+                const problemId = normalizeProblemIdLike(problem.problemId);
+                const color = colors[problemId] || null;
                 return (
                   <tr key={problem.problemId || label}>
                     <td>
                       <span className="flex items-center gap-6">
-                        <b>{label}</b>
                         {color
                           ? <BalloonIcon color={color} size={13} title={color} />
                           : <span className="balloon-empty-dot" title="未配置颜色" />}
+                        <b>{label}</b>
                       </span>
                     </td>
                     <td className="lft">{problem.title || problem.aliasTitle || '—'}</td>
@@ -143,14 +145,14 @@ export function BalloonConfigTab({ contest, problems, toast, onSaved }: {
                             className={`balloon-swatch ${color === preset ? 'active' : ''}`}
                             style={{ background: preset }}
                             title={preset}
-                            onClick={() => setColor(label, color === preset ? null : preset)}
+                            onClick={() => setColor(problemId, color === preset ? null : preset)}
                           />
                         ))}
                         <button
                           type="button"
                           className={`balloon-swatch none ${color === null ? 'active' : ''}`}
                           title="不配置颜色"
-                          onClick={() => setColor(label, null)}
+                          onClick={() => setColor(problemId, null)}
                         >
                           <X style={{ width: 10, height: 10 }} />
                         </button>

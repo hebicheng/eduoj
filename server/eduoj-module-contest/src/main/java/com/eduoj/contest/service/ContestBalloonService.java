@@ -67,7 +67,13 @@ public class ContestBalloonService {
             Map<String, String> colors = new LinkedHashMap<>();
             for (Map.Entry<?, ?> e : colorsRaw.entrySet()) {
                 if (e.getKey() != null && e.getValue() != null && !String.valueOf(e.getValue()).isBlank()) {
-                    colors.put(String.valueOf(e.getKey()), String.valueOf(e.getValue()));
+                    // 前端 problemId 可能带 "P" 前缀（如 P123），统一归一化为纯数字，与 list() 取色 key 一致
+                    String key = String.valueOf(e.getKey());
+                    if (key.length() > 1 && (key.charAt(0) == 'P' || key.charAt(0) == 'p')
+                            && key.substring(1).chars().allMatch(Character::isDigit)) {
+                        key = key.substring(1);
+                    }
+                    colors.put(key, String.valueOf(e.getValue()));
                 }
             }
             balloon.put("colors", colors);
@@ -124,17 +130,16 @@ public class ContestBalloonService {
                         Wrappers.lambdaQuery(ContestBalloonDeliveryEntity.class)
                                 .eq(ContestBalloonDeliveryEntity::getContestId, contestId))
                 .stream().collect(Collectors.toMap(
-                        d -> d.getUserId() + ":" + d.getProblemLabel(),
+                        d -> d.getUserId() + ":" + d.getProblemId(),
                         d -> d, (a, b) -> a));
         List<ContestBalloonDeliveryEntity> toInsert = new ArrayList<>();
         for (SubmissionEntity sub : firstByKey.values()) {
-            String label = labels.get(sub.getProblemId());
-            String key = sub.getUserId() + ":" + label;
+            String key = sub.getUserId() + ":" + sub.getProblemId();
             if (!existingByKey.containsKey(key)) {
                 ContestBalloonDeliveryEntity delivery = new ContestBalloonDeliveryEntity();
                 delivery.setContestId(contestId);
                 delivery.setUserId(sub.getUserId());
-                delivery.setProblemLabel(label);
+                delivery.setProblemId(sub.getProblemId());
                 delivery.setConfirmed(false);
                 delivery.setCreatedAt(OffsetDateTime.now());
                 toInsert.add(delivery);
@@ -145,7 +150,7 @@ public class ContestBalloonService {
             existingByKey.clear();
             deliveryMapper.selectList(Wrappers.lambdaQuery(ContestBalloonDeliveryEntity.class)
                             .eq(ContestBalloonDeliveryEntity::getContestId, contestId))
-                    .forEach(d -> existingByKey.put(d.getUserId() + ":" + d.getProblemLabel(), d));
+                    .forEach(d -> existingByKey.put(d.getUserId() + ":" + d.getProblemId(), d));
         }
 
         Map<Long, UserEntity> users = loadUsers(firstByKey.values().stream().map(SubmissionEntity::getUserId).toList());
@@ -154,7 +159,7 @@ public class ContestBalloonService {
         List<ContestBalloonView> views = new ArrayList<>();
         for (SubmissionEntity sub : firstByKey.values()) {
             String label = labels.get(sub.getProblemId());
-            ContestBalloonDeliveryEntity delivery = existingByKey.get(sub.getUserId() + ":" + label);
+            ContestBalloonDeliveryEntity delivery = existingByKey.get(sub.getUserId() + ":" + sub.getProblemId());
             UserEntity user = users.get(sub.getUserId());
             views.add(ContestBalloonView.builder()
                     .id(delivery == null ? null : delivery.getId())
@@ -164,7 +169,7 @@ public class ContestBalloonService {
                     .avatarUrl(user == null ? null : user.getAvatarUrl())
                     .problemId("P" + sub.getProblemId())
                     .problemLabel(label)
-                    .color(colors.get(label))
+                    .color(colors.get(String.valueOf(sub.getProblemId())))
                     .firstBlood(Objects.equals(firstBloodByLabel.get(label), sub.getUserId()))
                     .confirmed(delivery != null && Boolean.TRUE.equals(delivery.getConfirmed()))
                     .confirmedBy(delivery == null ? null : delivery.getConfirmedBy())

@@ -403,6 +403,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
   const probs = contestProblems;
   const probLabels = probs.map((item) => item.label);
   const probLabelMap = Object.fromEntries(probs.map((item) => [normalizeProblemIdLike(item.problemId), item.label]));
+  const probIdByLabel = Object.fromEntries(probs.map((item) => [item.label, normalizeProblemIdLike(item.problemId)]));
   // v2: 虚拟参赛状态待后端返回,暂为 false
   const isVirtualSession = false;
   const virtualEndMs = 0;
@@ -706,6 +707,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
               onRoll={openRollboard}
               balloonColors={balloonColors}
               showOnBoard={showOnBoard}
+              probIdByLabel={probIdByLabel}
             />
           )
         ) : null}
@@ -833,6 +835,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
           onClose={() => setRollboardOpen(false)}
           balloonColors={balloonColors}
           showOnBoard={showOnBoard}
+          probIdByLabel={probIdByLabel}
         />
       ) : null}
     </div>

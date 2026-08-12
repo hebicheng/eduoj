@@ -32,6 +32,14 @@ function ProblemModeBadge({ mode }: { mode?: string }) {
   );
 }
 
+/** 行内编辑成功提示文案（按 patch 字段区分） */
+function fieldHint(patch: Record<string, unknown>): string {
+  if ('label' in patch) return `题号已改为 ${String(patch.label)}`;
+  if ('released' in patch) return patch.released ? '题目已设为可见' : '题目已设为隐藏';
+  if ('aliasTitle' in patch) return '别名已更新';
+  return '已保存';
+}
+
 /** 题目配置：列表 + 题库导入 Drawer（对齐比赛 ContestProblemsEditor：card-hd + 新建题目；显示计分模式） */
 export function AssignmentProblemsEditor({
   courseId,
@@ -72,6 +80,7 @@ export function AssignmentProblemsEditor({
   const updateRef = (problemId: string, patch: Record<string, unknown>) => {
     if (!canManage) return;
     api.updateAssignmentProblem(assignmentId, problemId, patch)
+      .then(() => toast('success', fieldHint(patch)))
       .catch((e) => toast('error', e instanceof Error ? e.message : String(e)))
       .finally(() => reload());
   };

@@ -67,15 +67,18 @@ export function RollingBoard({
   onClose,
   balloonColors,
   showOnBoard,
+  probIdByLabel,
 }: {
   contestTitle: string;
   probLabels: string[];
   roll: ContestRollboard;
   onClose: () => void;
-  /** 每题气球颜色（label -> hex）；题头显示用 */
+  /** 每题气球颜色（problemId -> hex）；题头显示用 */
   balloonColors?: Record<string, string>;
   /** 题头是否显示气球（ACM 配置开关；undefined 视为不显示） */
   showOnBoard?: boolean;
+  /** 题号 -> problemId 映射（取气球颜色用；缺失时回退题号） */
+  probIdByLabel?: Record<string, string>;
 }) {
   const [state, setState] = useState<RollboardState>(() => buildRollboardState(roll, probLabels));
   const [history, setHistory] = useState<Snapshot[]>([]);
@@ -259,8 +262,8 @@ export function RollingBoard({
                 {probLabels.map((label) => (
                   <th key={label} style={{ width: 66 }}>
                     <span className="board-problem-head">
-                      {showOnBoard && balloonColors?.[label] ? (
-                        <BalloonIcon color={balloonColors[label]} size={13} title={`气球 ${balloonColors[label]}`} />
+                      {showOnBoard && balloonColors?.[probIdByLabel?.[label] ?? label] ? (
+                        <BalloonIcon color={balloonColors[probIdByLabel?.[label] ?? label]} size={13} title={`气球 ${balloonColors[probIdByLabel?.[label] ?? label]}`} />
                       ) : null}
                       {label}
                     </span>

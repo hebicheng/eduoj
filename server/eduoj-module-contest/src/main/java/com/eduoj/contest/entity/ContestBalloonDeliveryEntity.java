@@ -17,7 +17,8 @@ public class ContestBalloonDeliveryEntity {
 
     private String contestId;
     private Long userId;
-    private String problemLabel;
+    /** 题目 ID（稳定标识；改题号不影响发气球确认状态） */
+    private Integer problemId;
     private Boolean confirmed;
     private Long confirmedBy;
     private OffsetDateTime confirmedAt;

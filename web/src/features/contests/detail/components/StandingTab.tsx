@@ -9,7 +9,7 @@ export function StandingTab({
   contest, probLabels, standings, frozen, firstBy, solveCount, pageFull, onToggleFull, onRefresh, loading, updatedAt, format,
   includeVirtual = false, onIncludeVirtualChange,
   canRoll = false, onRoll,
-  balloonColors, showOnBoard,
+  balloonColors, showOnBoard, probIdByLabel,
 }: {
   contest: Contest;
   probLabels: string[];
@@ -28,10 +28,12 @@ export function StandingTab({
   /** 是否可滚榜（管理员 + 比赛已结束 + ACM 已封榜） */
   canRoll?: boolean;
   onRoll?: () => void;
-  /** 每题气球颜色（label -> hex）；题头显示用 */
+  /** 每题气球颜色（problemId -> hex）；题头显示用 */
   balloonColors?: Record<string, string>;
   /** 题头是否显示气球（ACM 配置开关；undefined 视为不显示） */
   showOnBoard?: boolean;
+  /** 题号 -> problemId 映射（取气球颜色用；缺失时回退题号） */
+  probIdByLabel?: Record<string, string>;
 }) {
   const isIoi = (format || contest.format) === 'OI';
 
@@ -113,8 +115,8 @@ export function StandingTab({
                   {probLabels.map((label, i) => (
                     <th key={label || i} style={{ width: BOARD_COL.problem }}>
                       <span className="board-problem-head">
-                        {showOnBoard && balloonColors?.[label] ? (
-                          <BalloonIcon color={balloonColors[label]} size={13} title={`气球 ${balloonColors[label]}`} />
+                        {showOnBoard && balloonColors?.[probIdByLabel?.[label] ?? label] ? (
+                          <BalloonIcon color={balloonColors[probIdByLabel?.[label] ?? label]} size={13} title={`气球 ${balloonColors[probIdByLabel?.[label] ?? label]}`} />
                         ) : null}
                         {label}
                       </span>

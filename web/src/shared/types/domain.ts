@@ -664,7 +664,7 @@ export interface ContestStandingBoard {
 
 /** 比赛气球配置（独立接口 GET/PATCH /api/contests/{id}/balloon-config） */
 export interface ContestBalloonConfig {
-  /** 每题气球颜色（label -> hex）；未配置的题不包含 */
+  /** 每题气球颜色（problemId -> hex，稳定标识；未配置的题不包含） */
   colors: Record<string, string>;
   /** 榜单题头是否显示气球 */
   showOnBoard: boolean;

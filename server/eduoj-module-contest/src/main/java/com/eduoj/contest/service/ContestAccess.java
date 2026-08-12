@@ -121,10 +121,11 @@ public final class ContestAccess {
     }
 
     // ---------- 气球（ACM 发气球）配置：competitive_config.balloon ----------
-    // 结构：{ "colors": { "A": "#e5484d", ... }, "showOnBoard": true }
+    // 结构：{ "colors": { "123": "#e5484d", ... }, "showOnBoard": true }，key 为题目 ID（problemId，稳定标识，改题号不影响）
     private static final String BALLOON = "balloon";
 
-    /** 返回 balloon 配置 map（不存在则空 map，不注入默认值，避免把空配置写回 competitive_config）。 */
+    /** 返回 balloon 配置 map（不存在则空 map，不注入默认值，避免把空配置写回 competitive_config）。
+     *  注意返回可变的 LinkedHashMap（putBalloonConfig 会 put）；不可用 Map.of()。 */
     public static Map<String, Object> balloonConfig(ContestEntity contest) {
         Map<String, Object> competitive = contest == null ? null : contest.getCompetitiveConfig();
         Object raw = competitive == null ? null : competitive.get(BALLOON);
@@ -135,10 +136,10 @@ public final class ContestAccess {
             }
             return result;
         }
-        return Map.of();
+        return new LinkedHashMap<>();
     }
 
-    /** 每题气球颜色（label -> 颜色 hex），未配置的题不包含。 */
+    /** 每题气球颜色（problemId -> 颜色 hex），未配置的题不包含。 */
     public static Map<String, String> balloonColors(ContestEntity contest) {
         Object colors = balloonConfig(contest).get("colors");
         if (colors instanceof Map<?, ?> map) {
