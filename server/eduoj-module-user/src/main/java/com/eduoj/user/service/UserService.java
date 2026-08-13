@@ -252,8 +252,9 @@ public class UserService {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "用户名不能为空");
         }
         String finalUsername = username;
+        // 用户名忽略大小写查重（PG 默认大小写敏感；登录已按 LOWER 匹配，避免出现仅大小写不同的歧义账号）
         Long exists = userMapper.selectCount(new LambdaQueryWrapper<UserEntity>()
-                .eq(UserEntity::getUsername, finalUsername));
+                .apply("LOWER(username) = {0}", finalUsername.toLowerCase()));
         if (exists != null && exists > 0) {
             // 不再静默改名：用户名重复直接报错，由导入失败明细提示
             throw new ApiException(ErrorCode.CONFLICT, "用户名已存在: " + finalUsername);
@@ -268,7 +269,7 @@ public class UserService {
         }
         // 学号/邮箱重复校验（email 有 DB 唯一约束，这里提前给出友好错误，避免 500）
         String studentNo = blankToNull(str(payload, "studentNo"));
-        String email = blankToNull(str(payload, "email"));
+        String email = normalizeEmail(str(payload, "email")); // 归一化：trim+小写+格式校验，与登录匹配口径一致
         if (studentNo != null) {
             Long dup = userMapper.selectCount(new LambdaQueryWrapper<UserEntity>()
                     .eq(UserEntity::getStudentNo, studentNo));
@@ -278,7 +279,7 @@ public class UserService {
         }
         if (email != null) {
             Long dup = userMapper.selectCount(new LambdaQueryWrapper<UserEntity>()
-                    .eq(UserEntity::getEmail, email));
+                    .apply("LOWER(email) = {0}", email));
             if (dup != null && dup > 0) {
                 throw new ApiException(ErrorCode.CONFLICT, "邮箱已被使用: " + email);
             }
@@ -385,11 +386,11 @@ public class UserService {
         return base == null || base.isBlank() ? "?" : base.substring(0, 1).toUpperCase();
     }
 
-    /** 邮箱唯一校验（排除自身 id，避免更新时误伤）；email 为空/未修改时跳过 */
+    /** 邮箱唯一校验（排除自身 id，避免更新时误伤）；email 为空/未修改时跳过。忽略大小写，与登录匹配口径一致 */
     private void checkEmailUnique(String email, Long excludeId) {
         if (email == null) return;
         Long dup = userMapper.selectCount(new LambdaQueryWrapper<UserEntity>()
-                .eq(UserEntity::getEmail, email)
+                .apply("LOWER(email) = {0}", email.toLowerCase())
                 .ne(excludeId != null, UserEntity::getId, excludeId));
         if (dup != null && dup > 0) {
             throw new ApiException(ErrorCode.CONFLICT, "邮箱已被使用: " + email);

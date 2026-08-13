@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
 import { Button } from '../../shared/ui';
 import { navigate } from '../../shared/lib/router';
+import { passwordMatches, passwordStrengthHint, usePasswordStrength } from '../../shared/lib/passwordPolicy';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
 
@@ -81,6 +82,7 @@ export function ResetPasswordPage({ token, toast }: { token: string; toast: Toas
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const strength = usePasswordStrength();
 
   if (!token) {
     return (
@@ -97,7 +99,7 @@ export function ResetPasswordPage({ token, toast }: { token: string; toast: Toas
   }
 
   const submit = async () => {
-    if (password.length < 8) { toast('error', '密码至少 8 位，需包含字母与数字'); return; }
+    if (!passwordMatches(strength, password)) { toast('error', '密码强度不足：' + passwordStrengthHint(strength)); return; }
     if (password !== confirm) { toast('error', '两次输入的密码不一致'); return; }
     setBusy(true);
     try {
@@ -123,7 +125,7 @@ export function ResetPasswordPage({ token, toast }: { token: string; toast: Toas
         </div>
       ) : (
         <>
-          <p className="muted" style={{ marginBottom: 18 }}>设置一个新密码（至少 8 位，需包含字母与数字）。</p>
+          <p className="muted" style={{ marginBottom: 18 }}>设置一个新密码（{passwordStrengthHint(strength)}）。</p>
           <div className="field">
             <label>新密码</label>
             <input className="input" type="password" autoComplete="new-password" value={password}
@@ -154,6 +156,7 @@ export function RegisterPage({ openRegister, toast }: { openRegister: boolean; t
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
+  const strength = usePasswordStrength();
 
   // 平台未开放注册：即使直接访问 /register 也提示（后端 register 同样强制校验）
   if (!openRegister) {
@@ -174,7 +177,7 @@ export function RegisterPage({ openRegister, toast }: { openRegister: boolean; t
     if (!username.trim() || !email.trim() || !password) { toast('error', '请完整填写注册信息'); return; }
     if (!/^[A-Za-z0-9_.-]{3,32}$/.test(username.trim())) { toast('error', '用户名需 3-32 位字母、数字、下划线、点或短横线'); return; }
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) { toast('error', '邮箱格式不正确'); return; }
-    if (password.length < 8) { toast('error', '密码至少 8 位，需包含字母与数字'); return; }
+    if (!passwordMatches(strength, password)) { toast('error', '密码强度不足：' + passwordStrengthHint(strength)); return; }
     if (password !== confirm) { toast('error', '两次输入的密码不一致'); return; }
     setBusy(true);
     try {
@@ -205,7 +208,7 @@ export function RegisterPage({ openRegister, toast }: { openRegister: boolean; t
       <div className="field">
         <label>密码</label>
         <input className="input" type="password" autoComplete="new-password" value={password}
-          onChange={(e) => setPassword(e.target.value)} placeholder="至少 8 位，需包含字母与数字" />
+          onChange={(e) => setPassword(e.target.value)} placeholder={passwordStrengthHint(strength)} />
       </div>
       <div className="field">
         <label>确认密码</label>

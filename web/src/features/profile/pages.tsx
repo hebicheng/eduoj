@@ -24,6 +24,7 @@ import {
 import { Chart, registerables } from 'chart.js';
 import { api, type UserPublicProfile } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
+import { passwordMatches, passwordStrengthHint, usePasswordStrength } from '../../shared/lib/passwordPolicy';
 import { Heatmap } from '../../shared/components/Heatmap';
 import { ResourceNotFound } from '../../shared/components/ResourceNotFound';
 import { SubmissionDetailDrawer } from '../../shared/components/SubmissionDetailDrawer';
@@ -92,6 +93,8 @@ export function ProfilePage({ user, toast, onUserChanged }: { user: User; toast:
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [pwd, setPwd] = useState({ old: '', next: '', confirm: '' });
   const [pwdBusy, setPwdBusy] = useState(false);
+  // 密码最小强度（平台安全配置，与后端 PasswordPolicy 一致，动态提示/校验）
+  const strength = usePasswordStrength();
   // 已保存的资料快照：profile 与之比较得到 dirty；保存成功后更新
   const [savedProfile, setSavedProfile] = useState({ ...profile });
   // 编辑态 dirty：资料字段或密码输入任一变化；关闭编辑弹窗时需确认
@@ -127,7 +130,7 @@ export function ProfilePage({ user, toast, onUserChanged }: { user: User; toast:
   const changePassword = async () => {
     if (pwdBusy) return;
     if (!pwd.old || !pwd.next) { toast('error', '请填写原密码与新密码'); return; }
-    if (pwd.next.length < 8) { toast('error', '新密码至少 8 位，需包含字母与数字'); return; }
+    if (!passwordMatches(strength, pwd.next)) { toast('error', '新密码强度不足：' + passwordStrengthHint(strength)); return; }
     if (pwd.next !== pwd.confirm) { toast('error', '两次输入的新密码不一致'); return; }
     setPwdBusy(true);
     try {
@@ -498,7 +501,7 @@ export function ProfilePage({ user, toast, onUserChanged }: { user: User; toast:
           <div className="pwd-title">修改密码</div>
           <div className="profile-edit-fields">
             <div className="field"><label>原密码</label><input className="input" type="password" autoComplete="current-password" value={pwd.old} onChange={(e) => setPwd((old) => ({ ...old, old: e.target.value }))} /></div>
-            <div className="field"><label>新密码</label><input className="input" type="password" autoComplete="new-password" value={pwd.next} onChange={(e) => setPwd((old) => ({ ...old, next: e.target.value }))} placeholder="至少 8 位，含字母与数字" /></div>
+            <div className="field"><label>新密码</label><input className="input" type="password" autoComplete="new-password" value={pwd.next} onChange={(e) => setPwd((old) => ({ ...old, next: e.target.value }))} placeholder={passwordStrengthHint(strength)} /></div>
             <div className="field"><label>确认新密码</label><input className="input" type="password" autoComplete="new-password" value={pwd.confirm} onChange={(e) => setPwd((old) => ({ ...old, confirm: e.target.value }))} onKeyDown={(e) => e.key === 'Enter' && changePassword()} /></div>
           </div>
           <div className="pwd-actions">

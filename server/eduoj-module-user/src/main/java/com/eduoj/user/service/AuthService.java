@@ -59,9 +59,12 @@ public class AuthService {
         String accountKey = account == null ? "" : account.trim().toLowerCase();
         checkLocked(accountKey);
 
+        // 用户名/邮箱忽略大小写匹配（数据库为 PG，默认比较大小写敏感）
         UserEntity user = userMapper.selectOne(new LambdaQueryWrapper<UserEntity>()
-                .eq(UserEntity::getUsername, account)
-                .or().eq(UserEntity::getEmail, account));
+                .and(w -> w
+                        .apply("LOWER(username) = {0}", accountKey)
+                        .or()
+                        .apply("LOWER(email) = {0}", accountKey)));
         if (user == null || !passwordEncoder.matches(password, user.getPasswordHash())) {
             recordFailure(accountKey);
             throw new ApiException(ErrorCode.UNAUTHORIZED, "账号或密码错误");
@@ -216,8 +219,10 @@ public class AuthService {
         checkDomainWhitelist(mail);
 
         long exists = userMapper.selectCount(new LambdaQueryWrapper<UserEntity>()
-                .eq(UserEntity::getUsername, uname)
-                .or().eq(UserEntity::getEmail, mail));
+                .and(w -> w
+                        .apply("LOWER(username) = {0}", uname.toLowerCase())
+                        .or()
+                        .apply("LOWER(email) = {0}", mail)));
         if (exists > 0) {
             throw new ApiException(ErrorCode.CONFLICT, "用户名或邮箱已被注册");
         }
@@ -436,9 +441,13 @@ public class AuthService {
 
     private UserEntity findByIdentity(String account) {
         if (account == null || account.isBlank()) return null;
+        // 与 login 一致：用户名/邮箱忽略大小写匹配
+        String key = account.trim().toLowerCase();
         return userMapper.selectOne(new LambdaQueryWrapper<UserEntity>()
-                .eq(UserEntity::getUsername, account.trim())
-                .or().eq(UserEntity::getEmail, account.trim().toLowerCase()));
+                .and(w -> w
+                        .apply("LOWER(username) = {0}", key)
+                        .or()
+                        .apply("LOWER(email) = {0}", key)));
     }
 
     private boolean mailAvailable() {

@@ -254,8 +254,9 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
       toast('success', '账号已创建');
       setAddOpen(false);
       refreshAfterMutation();
-    } catch {
-      toast('error', '创建失败，用户名可能已存在');
+    } catch (e) {
+      // 透传后端精准错误（用户名已存在 / 邮箱已被使用 / 学号已存在 等）
+      toast('error', e instanceof Error ? e.message : '创建失败');
     }
   };
 
@@ -367,13 +368,14 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
         </div>
       </div>
 
-      {/* ── 用户表格（7 列，固定宽度不换行） ── */}
+      {/* ── 用户表格（8 列，固定宽度不换行） ── */}
       <Card>
         <CardHeader title="用户列表" icon={<Users style={{ color: 'var(--brand)' }} />} />
         <div className="scroll-x"><table className="table user-table problem-table">
           <thead><tr>
             <th style={{ width: 190 }}>用户</th>
             <th style={{ width: 120 }}>学号</th>
+            <th style={{ width: 170 }}>邮箱</th>
             <th style={{ width: 100 }}>角色</th>
             <th style={{ width: 140 }}>所属</th>
             <th style={{ width: 92 }}>状态</th>
@@ -382,7 +384,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
           </tr></thead>
           <tbody>
             {users.length === 0 ? (
-              <tr><td colSpan={7}><span className="muted t-sm" style={{ display: 'block', padding: '18px 0', textAlign: 'center' }}>{loading ? '加载中…' : '没有匹配的用户'}</span></td></tr>
+              <tr><td colSpan={8}><span className="muted t-sm" style={{ display: 'block', padding: '18px 0', textAlign: 'center' }}>{loading ? '加载中…' : '没有匹配的用户'}</span></td></tr>
             ) : users.map((target) => (
               <tr key={target.id}>
                 <td>
@@ -405,6 +407,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
                   </div>
                 </td>
                 <td><span className="muted t-sm">{target.studentNo || '-'}</span></td>
+                <td><span className="muted t-sm" style={{ maxWidth: 160, display: 'inline-block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', verticalAlign: 'bottom' }}>{target.email || '-'}</span></td>
                 <td>
                   <div className="flex gap-4" style={{ flexWrap: 'wrap', rowGap: 4 }}>
                     {(target.roles?.length ? target.roles : [target.role]).map((r) => (

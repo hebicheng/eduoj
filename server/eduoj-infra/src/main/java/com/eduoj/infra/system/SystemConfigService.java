@@ -257,7 +257,15 @@ public class SystemConfigService {
                     if (v < 0) throw new IllegalArgumentException("不能为负数");
                     yield v;
                 }
-                case "string" -> value == null ? "" : String.valueOf(value);
+                case "string" -> {
+                    String s = value == null ? "" : String.valueOf(value);
+                    // 密码最小强度枚举校验：只允许 medium / strong（未知值会破坏前端下拉与提示一致）
+                    if (GROUP_SECURITY.equals(group) && "passwordMinStrength".equals(field)
+                            && !"medium".equals(s) && !"strong".equals(s)) {
+                        throw new IllegalArgumentException("仅支持 medium / strong");
+                    }
+                    yield s;
+                }
                 case "stringList" -> {
                     if (value instanceof List<?> list) {
                         List<String> out = new ArrayList<>();

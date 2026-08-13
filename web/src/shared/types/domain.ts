@@ -1026,6 +1026,8 @@ export interface PublicSiteInfo {
   copyright: string;
   /** 开放注册开关（后端 register 仍强制校验，此处仅用于前端隐藏注册入口） */
   openRegister: boolean;
+  /** 密码最小强度（匿名下发，供注册/重置/改密表单本地校验与提示；旧后端可能缺失） */
+  passwordMinStrength?: PasswordStrength;
 }
 
 /**
@@ -1060,6 +1062,8 @@ export interface AccountConfig {
   requireEmailActivation: boolean;
 }
 
+export type PasswordStrength = 'medium' | 'strong';
+
 export interface SecurityConfig {
   submitLimitEnabled: boolean;
   /** 每分钟最大提交次数（固定窗口） */
@@ -1072,7 +1076,7 @@ export interface SecurityConfig {
   loginFailThreshold: number;
   /** 锁定分钟数 */
   loginFailLockMinutes: number;
-  passwordMinStrength: 'medium' | 'strong';
+  passwordMinStrength: PasswordStrength;
 }
 
 export interface MailConfig {

@@ -95,6 +95,8 @@ public class SystemController {
         }
         // 开放注册开关：前端据此决定是否展示注册入口（后端 register 仍强制校验，此处仅 UI 提示）
         view.put("openRegister", configService.getBool(SystemConfigService.GROUP_ACCOUNT, "openRegister"));
+        // 密码最小强度：前端注册/重置/改密表单据此做与后端一致的本地校验与提示（默认 medium）
+        view.put("passwordMinStrength", configService.getString(SystemConfigService.GROUP_SECURITY, "passwordMinStrength"));
         return ApiResponse.ok(view);
     }
 

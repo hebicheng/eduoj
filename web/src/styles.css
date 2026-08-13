@@ -2586,7 +2586,7 @@ body.has-modal .contest-manage-table .row-actions .btn:active{
   .right{width:100%;min-width:0}
 
   /* 题面区（左 pane）随页面流动，不再内部独立滚动 */
-  .pane.left{height:auto;min-width:0;overflow:visible}
+  .pane.left{height:auto;min-width:0;overflow:hidden}
   .problem-layout .pane.left .scroll{overflow:visible;flex:none}
   .problem-layout .prob{padding:16px 16px 28px}
 
@@ -2595,7 +2595,7 @@ body.has-modal .contest-manage-table .row-actions .btn:active{
   .ptab{flex:0 0 auto;white-space:nowrap}
 
   /* 右栏编辑器壳 */
-  .editor-shell{height:auto;min-height:0;overflow:visible}
+  .editor-shell{height:auto;min-height:0;overflow:hidden}
   .ed-top{flex-wrap:wrap;row-gap:8px;gap:8px}
   .ed-top .sp{display:none}
   .right-doc-tabs{flex:0 0 auto}
@@ -2606,7 +2606,7 @@ body.has-modal .contest-manage-table .row-actions .btn:active{
   .editor-detail-pane{min-height:320px}
 
   /* 控制台区 */
-  .console{width:100%}
+  .console{width:100%;border:1px solid var(--border);border-radius:var(--radius-lg)}
   .ctabs{overflow-x:auto;flex-wrap:nowrap}
   .ctab{flex:0 0 auto;white-space:nowrap}
   .io-block{overflow:visible}
