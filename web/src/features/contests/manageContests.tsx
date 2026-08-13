@@ -48,7 +48,7 @@ export function ManageContests({ config, user, toast }: { config: ContestManageC
           <h2>{config.title}</h2>
           <p>{config.subtitle}</p>
         </div>
-        <Button className="btn-ghost btn-sm" icon={<Download />} onClick={() => toast('info', '请在具体比赛的“更多操作”中导出成绩 CSV')}>
+        <Button className="btn-ghost btn-sm contest-export-btn" icon={<Download />} onClick={() => toast('info', '请在具体比赛的“更多操作”中导出成绩 CSV')}>
           导出数据
         </Button>
         {config.canCreate ? (

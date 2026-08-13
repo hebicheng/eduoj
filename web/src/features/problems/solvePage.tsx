@@ -210,14 +210,20 @@ export function ProblemSolvePage({
     return () => { cancelled = true; };
   }, [problemId, apiMode, contextId]);
 
-  const refreshSolveEnvelope = useCallback(() => api.getProblemSolve(problemId, apiMode === 'public' ? undefined : apiMode, contextId)
-    .then((env) => {
-      setEnvelope(env);
-      envelopeRef.current = env;
-      setProblem(env.problem);
-      return env;
-    })
-    .catch(() => undefined), [problemId, apiMode, contextId]);
+  // 手机模式（≤760px）：轮询刷新时冻结题面（problem），避免题目描述里的图片随
+  // 每次轮询重建 DOM 而规律闪动；其他数据（envelope/倒计时/封榜/提交状态/侧栏）仍照常刷新。
+  const isMobileView = () =>
+    typeof window !== 'undefined' && window.matchMedia('(max-width:760px)').matches;
+
+  const refreshSolveEnvelope = useCallback((opts?: { skipProblemOnMobile?: boolean }) =>
+    api.getProblemSolve(problemId, apiMode === 'public' ? undefined : apiMode, contextId)
+      .then((env) => {
+        setEnvelope(env);
+        envelopeRef.current = env;
+        if (!(opts?.skipProblemOnMobile && isMobileView())) setProblem(env.problem);
+        return env;
+      })
+      .catch(() => undefined), [problemId, apiMode, contextId]);
 
   const contestPhase = useMemo<'waiting' | 'running' | 'ended' | null>(() => {
     const ctx = envelope?.context;
@@ -569,10 +575,10 @@ export function ProblemSolvePage({
   const submissionList = useSubmissionList(problemId, user, apiMode, contextId);
 
   useEffect(() => {
-    if (apiMode !== 'contest' || !contextId) return;
+    if ((apiMode !== 'contest' && solveMode !== 'exam') || !contextId) return;
     const refreshContestState = () => {
       if (document.visibilityState === 'hidden') return;
-      void refreshSolveEnvelope();
+      void refreshSolveEnvelope({ skipProblemOnMobile: true });
       submissionList.forceRefresh();
       if (examMode) void refreshExamProblems();
     };
@@ -589,7 +595,7 @@ export function ProblemSolvePage({
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onFocus);
     };
-  }, [apiMode, contextId, examMode, refreshExamProblems, refreshSolveEnvelope, submissionList.forceRefresh]);
+  }, [solveMode, apiMode, contextId, examMode, refreshExamProblems, refreshSolveEnvelope, submissionList.forceRefresh]);
 
   // ── 提交流（SSE 流） ──
   const streaming = useSubmissionStreaming({
@@ -1588,3 +1594,4 @@ function buildEditorOptions(fontSize: number, problemType?: string) {
     glyphMargin: !blank,
   } as const;
 }
+

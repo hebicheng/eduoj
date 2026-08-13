@@ -108,24 +108,26 @@ export function ManageProblems({ config, user, toast }: Props) {
           <h2>{config.title}</h2>
           <p>{config.subtitle}</p>
         </div>
-        {config.scope === 'super' ? (
-          <>
-            <Button className="btn-ghost btn-sm" icon={<Tags />} onClick={() => setTagManageOpen(true)}>标签管理</Button>
-            <Button className="btn-ghost btn-sm" icon={<Upload />}>批量导入</Button>
-          </>
-        ) : null}
-        {capabilities.canCreate ? (
-          <Button
-            className="btn-primary btn-sm"
-            icon={<Plus />}
-            onClick={() => {
-              if (!config.manageScope) return;
-              navigate(buildProblemCreatePath(config.manageScope));
-            }}
-          >
-            新建题目
-          </Button>
-        ) : null}
+        <div className="head-actions">
+          {config.scope === 'super' ? (
+            <>
+              <Button className="btn-ghost btn-sm" icon={<Tags />} onClick={() => setTagManageOpen(true)}>标签管理</Button>
+              <Button className="btn-ghost btn-sm" icon={<Upload />}>批量导入</Button>
+            </>
+          ) : null}
+          {capabilities.canCreate ? (
+            <Button
+              className="btn-primary btn-sm"
+              icon={<Plus />}
+              onClick={() => {
+                if (!config.manageScope) return;
+                navigate(buildProblemCreatePath(config.manageScope));
+              }}
+            >
+              新建题目
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       {/* ── KPI 卡片 ── */}
@@ -138,7 +140,7 @@ export function ManageProblems({ config, user, toast }: Props) {
       {/* ── Toolbar：开关 Tabs（左） + 难度筛选/搜索（右） ── */}
       <div className="toolbar problem-manage-toolbar">
         {config.scope === 'super' ? (
-          <div className="tabs problem-manage-tabs">
+          <div className="tabs problem-manage-tabs tab-wrap">
             <button className={superTab === 'all' ? 'active' : ''} onClick={() => changeTab('all')}>
               All
               <span className="cnt">{logic.totalCount}</span>
@@ -161,7 +163,7 @@ export function ManageProblems({ config, user, toast }: Props) {
             </button>
           </div>
         ) : config.scope === 'teacher' || config.scope === 'admin' ? (
-          <div className="tabs problem-manage-tabs">
+          <div className="tabs problem-manage-tabs tab-wrap">
             <button className={portfolioTab === 'all' ? 'active' : ''} onClick={() => changeTab('all')}>
               All
               <span className="cnt">{logic.totalCount}</span>
@@ -208,23 +210,24 @@ export function ManageProblems({ config, user, toast }: Props) {
                 {logic.items.map((problem) => (
                   <div key={problem.id} className="card-row">
                     <div className="card-row-main">
-                      <div className="card-row-title">
-                        <a className="title" href={`/problems/${problemCanonicalId(problem)}`}>{problem.title}</a>
-                        <span className={`diff ${problem.difficulty}`}>{diffName(problem.difficulty)}</span>
-                      </div>
-                      <div className="card-row-meta">
-                        <span className="mono muted">{problemPublicCode(problem)}</span>
-                        {config.renderDomainCell(problem)}
-                        {problem.tags?.length ? <TagList tags={problem.tags} /> : null}
-                        <span className="card-meta-item"><Send size={13} />{problem.submissions} 提交</span>
-                        <span className="card-meta-item"><TrendingUp size={13} />{problem.acceptance.toFixed(1)}% 通过率</span>
-                        <span className="card-meta-item"><Link2 size={13} />{problem.referenceCount ?? 0} 引用</span>
-                      </div>
+                    <div className="card-row-title">
+                      <a className="title" href={`/problems/${problemCanonicalId(problem)}`}>{problem.title}</a>
+                      <span className={`diff ${problem.difficulty}`}>{diffName(problem.difficulty)}</span>
+                      <span className="title-status"><ProblemStatus problem={problem} /></span>
                     </div>
-                    <div className="card-row-side">
-                      <ProblemStatus problem={problem} />
-                      <ProblemActions problem={problem} config={config} toast={toast} refresh={logic.refresh} />
+                    <div className="card-row-meta">
+                      <span className="mono muted">{problemPublicCode(problem)}</span>
+                      {config.renderDomainCell(problem)}
+                      {problem.tags?.length ? <TagList tags={problem.tags} /> : null}
+                      <span className="card-meta-item"><Send size={13} />{problem.submissions} 提交</span>
+                      <span className="card-meta-item"><TrendingUp size={13} />{problem.acceptance.toFixed(1)}% 通过率</span>
+                      <span className="card-meta-item"><Link2 size={13} />{problem.referenceCount ?? 0} 引用</span>
                     </div>
+                  </div>
+                  <div className="card-row-side">
+                    <span className="side-status"><ProblemStatus problem={problem} /></span>
+                    <ProblemActions problem={problem} config={config} toast={toast} refresh={logic.refresh} />
+                  </div>
                   </div>
                 ))}
               </div>

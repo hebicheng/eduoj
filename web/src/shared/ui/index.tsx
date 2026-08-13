@@ -19,6 +19,7 @@ import {
   ListChecks,
   LogOut,
   Megaphone,
+  Menu,
   NotebookPen,
   Send,
   Settings,
@@ -376,6 +377,8 @@ export function AppShell({
   const [notifLoading, setNotifLoading] = useState(false);
   const [notifLeaving, setNotifLeaving] = useState<Set<number>>(new Set());
   const [annDetail, setAnnDetail] = useState<AnnouncementListItem | null>(null);
+  // 移动端侧栏抽屉开关
+  const [navOpen, setNavOpen] = useState(false);
   // 站点公开信息：菜单栏站名 / Logo（从系统设置读取；保存后经事件即时刷新）
   const [siteInfo, setSiteInfo] = useState<PublicSiteInfo | null>(null);
   useEffect(() => {
@@ -384,6 +387,12 @@ export function AppShell({
     window.addEventListener(SITE_CHANGED_EVENT, refresh);
     return () => window.removeEventListener(SITE_CHANGED_EVENT, refresh);
   }, []);
+  // 移动端抽屉打开时锁定 body 滚动
+  useEffect(() => {
+    if (!navOpen) return;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = ''; };
+  }, [navOpen]);
   const brandName = siteInfo?.siteName?.trim() || 'EduOJ';
   const brandParts = splitBrand(brandName);
   const brandNameRef = useRef<HTMLSpanElement>(null);
@@ -508,9 +517,9 @@ export function AppShell({
   // 游客菜单补「课程」→ 全部课程浏览页（studentNav 课程项带 capability 被过滤；游客无 capability 概念）
   anonymousStudentNav.splice(2, 0, { label: '课程', path: '/courses/browse', icon: GraduationCap });
   return (
-    <div className={fullscreen ? 'app app-fullscreen' : 'app'}>
+    <div className={`app${fullscreen ? ' app-fullscreen' : ''}${navOpen ? ' nav-open' : ''}`}>
       {fullscreen ? null : (
-        <aside className="sidebar">
+        <aside className="sidebar" onClick={() => setNavOpen(false)}>
           <a className="brand" href="/">
             <span className="mark">{siteInfo?.logoUrl ? <img src={siteInfo.logoUrl} alt="logo" /> : <Braces />}</span>
             <span className="name" ref={brandNameRef} style={{ fontSize: brandSize }}>
@@ -539,6 +548,7 @@ export function AppShell({
       <div className="main">
         {fullscreen ? null : (
           <header className="topbar">
+            <button className="btn btn-icon btn-ghost nav-toggle" type="button" aria-label="打开导航菜单" onClick={() => setNavOpen(true)}><Menu /></button>
             <div className="crumb"><span>{crumb}</span><ChevronRight /><span>{title}</span></div>
             <div className="sp" />
             <GlobalSearch user={user} />
@@ -555,6 +565,7 @@ export function AppShell({
         )}
         <main className={fullscreen ? 'content content-full' : 'content narrow'}>{children}</main>
       </div>
+      <div className="nav-scrim" onClick={() => setNavOpen(false)} aria-hidden="true" />
       <Drawer
         open={notifOpen}
         onClose={() => setNotifOpen(false)}

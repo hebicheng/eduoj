@@ -166,11 +166,13 @@ export function ContestEditPage({ contestId, user, toast, superMode = false }: {
           <h2>{draft.title || '未命名比赛'}</h2>
           <p>{isNew ? '只需填写基本信息并创建比赛，创建后即可配置赛题、规则与公告。' : '配置比赛信息、赛题和发布规则。基础配置点击保存后写回后端。'}</p>
         </div>
-        <Badge tone={status.tone}>{status.label}</Badge>
-        <Badge tone={visibility.tone}>{visibility.label}</Badge>
-        <Button className="btn-primary btn-sm" icon={<Save />} disabled={!canSave || (!isNew && !dirty) || saving} onClick={save}>
-          {saving ? (isNew ? '创建中' : '保存中') : isNew ? '创建比赛' : '保存配置'}
-        </Button>
+        <div className="head-actions">
+          <Badge tone={status.tone}>{status.label}</Badge>
+          <Badge tone={visibility.tone}>{visibility.label}</Badge>
+          <Button className="btn-primary btn-sm" icon={<Save />} disabled={!canSave || (!isNew && !dirty) || saving} onClick={save}>
+            {saving ? (isNew ? '创建中' : '保存中') : isNew ? '创建比赛' : '保存配置'}
+          </Button>
+        </div>
       </div>
 
       {firstRunOpen && !isNew ? (

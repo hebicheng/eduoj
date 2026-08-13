@@ -19,7 +19,7 @@ export function MemberListPanel({ courseId, members, canManage, toast, reload }:
   return (
     <Card>
       <CardHeader title={`成员列表（${members.length}）`} icon={<Users style={{ color: 'var(--brand)' }} />} />
-      <table className="table">
+      <div className="scroll-x"><table className="table problem-table">
         <thead><tr><th>姓名</th><th>角色</th><th>加入时间</th><th className="num">操作</th></tr></thead>
         <tbody>
           {members.map((m) => (
@@ -48,7 +48,7 @@ export function MemberListPanel({ courseId, members, canManage, toast, reload }:
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       {members.length === 0 ? <EmptyState title="还没有成员" detail="学生凭加课码加入后可在此管理。" /> : null}
       {confirm ? (
         <ConfirmDialog open title={confirm.title} detail={confirm.detail} onCancel={() => setConfirm(null)}

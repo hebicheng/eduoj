@@ -180,18 +180,20 @@ export function MarkdownToolbarEditor({
           <button
             type="button"
             className={!preview ? 'active' : ''}
+            title="编辑"
             onClick={() => setPreview(false)}
           >
             <SquarePen size={12} />
-            编辑
+            <span className="md-toggle-label">编辑</span>
           </button>
           <button
             type="button"
             className={preview ? 'active' : ''}
+            title="预览"
             onClick={() => setPreview(true)}
           >
             <Eye size={12} />
-            预览
+            <span className="md-toggle-label">预览</span>
           </button>
         </div>
       </div>

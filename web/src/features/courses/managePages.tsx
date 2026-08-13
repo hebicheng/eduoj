@@ -68,7 +68,7 @@ export function SuperCoursesPage({ user, toast }: { user: User; toast: ToastFn }
       </div>
 
       <div className="toolbar mt-16">
-        <div className="segmented">
+        <div className="segmented tab-wrap">
           {[{ k: 'all', label: '全部' }, { k: 'draft', label: '草稿' }, { k: 'published', label: '已发布' }, { k: 'archived', label: '已归档' }].map((t) => (
             <button key={t.k} className={status === t.k ? 'active' : ''} onClick={() => { setStatus(t.k); setPage(1); }}>{t.label}<span className="cnt">{counts[t.k]}</span></button>
           ))}
@@ -88,7 +88,7 @@ export function SuperCoursesPage({ user, toast }: { user: User; toast: ToastFn }
       <Card className="card-list-card">
         <CardHeader title="课程列表" icon={<BookOpen style={{ color: 'var(--brand)' }} />} />
         {visible.length ? (
-          <div className="card-row-list">
+          <div className="card-row-list course-row-list">
             {visible.map((course) => {
               const statusMeta = courseStatusMeta(course.status);
               return (
@@ -101,7 +101,7 @@ export function SuperCoursesPage({ user, toast }: { user: User; toast: ToastFn }
                     <div className="card-row-meta">
                       <span className="card-meta-item"><UserRound size={13} />{course.ownerName || '-'}</span>
                       <span className="card-meta-item"><Users size={13} />{course.memberCount} 人</span>
-                      <span className="card-meta-item"><KeyRound size={13} />加课码 {course.joinCode}</span>
+                      <span className="card-meta-item"><KeyRound size={13} /><span className="meta-text">加课码 </span>{course.joinCode}</span>
                     </div>
                   </div>
                   <div className="card-row-side">

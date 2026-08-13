@@ -138,7 +138,7 @@ export function CourseListPage({ user, toast }: { user: User; toast: ToastFn }) 
     .then((list) => list.map((s: CourseSuggestion) => ({ id: s.id, title: s.name, subtitle: s.brief ?? undefined })));
 
   return (
-    <div>
+    <div className="my-courses-page">
       <div className="page-head">
         <div className="copy"><h2>我的课程</h2><p>已加入 {myStats.courseCount} 门课程 · 待完成 {myStats.pendingCount} 项 · 共 {myStats.problemCount} 道题目</p></div>
         <SearchBox
@@ -150,8 +150,10 @@ export function CourseListPage({ user, toast }: { user: User; toast: ToastFn }) 
           live
           placeholder="搜索我的课程…"
         />
-        <Button className="btn-ghost btn-sm" icon={<BookOpen />} onClick={() => navigate('/courses/browse')}>浏览课程</Button>
-        <Button className="btn-primary btn-sm" icon={<KeyRound />} onClick={() => setJoinOpen(true)}>加入课程</Button>
+        <div className="head-actions">
+          <Button className="btn-ghost btn-sm" icon={<BookOpen />} onClick={() => navigate('/courses/browse')}>浏览课程</Button>
+          <Button className="btn-primary btn-sm" icon={<KeyRound />} onClick={() => setJoinOpen(true)}>加入课程</Button>
+        </div>
       </div>
 
       <Greeting user={user} courseCount={myStats.courseCount} pendingTotal={myStats.pendingCount} avgScore={myStats.avgScore} />

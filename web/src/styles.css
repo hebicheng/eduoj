@@ -36,6 +36,8 @@
 .page-head .copy,.bank-head .copy{flex:1}
 .page-head h2,.bank-head h2{font-size:22px;letter-spacing:0}
 .page-head p,.bank-head p{color:var(--ink-3)}
+/* 页头操作组：状态 Badge + 保存/主操作按钮 成组，移动端（.page-head 转 column 后）仍保持同一行 */
+.head-actions{display:flex;align-items:center;gap:14px}
 .bank-head{display:flex;align-items:center;gap:14px;margin-bottom:16px}
 .toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
 /* 筛选/搜索右对齐（管理端列表统一布局：左侧开关 Tabs + 右侧下拉筛选/搜索） */
@@ -1009,9 +1011,10 @@ span.identity-pill{cursor:default;background:#f7f8fa;border-color:var(--border);
 @media(max-width:1180px){
   .grid-kpi{grid-template-columns:repeat(3,1fr)}
 }
+/* 提交记录 scope 切换移出卡片标题区后，与标题左缘对齐（桌面/移动通用） */
+.sub-scope-meta{padding:12px 18px 14px}
 @media(max-width:760px){
-  .grid-kpi,.judge-grid,.code-compare{grid-template-columns:1fr}
-  .setting-row{display:grid}
+  .grid-kpi,.judge-grid,.code-compare{grid-template-columns:1fr}  .setting-row{display:grid}
   .setting-row .ctrl{min-width:0}
   .modal-ft{flex-wrap:wrap}
 }
@@ -1514,7 +1517,7 @@ span.identity-pill{cursor:default;background:#f7f8fa;border-color:var(--border);
 .sub-metric-value{font-size:13px;font-weight:700;color:var(--ink)}
 .sub-metric-unit{font-size:11px;font-weight:650;color:var(--ink-4);text-transform:uppercase}
 .sub-metric-empty{color:var(--ink-4)}
-.sub-table-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;border-top:1px solid var(--line);color:var(--ink-3);background:var(--panel)}
+.sub-table-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;border-top:1px solid var(--line);color:var(--ink-3);background:var(--panel);margin-top:0}
 .sub-table-footer b{font-variant-numeric:tabular-nums}
 @media(max-width:960px){
   .sub-filterbar{align-items:stretch}
@@ -1683,6 +1686,8 @@ span.identity-pill{cursor:default;background:#f7f8fa;border-color:var(--border);
 .card-meta-item{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .card-meta-item svg{width:13px;height:13px;color:var(--ink-3)}
 .card-row-side{display:flex;align-items:center;gap:8px;flex:none}
+/* 题目列表：状态标签在移动端内联到标题行（桌面端隐藏此副本，沿用右侧 .side-status） */
+.title-status{display:none}
 /* 课程封面缩略图（列表行内；无封面用渐变默认封面，对齐用户端课程卡） */
 .course-row-cover{width:88px;height:56px;border-radius:8px;overflow:hidden;flex:none;background:var(--panel-2)}
 .course-row-cover img{width:100%;height:100%;object-fit:cover;display:block}
@@ -1690,6 +1695,13 @@ span.identity-pill{cursor:default;background:#f7f8fa;border-color:var(--border);
 .course-row-cover .placeholder::before{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.2) 1px,transparent 1px);background-size:16px 16px;pointer-events:none}
 .course-row-cover .placeholder .ph-dot{position:absolute;right:-14px;top:-20px;width:70px;height:70px;border-radius:50%;background:rgba(255,255,255,.12);pointer-events:none}
 .course-row-cover .placeholder .ph-text{position:relative;z-index:1;font-size:12px;font-weight:700;color:#fff;text-shadow:0 1px 4px rgba(20,25,45,.18);max-width:calc(100% - 12px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 6px}
+/* 课程编辑「作业/考试」卡片：新建入口合并为下拉（新建作业/新建考试），桌面/移动通用 */
+.new-assign-wrap{position:relative}
+.assign-hd-action{display:flex;align-items:center;gap:8px}
+.new-assign-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:30;background:var(--panel);border:1px solid var(--border);border-radius:10px;box-shadow:0 10px 28px rgba(20,25,45,.16);padding:6px;min-width:148px}
+.new-assign-menu .menu-item{display:block;width:100%;text-align:left;padding:9px 12px;border:0;background:transparent;border-radius:7px;font-size:14px;color:var(--ink);cursor:pointer;white-space:nowrap}
+.new-assign-menu .menu-item:hover{background:var(--panel-2)}
+.dropdown-backdrop{position:fixed;inset:0;z-index:20}
 /* 即时生效提示条（内容管理区：赛题/公告等操作直接写后端） */
 .edit-notes-bar{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-2);background:var(--brand-soft);border:1px solid var(--brand-soft-2);border-radius:8px;padding:8px 12px;margin-bottom:12px}
 .edit-notes-bar svg{width:14px;height:14px;color:var(--brand);flex:none}
@@ -2337,4 +2349,335 @@ body.has-modal .contest-manage-table .row-actions .btn:active{
 .balloon-username{color:var(--ink);font-weight:650}
 .balloon-username:hover{color:var(--brand)}
 .balloon-table .mono{font-family:var(--mono);font-size:11px;color:var(--ink-3)}
+
+/* =========================================================
+   移动端适配（max-width:760px）：应用壳子 + 题库页 + 复用表格卡片化
+   仅增量追加，不改动任何现有规则；桌面端零影响。
+   ========================================================= */
+
+/* 桌面端：移动端专用元素默认隐藏 */
+.nav-toggle{display:none}
+.nav-scrim{display:none}
+
+@media (max-width: 760px) {
+  /* ---------- 应用壳子：侧栏 → 左侧抽屉 ---------- */
+  .nav-toggle{display:inline-flex}
+  .topbar{gap:10px;padding:0 14px}
+  .topbar .gsearch{display:none}            /* 移动端隐藏全局搜索，题库页自带搜索框 */
+  .topbar .crumb{min-width:0}
+  .topbar .crumb > span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .topbar .sp{display:none}
+  .topbar .bell-wrap{margin-left:auto}             /* 铃铛推到最右 */
+  .topbar > a.btn-ghost:last-child{margin-left:auto} /* 游客态「登录」同样靠右 */
+
+  .sidebar{
+    display:flex;flex-direction:column;
+    position:fixed;top:0;left:0;bottom:0;height:100vh;
+    width:82vw;max-width:300px;
+    transform:translateX(-100%);
+    transition:transform .25s ease;
+    z-index:60;box-shadow:var(--shadow-lg);
+  }
+  .app.nav-open .sidebar{transform:none}
+  .nav-scrim{
+    display:block;position:fixed;inset:0;z-index:55;
+    background:rgba(16,20,32,.42);
+    opacity:0;pointer-events:none;transition:opacity .25s ease;
+  }
+  .app.nav-open .nav-scrim{opacity:1;pointer-events:auto}
+  .app.nav-open{overflow:hidden}
+
+  /* ---------- 题库页 .pset 单栏 + 工具区重排 ---------- */
+  .pset{grid-template-columns:minmax(0,1fr);gap:16px}  /* minmax(0,1fr) 防 grid item 被超宽表格撑破整页 */
+  .bank-head{flex-direction:column;align-items:stretch;gap:12px}
+  .bank-head .sp{display:none}
+  .bank-head .segmented{width:100%;overflow-x:auto}
+  .problem-toolbar{flex-wrap:wrap;gap:10px}
+  .problem-toolbar .sp{display:none}
+  .problem-toolbar .filter-select{flex:0 0 auto}  /* 难度 + 状态同一行、紧挨着（自然宽度，不拉伸） */
+  .problem-toolbar .filter-pill{flex:0 0 auto;order:3}  /* 随机一题：紧跟难度/状态之后 */
+  .problem-toolbar .problem-searchbox{flex:1 1 100%;order:4}  /* 搜索框：整行在下方 */
+  /* 分页器：移动端 compact（上一页 / 当前页 / 下一页 一行，隐藏中间页码与省略号，无需横滑） */
+  /* 题库/提交列表已统一到 <Pagination>，由 .pager 接管，不再各自写一套 */
+  .pager{flex-direction:row;flex-wrap:nowrap;align-items:center;gap:12px;justify-content:flex-start}
+  .pager > span{flex:0 0 auto;white-space:nowrap}
+  .pager > .flex{flex:1 1 auto;min-width:0;justify-content:flex-end;gap:6px}
+  .pager > .flex > *:not(:first-child):not(:last-child):not(.btn-primary){display:none}
+
+  /* ---------- 比赛列表页 ---------- */
+  .page-head{flex-direction:column;align-items:stretch;gap:12px}
+  .page-head .sp{display:none}
+  .head-actions{justify-content:flex-end}   /* 编辑页状态+保存、题目编辑、用户管理顶部、我的课程：手机端右对齐 */
+  /* 全站比赛列表顶部「导出数据」按钮：手机端隐藏（导出入口在比赛详情「更多操作」内） */
+  .contest-export-btn{display:none}
+  /* 我的课程：手机端把搜索框排到两个按钮下面（copy→按钮→搜索框） */
+  .my-courses-page .page-head .head-actions{order:2}
+  .my-courses-page .page-head .searchbox{order:3}
+  .page-head .segmented{width:100%;overflow-x:auto}        /* 状态筛选独占一行、可横滑 */
+  .sec-h{flex-direction:row;flex-wrap:wrap;align-items:center;gap:10px}
+  .sec-h .sp{display:none}
+  .sec-h > span{flex:1 1 100%}                              /* 全部比赛 独立第一行 */
+  .sec-h .searchbox{display:flex;flex:1 1 auto;min-width:0;width:auto}  /* 搜索框：与赛制同行，占弹性宽度（覆盖 ≤980px 的 .searchbox{display:none}） */
+  .sec-h .filter-select{flex:0 0 auto;width:auto}          /* 赛制下拉：自然宽，与搜索框同行 */
+  .ccard .cc-foot{flex-wrap:wrap;gap:8px}                  /* 卡片底部按钮窄屏换行 */
+
+  /* ---------- 比赛详情页：Tab 栏 / 子 Tab 栏 横向滚动（按钮不被压扁） ---------- */
+  .contest-body-wrap .tabs,
+  .contest-body-wrap .tools-subtabs{overflow-x:auto}
+  .contest-body-wrap .tabs button,
+  .contest-body-wrap .tools-subtabs button{flex:0 0 auto}
+
+  /* ---------- 比赛详情页：头部 hero（主图标缩小，与标题同行） ---------- */
+  .contest-body-wrap .chead{flex-direction:row;flex-wrap:wrap;align-items:flex-start;gap:10px}
+  .contest-body-wrap .chead .cmark{width:28px;height:28px;border-radius:8px;flex:0 0 auto}  /* 图标与标题同字号、方块稍大，图标与标题同行 */
+  .contest-body-wrap .chead .cmark svg{width:21px;height:21px}
+  /* 标题下信息：与标题分作独立行；去掉圆点分隔；日期时间较长独占一行 */
+  .contest-body-wrap .chead .chead-text{display:contents}  /* 解耦：标题与信息不再同处文本块，.sub 提升为 .chead 直接子项，可 flush 到卡片左缘 */
+  .contest-body-wrap .chead .chead-text > div:first-child{flex:1 1 auto;min-width:0}  /* 标题随图标同行占剩余宽度 */
+  .contest-body-wrap .chead .sub{flex:0 0 100%;margin-top:0}  /* 信息整行独立、flush 到卡片左缘（无图标缩进） */
+  .contest-body-wrap .chead .sub .dot-sep{display:none}
+  .contest-body-wrap .chead .sub > .m:last-child{flex:0 0 100%}
+  .contest-body-wrap .cd-pill{width:100%;justify-content:flex-start;margin-top:12px}  /* 倒计时独立一行 */
+
+  /* 提交记录分页：已统一到 <Pagination>（根节点 className 仍带 sub-table-footer 保留桌面卡片底边/底色；移动端 compact 由 .pager 统一接管） */
+
+  /* ---------- 课程详情：考试须知标题在窄屏不被挤压（换行 + 标题不缩） ---------- */
+  .exam-notice{flex-wrap:wrap;align-items:flex-start;gap:8px 10px}
+  .exam-notice > svg{flex:none}
+  .exam-notice > b{flex:0 0 auto}
+  .exam-notice > .muted{flex:1 1 100%;min-width:0}
+  .exam-notice > .sp{display:none}
+  .exam-notice > .badge{flex:0 0 auto}
+
+  /* ---------- 比赛详情页：卡片头换行（排行榜 / 提交记录等） ---------- */
+  .contest-body-wrap .card-hd{flex-wrap:wrap;gap:10px 12px}
+  .contest-body-wrap .card-hd .sp{display:none}
+
+  /* ---------- 比赛详情页：提交记录 scope 切换回到卡片标题区右侧，文本留在下方与标题左对齐 ---------- */
+  .contest-body-wrap .submissions-tab .card-hd .sp{display:block;flex:1 1 auto;min-width:0}
+
+  /* ---------- 比赛详情页：榜单格子说明完整显示 ---------- */
+  .contest-body-wrap .board-legend{flex-wrap:wrap;overflow:visible;gap:10px 14px}
+
+  /* ---------- 比赛详情页：发气球 / 配置 Tab 顶部工具条竖排 ---------- */
+  .contest-body-wrap .balloon-toolbar,
+  .contest-body-wrap .ballooncfg-toolbar{flex-direction:column;align-items:stretch;gap:12px}
+  .contest-body-wrap .balloon-toolbar > div,
+  .contest-body-wrap .ballooncfg-toolbar > div{width:100%;gap:8px}
+  .contest-body-wrap .balloon-toolbar > div:last-child{flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px}  /* 两个下拉同行 */
+  .contest-body-wrap .balloon-toolbar .select-menu{flex:1 1 auto;width:auto;min-width:140px}  /* 下拉自然宽并排 */
+
+  /* ---------- 题目表格：移动端保持表格原样 + 横向滚动（仿提交列表 scroll-x） ---------- */
+  .card{min-width:0}                 /* grid/flex item 允许收缩，避免整页横向溢出 */
+  .scroll-x{min-width:0;max-width:100%}  /* 滚动容器不撑破父级 */
+  .problem-table{width:auto;min-width:max-content}
+  /* 题目编辑/课程编辑表单：手机端多列网格转单列，并允许网格项收缩，避免长分段按钮等宽内容撑破卡片 */
+  /* 关键：1fr = minmax(auto,1fr) 不会小于内容最小宽度 → 宽内容（如「标准（忽略行末空白）」分段、TagInput）撑破卡片；
+     须用 minmax(0,1fr) 且子项 min-width:0 才能收缩 */
+  .edit-form,
+  .edit-form-grid{grid-template-columns:minmax(0,1fr)}
+  .edit-form .form-2col,
+  .edit-form .form-3col,
+  .edit-form-grid{grid-template-columns:minmax(0,1fr)}
+  .edit-form > *,
+  .edit-form-grid > *,
+  .edit-form .form-2col > *,
+  .edit-form .form-3col > *,
+  .edit-form .form-field,
+  .edit-form-grid .form-field{min-width:0}
+  .edit-form .form-field > *,
+  .edit-form-grid .form-field > *{min-width:0}
+  /* 长文本分段控件（如「标准（忽略行末空白）」）改为横向滑动，不撑宽卡片 */
+  .edit-form .segmented,
+  .edit-form-grid .segmented{width:100%;overflow-x:auto}
+  /* 页面/卡片/SPJ 块等 grid 容器原本是隐式 auto 列，宽内容会撑破；统一改为可收缩单列 */
+  .problem-editor-page,
+  .problem-editor-card,
+  .spj-block{grid-template-columns:minmax(0,1fr)}
+  .problem-editor-page > *,
+  .problem-editor-card > *,
+  .spj-block > *{min-width:0}
+  /* 编辑器/代码区：允许随卡片收缩，Monaco 宽度 100% 跟随容器（否则长行把卡片撑宽） */
+  .edit-code,
+  .edit-code .code-editor-resizable,
+  .edit-code .monaco-editor,
+  .edit-code .monaco-editor .overflow-guard{min-width:0;width:100%}
+  /* Markdown 工具栏按钮过多：改为横向滑动（不换行、不被 .md-editor-wrap{overflow:hidden} 裁切）；与题目/比赛详情 tab 同一风格 */
+  .md-toolbar{flex-wrap:nowrap}
+  .md-toolbar-group{flex:1 1 auto;min-width:0;overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}
+  .md-toolbar-group::-webkit-scrollbar{display:none}
+  .md-toolbar-group button{flex:0 0 auto;white-space:nowrap}
+  /* 编辑/预览切换：手机端只显示图标（文字包在 .md-toggle-label，桌面照常显示） */
+  .md-toggle-label{display:none}
+  /* 课程封面：桌面是「预览 + 操作」并排，手机端预览 width:340 占满卡片宽度把操作挤到卡片外；
+     改为纵向堆叠，预览在上、操作在下，按钮与文案全部留在卡片内 */
+  .cover-picker{flex-direction:column;gap:12px;align-items:stretch}
+  .cover-preview{width:100%}
+  /* TagInput 内联输入框：允许收缩而不是保持默认宽度撑宽卡片 */
+  .tag-input > input{flex:1 1 80px;min-width:0}
+  /* 考试/作业成绩单表格：移动端横向滑动（.table-scroll 此前无样式，窄屏会溢出被裁切） */
+  .table-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .table-scroll > .table{width:auto;min-width:max-content}
+  /* 提交列表：桌面 table-layout:fixed + min-width:980 把「题目」列锁在 ~180px 并对标题省略号截断（看似被挤压）；
+     手机端改 auto，让题目列按内容自然宽度展开（长标题完整显示），整表仍随 min-width:980 横向滚动 */
+  /* 提交中心（.submissions-page）提交列表：其页面容器更窄，光改 table-layout 仍被 .table{width:100%}+min-width:980 钳成 980px 总额、
+     「题目」列只得剩余 ~84px 仍被省略号截断；手机端改 width:auto + min-width:max-content（镜像 .problem-table 模式），
+     让题目列按内容自然宽度展开（长标题完整显示），整表超出视口才横滑。仅作用于提交中心，
+     比赛提交 tab 容器更宽、沿用上方全局 .sub-table{table-layout:auto} 已正确，不动 */
+  .submissions-page .sub-table{table-layout:auto;width:auto;min-width:max-content}
+
+  /* ---------- 新版本更新提示条：移动端避免单行挤压/溢出 ---------- */
+  .update-notice{
+    width:100%;                      /* 撑满，使宽度与页面卡片一致（而非跟着文字收缩） */
+    max-width:calc(100vw - 28px);   /* 限宽，左右各 14px，与页面卡片跟屏幕边距一致 */
+    flex-wrap:wrap;                  /* 文字与按钮允许换行 */
+    gap:10px 12px;
+    padding:12px 14px;
+  }
+  .update-notice > div{flex:1 1 100%}            /* 文字块独占第一行 */
+  .update-notice .btn{flex:1 1 auto;justify-content:center}  /* 两按钮在第二行均分 */
+
+  /* ===== 解题页（ProblemSolvePage）移动端适配 ===== */
+  /* 整体：覆盖桌面 100vh 网格双栏 → 单列纵向流动，整页滚动 */
+  .problem-layout{
+    height:auto;
+    min-height:100vh;
+    overflow:visible;
+    display:block;
+  }
+  .problem-layout.exam-workspace{
+    display:block;
+    grid-template:none;
+    height:auto;
+    overflow:visible;
+  }
+  /* 壳：普通/考试导航允许换行、高度自适应 */
+  .problem-layout .pnav{
+    height:auto;
+    flex-wrap:wrap;
+    align-items:center;
+    row-gap:8px;
+    gap:8px 10px;
+    padding:8px 12px;
+  }
+  .pnav .sp{display:none}
+  .pnav .pname{flex:1 1 auto;min-width:120px}
+  /* 考试壳：计时/交卷/身份不收缩，换行即落第二行 */
+  .exam-pnav .ctx-pill.exam{flex:none}
+  .exam-pnav .timerbox{flex:none}
+  .exam-pnav .identity-pill{flex:none}
+  .exam-pnav-name{max-width:42vw}
+
+  /* 考试题目侧栏：沿用 ≤900 横向条；手机端定位为普通流子项 */
+  .exam-rail{grid-column:auto;grid-row:auto}
+  .problem-layout.exam-workspace .stage{grid-column:auto;grid-row:auto}
+
+  /* 主舞台：双栏 → 单列堆叠，隐藏拖拽分隔条 */
+  .stage{
+    display:flex;
+    flex-direction:column;
+    height:auto;
+    padding:10px;
+    gap:12px;
+  }
+  /* 覆盖 ≤900 考试壳固定高度，否则题面被 clamp 裁切 */
+  .problem-layout.exam-workspace .stage{height:auto;min-height:0}
+  .gutter{display:none}
+  .right{width:100%;min-width:0}
+
+  /* 题面区（左 pane）随页面流动，不再内部独立滚动 */
+  .pane.left{height:auto;min-width:0;overflow:visible}
+  .problem-layout .pane.left .scroll{overflow:visible;flex:none}
+  .problem-layout .prob{padding:16px 16px 28px}
+
+  /* 题目区 tab → 横向滑动（不挤压） */
+  .ptabs{overflow-x:auto;flex-wrap:nowrap}
+  .ptab{flex:0 0 auto;white-space:nowrap}
+
+  /* 右栏编辑器壳 */
+  .editor-shell{height:auto;min-height:0;overflow:visible}
+  .ed-top{flex-wrap:wrap;row-gap:8px;gap:8px}
+  .ed-top .sp{display:none}
+  .right-doc-tabs{flex:0 0 auto}
+  .theme-toggle{flex:0 0 auto}
+
+  /* 编辑器固定高度，保证 Monaco / 填空框可渲染（页面整体滚动） */
+  .editor{height:56vh;min-height:320px;flex:none}
+  .editor-detail-pane{min-height:320px}
+
+  /* 控制台区 */
+  .console{width:100%}
+  .ctabs{overflow-x:auto;flex-wrap:nowrap}
+  .ctab{flex:0 0 auto;white-space:nowrap}
+  .io-block{overflow:visible}
+
+  /* 横向 tab 条（题面/工具/控制台等）：隐藏滚动条，去掉多出的「tab 高度」溢出条；并约束在卡片内、不撑破宽度 */
+  .ptabs,.ctabs,.tabs,.tools-subtabs{min-width:0;max-width:100%;scrollbar-width:none;-ms-overflow-style:none}
+  .ptabs::-webkit-scrollbar,.ctabs::-webkit-scrollbar,.tabs::-webkit-scrollbar,.tools-subtabs::-webkit-scrollbar{display:none}
+
+  /* 底部操作栏：说明换行、运行/提交按钮均分 */
+  .ed-foot{flex-wrap:wrap;row-gap:8px}
+  .ed-foot .note{flex:1 1 100%}
+  .ed-foot .btn{flex:1 1 auto;justify-content:center}
+
+  /* ===== 个人页：手机端适配（≤760px） ===== */
+  /* 顶部信息卡：手机端头像 + 信息垂直堆叠并水平居中（头像在上、姓名/Rating/班级居中） */
+  .profile-page .phead{flex-direction:column;align-items:center;text-align:center;gap:14px;padding:16px}
+  .profile-page .phead > .avatar{flex:0 0 auto}
+  .profile-page .phead .phead-id{flex:1 1 auto;min-width:0;text-align:center}
+  .profile-page .phead .phead-nm{justify-content:center}
+  .profile-page .phead .phead-sub{justify-content:center}
+  .profile-page .phead .flex.gap-8{align-self:stretch;flex-wrap:wrap;gap:8px;margin-top:2px}
+  .profile-page .phead .flex.gap-8 .btn{flex:1 1 auto;justify-content:center}
+  /* KPI：4 列 → 2 列网格，补第二行顶部分隔线 */
+  .profile-page .kstats{grid-template-columns:repeat(2,1fr)}
+  .profile-page .kstats .k{padding:12px 16px}
+  .profile-page .kstats .k:nth-child(2n){border-right:none}
+  .profile-page .kstats .k:nth-child(n+3){border-top:1px solid var(--line)}
+  /* 难度分布 + 知识点掌握：并排 → 上下堆叠 */
+  .profile-page .charts-2{grid-template-columns:1fr}
+
+  /* ===== 列表卡片条目：手机端纵向堆叠（比赛管理 / 课程列表 / 考试作业列表 / 题目管理 通用 .card-row-list） ===== */
+  /* 每行：标题/元信息占满，状态 + 操作按钮换到下一行并左对齐、按钮可换行 */
+  .card-row-list .card-row{flex-direction:column;align-items:stretch;gap:12px;padding:14px}
+  .card-row-list .card-row-side{flex-wrap:wrap;justify-content:flex-end;gap:10px}
+  .card-row-list .card-row-side .row-actions{flex-wrap:wrap;justify-content:flex-start;gap:6px}
+  /* 课程管理列表：手机端保持「封面 + 课程名/信息」左右排布（不纵向堆叠）。
+     封面固定宽在左、主信息(flex:1)在右；状态 Badge + 操作按钮整行换行落底部并左对齐。
+     仅作用于带 .course-row-list 的课程列表（超管/教师「我的课程」），比赛/作业/题目列表仍按上方 column 堆叠。 */
+  .card-row-list.course-row-list .card-row{flex-direction:row;align-items:center;flex-wrap:wrap;gap:12px;padding:12px 14px}
+  .card-row-list.course-row-list .course-row-cover{width:72px;height:46px}
+  .card-row-list.course-row-list .card-row-main{flex:1;min-width:0}
+  .card-row-list.course-row-list .card-row-side{flex:1 1 100%;justify-content:flex-end;gap:8px;margin-top:2px}
+  /* 手机端隐藏「加课码」文案，仅保留钥匙图标 */
+  .card-row-list.course-row-list .card-meta-item .meta-text{display:none}
+  /* 课程编辑「作业/考试」卡片：手机端表头保持一行（图标+标题+共x项+新建），新建下拉右对齐 */
+  .assign-list-card .assign-hd-action{justify-content:flex-end}
+  /* 作业/考试列表条目：手机端图标 + 名称同一行（封面左、信息右），状态+操作整行换行落底部右对齐 */
+  .assign-list-card .card-row{flex-direction:row;align-items:center;flex-wrap:wrap;gap:12px;padding:14px}
+  .assign-list-card .assign-row-thumb{flex:none}
+  .assign-list-card .card-row-main{flex:1;min-width:0}
+  .assign-list-card .card-row-side{flex:1 1 100%;justify-content:flex-end;gap:8px;margin-top:2px}
+  /* 题目列表：移动端把状态标签从右侧移到标题行（难度之后），隐藏右侧副本 */
+  .card-row-list .card-row-side .side-status{display:none}
+  .title-status{display:inline-flex;align-items:center}
+  /* 开关 Tabs：换行（占多行）→ 横向滑动（带计数，避免挤占） */
+  .problem-manage-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none}
+  .problem-manage-tabs::-webkit-scrollbar{display:none}
+
+  /* 通用 tab 适配工具类：仅移动端生效，桌面端零影响 */
+  .tab-hscroll{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none}
+  .tab-hscroll::-webkit-scrollbar{display:none}
+  .tab-hscroll button{flex:0 0 auto;white-space:nowrap}
+  .tab-wrap{flex-wrap:wrap}
+
+  /* 课程详情页顶部 hero 卡片：手机端竖向堆叠，封面改通栏 banner，统计三栏均分 */
+  .course-hero{flex-direction:column;align-items:stretch;gap:14px;padding:16px}
+  .course-hero .hero-main{flex:1 1 auto;width:100%;min-width:0}
+  .course-hero .hero-main h1{font-size:20px}
+  .course-hero .hero-cover{width:100%;max-width:100%;height:150px;aspect-ratio:auto}
+  .course-hero .hero-cover-empty{height:150px}
+  .course-hero .hero-stats{flex-wrap:nowrap;margin-top:2px}
+  .course-hero .stat{flex:1 1 0;min-width:0}
+}
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, FileText, Layers, RotateCcw, X } from 'lucide-react';
+import { FileText, Layers, RotateCcw, X } from 'lucide-react';
 import type { Problem, Submission, User } from '../types';
-import { Avatar, Badge, Button, EmptyState, SearchBox } from '../ui';
+import { Avatar, Badge, Button, EmptyState, Pagination, SearchBox } from '../ui';
 import { FilterSelect } from './FilterSelect';
 import { hasCapability } from '../auth/policy';
 import { problemHref } from '../../features/problems/utils/routing';
@@ -291,25 +291,15 @@ export function SubmissionTable(props: {
       </div>
 
       {(useServerPaging ? serverPage.total > 0 : displayRows.length > 0) ? (
-        <div className="sub-table-footer">
-          {useServerPaging ? (
-            <span className="muted t-sm">第 {(currentPage - 1) * effectivePageSize + 1}–{Math.min(currentPage * effectivePageSize, serverPage.total)} 条，共 {serverPage.total} 条</span>
-          ) : (
-            <span className="muted t-sm">第 {(currentPage - 1) * effectivePageSize + 1}–{Math.min(currentPage * effectivePageSize, displayRows.length)} 条，共 {displayRows.length} 条{submissions.length !== displayRows.length ? `（总计 ${submissions.length} 条）` : ''}</span>
-          )}
-          <div className="flex gap-6">
-            <Button className="btn-sm btn-ghost btn-icon" icon={<ChevronLeft />} disabled={currentPage <= 1}
-                    onClick={() => useServerPaging ? serverPage.onChange(currentPage - 1) : setPage((v) => Math.max(1, v - 1))} />
-            {paginationItems(currentPage, totalPages).map((item, index) => item === 'ellipsis' ? (
-              <Button key={`ellipsis-${index}`} className="btn-sm btn-ghost" disabled>...</Button>
-            ) : (
-              <Button key={item} className={`btn-sm ${currentPage === item ? 'btn-primary' : 'btn-ghost'}`}
-                      onClick={() => useServerPaging ? serverPage.onChange(item) : setPage(item)}>{item}</Button>
-            ))}
-            <Button className="btn-sm btn-ghost btn-icon" icon={<ChevronRight />} disabled={currentPage >= totalPages}
-                    onClick={() => useServerPaging ? serverPage.onChange(currentPage + 1) : setPage((v) => Math.min(totalPages, v + 1))} />
-          </div>
-        </div>
+        <Pagination
+          page={currentPage}
+          totalPages={totalPages}
+          total={useServerPaging ? serverPage.total : displayRows.length}
+          pageSize={effectivePageSize}
+          onChange={useServerPaging ? serverPage.onChange : setPage}
+          className="sub-table-footer"
+          note={useServerPaging ? '' : (submissions.length !== displayRows.length ? `（总计 ${submissions.length} 条）` : '')}
+        />
       ) : null}
     </>
   );
@@ -359,12 +349,4 @@ function renderScoreCell(score: number | null | undefined) {
       <span className="sub-score-unit">分</span>
     </span>
   );
-}
-
-function paginationItems(page: number, totalPages: number) {
-  if (totalPages <= 5) return Array.from({ length: totalPages }, (_, index) => index + 1);
-  return [1, page - 1, page, page + 1, totalPages]
-    .filter((item, index, list) => item > 0 && item <= totalPages && list.indexOf(item) === index)
-    .sort((a, b) => a - b)
-    .flatMap((item, index, list) => index > 0 && item - list[index - 1] > 1 ? ['ellipsis', item] : [item]) as Array<number | 'ellipsis'>;
 }

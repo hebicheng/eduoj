@@ -323,9 +323,11 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
           <h2>用户管理</h2>
           <p>共 {roleCounts.all?.toLocaleString() ?? '-'} 名用户 · 今日新增 {stats.todayNew} · 待审核 {stats.pending}</p>
         </div>
-        <Button className="btn-ghost btn-sm" icon={<FileSpreadsheet />} onClick={() => setImportOpen(true)}>批量导入</Button>
-        <Button className="btn-ghost btn-sm" icon={<Download />} onClick={exportCsv}>导出</Button>
-        <Button className="btn-primary btn-sm" icon={<UserPlus />} onClick={() => setAddOpen(true)}>添加用户</Button>
+        <div className="head-actions">
+          <Button className="btn-ghost btn-sm" icon={<FileSpreadsheet />} onClick={() => setImportOpen(true)}>批量导入</Button>
+          <Button className="btn-ghost btn-sm" icon={<Download />} onClick={exportCsv}>导出</Button>
+          <Button className="btn-primary btn-sm" icon={<UserPlus />} onClick={() => setAddOpen(true)}>添加用户</Button>
+        </div>
       </div>
 
       {/* ── KPI 卡片（对齐管理端 metric-grid） ── */}
@@ -338,7 +340,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
 
       {/* ── 筛选行：角色 Tabs（左） + 状态下拉 + 搜索（右） ── */}
       <div className="toolbar problem-manage-toolbar user-toolbar">
-        <div className="tabs problem-manage-tabs">
+        <div className="tabs problem-manage-tabs tab-wrap">
           {ROLE_TABS.map((tab) => (
             <button key={tab.key} className={roleTab === tab.key ? 'active' : ''}
               onClick={() => { setRoleTab(tab.key); setPage(1); }}>
@@ -367,7 +369,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
       {/* ── 用户表格（7 列，固定宽度不换行） ── */}
       <Card>
         <CardHeader title="用户列表" icon={<Users style={{ color: 'var(--brand)' }} />} />
-        <table className="table user-table">
+        <div className="scroll-x"><table className="table user-table problem-table">
           <thead><tr>
             <th style={{ width: 190 }}>用户</th>
             <th style={{ width: 120 }}>学号</th>
@@ -422,6 +424,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
             ))}
           </tbody>
         </table>
+      </div>
       </Card>
 
       {/* ── 分页（对齐题库页分页样式） ── */}

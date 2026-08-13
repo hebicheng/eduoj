@@ -95,15 +95,17 @@ export function ProblemEditPage({
           <h2>{pageTitle}</h2>
           <p>{isCourseProblem ? '沿用题目管理的完整编辑页。保存后自动加入当前作业/考试，题号与分值在题目配置列表中维护。' : isContestProblem ? '沿用题目管理的完整编辑页。返回比赛后，题号、别名和分值仍在赛题配置列表中维护。' : '沿用原题目编辑逻辑，仅将弹窗改为独立页面。'}</p>
         </div>
-        <Button className="btn-ghost btn-sm" onClick={() => handleLeave(backPath)}>取消</Button>
-        <Button
-          className="btn-primary btn-sm"
-          icon={saving ? <Loader2 className="spin" /> : <Save />}
-          disabled={saving || (!isNew && !dirty)}
-          onClick={() => { void editorRef.current?.save(); }}
-        >
-          {saving ? '保存中' : '保存'}
-        </Button>
+        <div className="head-actions">
+          <Button className="btn-ghost btn-sm" onClick={() => handleLeave(backPath)}>取消</Button>
+          <Button
+            className="btn-primary btn-sm"
+            icon={saving ? <Loader2 className="spin" /> : <Save />}
+            disabled={saving || (!isNew && !dirty)}
+            onClick={() => { void editorRef.current?.save(); }}
+          >
+            {saving ? '保存中' : '保存'}
+          </Button>
+        </div>
       </div>
 
       <Card className="card-pad problem-editor-card">

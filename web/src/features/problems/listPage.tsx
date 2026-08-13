@@ -4,8 +4,6 @@ import {
   Circle,
   CircleDot,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Flame,
   History,
   Layers,
@@ -21,7 +19,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
 import { FilterSelect } from '../../shared/components/FilterSelect';
-import { Badge, Button, Card, CardHeader, diffName, EmptyState, SearchBox, TagList, useSearchKeywordState } from '../../shared/ui';
+import { Badge, Button, Card, CardHeader, diffName, EmptyState, Pagination, SearchBox, TagList, useSearchKeywordState } from '../../shared/ui';
 import type { Contest, Course, Homework, Problem, ProblemBankProgress, ProblemListMeta, Submission, User } from '../../shared/types';
 import { problemCanonicalId, problemPublicCode } from '../../shared/lib/problemIdentity';
 
@@ -202,7 +200,7 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
             <p>共 {totalBankCount.toLocaleString()} 道题 · 已通过 {solvedBankCount} 道 · 覆盖 {progress.byKnowledge.length} 个知识点</p>
           </div>
           <div className="sp" />
-          <div className="segmented">
+          <div className="segmented tab-hscroll">
             {[
               ['all', '全部'], ['program', '编程题'], ['function', '函数题'], ['blank', '填空题'],
             ].map(([key, label]) => <button key={key} className={type === key ? 'active' : ''} onClick={() => setType(key)}>{label}</button>)}
@@ -262,7 +260,8 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
 
         <Card>
           <CardHeader title={`题目列表${tag !== 'all' ? ` · ${tag}` : ''}`} icon={<ListChecks style={{ color: 'var(--brand)' }} />} />
-          <table className="table problem-table">
+          <div className="scroll-x">
+            <table className="table problem-table">
             <thead>
               <tr>
                 <th className="row-status" />
@@ -292,22 +291,20 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
                 </tr>
               ))}
             </tbody>
-          </table>
+            </table>
+          </div>
           {!problems.length ? <EmptyState title="没有符合条件的题目" detail="请调整筛选条件或清空搜索。" /> : null}
         </Card>
 
-        <div className="flex items-center justify-between mt-16 problem-pager">
-          <span className="muted t-sm">第 {problems.length ? ((page - 1) * pageSize + 1) : 0}–{Math.min(page * pageSize, problemMeta.summary.total)} 条，共 {problemMeta.summary.total || 0} 条匹配结果</span>
-          <div className="flex gap-6">
-            <Button className="btn-sm btn-ghost btn-icon" icon={<ChevronLeft />} disabled={page === 1} onClick={() => setPage((value) => Math.max(1, value - 1))} />
-            {paginationItems(page, totalPages).map((item) => item === 'ellipsis' ? (
-              <Button key={`${item}-${page}`} className="btn-sm btn-ghost" disabled>...</Button>
-            ) : (
-              <Button key={item} className={`btn-sm ${page === item ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setPage(item)}>{item}</Button>
-            ))}
-            <Button className="btn-sm btn-ghost btn-icon" icon={<ChevronRight />} disabled={page === totalPages} onClick={() => setPage((value) => Math.min(totalPages, value + 1))} />
-          </div>
-        </div>
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          total={problemMeta.summary.total || 0}
+          pageSize={pageSize}
+          onChange={setPage}
+          className="problem-pager"
+          note="匹配结果"
+        />
       </div>
 
         <div className="flex col gap-16">
@@ -368,9 +365,4 @@ function formatSubmissionCount(value: number) {
   if (value >= 10000) return `${(value / 1000).toFixed(1)}k`;
   if (value >= 1000) return `${(value / 1000).toFixed(1)}k`;
   return String(value);
-}
-
-function paginationItems(page: number, totalPages: number) {
-  if (totalPages <= 5) return Array.from({ length: totalPages }, (_, index) => index + 1);
-  return [1, 2, 3, 'ellipsis', totalPages].filter((item, index, list) => list.indexOf(item) === index) as Array<number | 'ellipsis'>;
 }

@@ -87,14 +87,14 @@ export function RankingPage({ user }: { user: User | null }) {
       </div>
 
       <div className="toolbar wrap gap-8">
-        <div className="segmented">
+        <div className="segmented tab-hscroll">
           {SCOPES.map(([key, label]) => (
             <button key={key} className={scope === key ? 'active' : ''} onClick={() => setScope(key)}>{label}</button>
           ))}
         </div>
 
         {canSort ? (
-          <div className="segmented">
+          <div className="segmented tab-hscroll">
             <button className={!isSolved ? 'active' : ''} onClick={() => setSort('rating')}>按 Rating</button>
             <button className={isSolved ? 'active' : ''} onClick={() => setSort('solved')}>按通过题数</button>
           </div>

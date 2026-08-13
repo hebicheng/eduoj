@@ -1,6 +1,6 @@
 import { Eye, EyeOff, Info, Megaphone, Pencil, Pin, PinOff, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Badge, Button, Card, ConfirmDialog, EmptyState, MarkdownToolbarEditor, Modal, Switch } from '../ui';
+import { Badge, Button, Card, ConfirmDialog, EmptyState, MarkdownToolbarEditor, Modal, Pagination, Switch } from '../ui';
 import { AnnouncementDetailModal, type AnnouncementListItem } from './AnnouncementList';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
@@ -65,6 +65,7 @@ export function AnnouncementManagePanel({ adapter, canManage, toast, title = '�
   emptyDetail?: string;
 }) {
   const [items, setItems] = useState<AnnouncementRow[]>([]);
+  const [page, setPage] = useState(1);
   const [loaded, setLoaded] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<AnnouncementRow | null>(null);
@@ -80,6 +81,13 @@ export function AnnouncementManagePanel({ adapter, canManage, toast, title = '�
     || draft.hidden !== Boolean(editing.hidden)
   ));
   const [leaveOpen, setLeaveOpen] = useState(false);
+
+  // 客户端分页（面板一次性拉全量，按页切片；系统/课程/比赛公告共用，统一复用公共 <Pagination>）
+  const PAGE_SIZE = 10;
+  const total = items.length;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageItems = items.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   const load = () => {
     adapter.list()
@@ -145,7 +153,7 @@ export function AnnouncementManagePanel({ adapter, canManage, toast, title = '�
   };
 
   return (
-    <div className="flex col gap-16">
+    <div className="flex col">
       <Card>
         <div className="card-hd">
           <Megaphone />
@@ -159,10 +167,11 @@ export function AnnouncementManagePanel({ adapter, canManage, toast, title = '�
         {items.length ? (
           <>
             <div className="edit-notes-bar"><Info /> 置顶、隐藏与删除即时生效。</div>
-            <table className="table">
+            <div className="scroll-x">
+              <table className="table problem-table">
               <thead><tr><th>标题</th><th style={{ width: 110 }}>作者</th><th style={{ width: 160 }}>时间</th><th style={{ width: 70 }}>置顶</th><th style={{ width: 70 }}>状态</th><th style={{ width: 130 }} /></tr></thead>
             <tbody>
-              {items.map((a) => (
+              {pageItems.map((a) => (
                 <tr key={a.id}>
                   <td>
                     <button className="title link-btn" onClick={() => setViewing(toDetailItem(a))}>{a.title}</button>
@@ -186,7 +195,8 @@ export function AnnouncementManagePanel({ adapter, canManage, toast, title = '�
                 </tr>
               ))}
             </tbody>
-          </table>
+              </table>
+            </div>
           </>
         ) : (
           <EmptyState
@@ -195,6 +205,10 @@ export function AnnouncementManagePanel({ adapter, canManage, toast, title = '�
           />
         )}
       </Card>
+
+      {items.length > 0 ? (
+        <Pagination page={safePage} totalPages={totalPages} total={total} pageSize={PAGE_SIZE} onChange={setPage} />
+      ) : null}
 
       <Modal
         title={editing ? '编辑公告' : '发布公告'}

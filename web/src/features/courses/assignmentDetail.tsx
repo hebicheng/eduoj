@@ -218,7 +218,7 @@ export function AssignmentDetailPage({ user, toast, courseId, assignmentId }: {
         </div>
       ) : null}
 
-      <div className="tabs mt-16">
+      <div className="tabs mt-16 tab-hscroll">
         <button className={`tab ${tab === 'problems' ? 'active' : ''}`} onClick={() => setTab('problems')}><ListChecks />题目 {problems.length}</button>
         <button className={`tab ${tab === 'submissions' ? 'active' : ''}`} onClick={() => setTab('submissions')}><History />提交记录 {submissionTotal}</button>
         <button className={`tab ${tab === 'scores' ? 'active' : ''}`} onClick={() => setTab('scores')}><Trophy />成绩单</button>
@@ -231,7 +231,7 @@ export function AssignmentDetailPage({ user, toast, courseId, assignmentId }: {
             icon={<ListChecks style={{ color: 'var(--brand)' }} />}
             action={<span className="muted t-sm">{problems.length} 题</span>}
           />
-          <table className="table">
+          <div className="scroll-x"><table className="table problem-table">
             <thead><tr><th style={{ width: 64 }}>题号</th><th>标题</th><th style={{ width: 90 }}>满分</th><th style={{ width: 100 }}>我的得分</th><th style={{ width: 120 }}></th></tr></thead>
             <tbody>
               {problems.map((p, i) => {
@@ -250,7 +250,7 @@ export function AssignmentDetailPage({ user, toast, courseId, assignmentId }: {
                 );
               })}
             </tbody>
-          </table>
+          </table></div>
           {problems.length === 0 ? <EmptyState title="题目尚未开放" detail="教师配置题目后即可开始。" /> : null}
         </Card>
       ) : tab === 'submissions' ? (

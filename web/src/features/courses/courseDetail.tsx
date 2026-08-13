@@ -213,7 +213,7 @@ export function CourseDetailPage({ user, toast, courseId }: { user: User; toast:
             </div>
           </div>
 
-          <div className="tabs mt-16">
+          <div className="tabs mt-16 tab-hscroll">
             {([
               ['overview', '课程总览', BookOpen],
               ['homework', '课程作业', ClipboardList],
@@ -340,7 +340,7 @@ function AssignmentListTab({ kind, assignments, courseId, scoreOf, toast }: {
     <div className="mt-16">
       {isExam && assignments.length > 0 ? (
         <Card className="card-pad mb-16">
-          <div className="flex items-center gap-10">
+          <div className="flex items-center gap-10 exam-notice">
             <ShieldAlert style={{ color: 'var(--brand)' }} />
             <b>考试须知</b>
             <span className="muted t-sm">考试模式下切屏、复制粘贴、离开全屏将被记录。请在规定时间内完成并交卷。</span>
@@ -353,7 +353,8 @@ function AssignmentListTab({ kind, assignments, courseId, scoreOf, toast }: {
       <Card>
         <CardHeader title={isExam ? '课程考试' : '课程作业'} icon={isExam ? <BarChart3 style={{ color: 'var(--wa)' }} /> : <ClipboardList style={{ color: 'var(--brand)' }} />} action={<Badge tone="info">{assignments.length} 次</Badge>} />
         <div className="card-bd">
-          <table className="table problem-table">
+          <div className="scroll-x">
+            <table className="table problem-table">
             <thead>
               <tr>
                 <th>标题</th>
@@ -384,7 +385,8 @@ function AssignmentListTab({ kind, assignments, courseId, scoreOf, toast }: {
                 );
               })}
             </tbody>
-          </table>
+            </table>
+          </div>
           {!assignments.length ? <EmptyState title={isExam ? '暂无考试' : '暂无作业'} detail={isExam ? '课程尚未发布任何考试。' : '课程尚未发布作业。'} /> : null}
         </div>
       </Card>

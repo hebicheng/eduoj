@@ -183,11 +183,13 @@ export function AssignmentEditPage({
           <h2>{draft.title || `未命名${label}`}</h2>
           <p>{isNew ? `只需填写基本信息并创建${label}，创建后即可配置题目。` : `配置${label}信息、题目与提交规则。基础信息点击保存后写回后端。`}</p>
         </div>
-        {assignment ? <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge> : null}
-        <Badge tone={typeMeta.tone}>{label}</Badge>
-        <Button className="btn-primary btn-sm" icon={<Save />} disabled={!canSave || (!isNew && !dirty) || saving} onClick={save}>
-          {saving ? (isNew ? '创建中' : '保存中') : isNew ? `创建${label}` : '保存配置'}
-        </Button>
+        <div className="head-actions">
+          {assignment ? <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge> : null}
+          <Badge tone={typeMeta.tone}>{label}</Badge>
+          <Button className="btn-primary btn-sm" icon={<Save />} disabled={!canSave || (!isNew && !dirty) || saving} onClick={save}>
+            {saving ? (isNew ? '创建中' : '保存中') : isNew ? `创建${label}` : '保存配置'}
+          </Button>
+        </div>
       </div>
 
       {firstRunOpen && !isNew ? (

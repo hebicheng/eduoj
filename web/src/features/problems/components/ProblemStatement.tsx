@@ -8,13 +8,14 @@ import {
   Terminal,
   Timer,
 } from 'lucide-react';
+import { memo } from 'react';
 import type { Problem } from '../../../shared/types';
 import { RichText, TagLabel } from '../../../shared/ui';
 import { diffName } from '../../../shared/ui';
 import { formatSubmissionCount } from '../utils/format';
 
 /** 题目描述 tab */
-export function ProblemStatement({ problem, problemNo }: { problem: Problem; problemNo: string }) {
+export const ProblemStatement = memo(function ProblemStatement({ problem, problemNo }: { problem: Problem; problemNo: string }) {
   const isBlank = problem.type === 'blank';
   const samples = problem.samples;
   const hints = problem.hints;
@@ -96,4 +97,4 @@ export function ProblemStatement({ problem, problemNo }: { problem: Problem; pro
       </div>
     </>
   );
-}
+});

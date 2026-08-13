@@ -101,7 +101,7 @@ export function TeacherCoursesPage({ user, toast }: { user: User; toast: ToastFn
       <Card className="card-list-card">
         <CardHeader title="课程列表" icon={<BookOpen style={{ color: 'var(--brand)' }} />} />
         {visible.length ? (
-          <div className="card-row-list">
+          <div className="card-row-list course-row-list">
             {visible.map((course) => {
               const status = courseStatusMeta(course.status);
               const visibility = courseVisibilityMeta(course.visibility);
@@ -114,7 +114,7 @@ export function TeacherCoursesPage({ user, toast }: { user: User; toast: ToastFn
                       <Badge tone={visibility.tone}>{visibility.label}</Badge>
                     </div>
                     <div className="card-row-meta">
-                      <span className="card-meta-item"><KeyRound size={13} />加课码 {course.joinCode}</span>
+                      <span className="card-meta-item"><KeyRound size={13} /><span className="meta-text">加课码 </span>{course.joinCode}</span>
                       <span className="card-meta-item"><Users size={13} />{course.memberCount} 人</span>
                     </div>
                   </div>

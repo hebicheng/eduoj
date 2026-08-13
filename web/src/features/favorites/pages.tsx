@@ -76,7 +76,7 @@ export function FavoritesPage({ user, toast }: { user: User; toast: ToastFn }) {
         </div>
       </div>
 
-      <div className="segmented mb-16">
+      <div className="segmented mb-16 tab-hscroll">
         {TABS.map((t) => (
           <button key={t.key} className={tab === t.key ? 'active' : ''} onClick={() => setTab(t.key)}>
             {t.icon}{t.label}
@@ -97,7 +97,8 @@ export function FavoritesPage({ user, toast }: { user: User; toast: ToastFn }) {
       ) : tab === 'problem' ? (
         <Card>
           <CardHeader title="收藏的题目" icon={<Bookmark style={{ color: 'var(--brand)' }} />} />
-          <table className="table problem-table">
+          <div className="scroll-x">
+            <table className="table problem-table">
             <thead>
               <tr>
                 <th style={{ width: 46 }}>#</th>
@@ -128,7 +129,8 @@ export function FavoritesPage({ user, toast }: { user: User; toast: ToastFn }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+            </table>
+          </div>
         </Card>
       ) : tab === 'course' ? (
         <div className="course-grid">

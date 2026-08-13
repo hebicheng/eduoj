@@ -120,7 +120,7 @@ export function ContestsPage({ user, toast }: { user: User | null; toast: ToastF
           <p>共 {total} 场比赛 · 进行中 {runningCount} · 未开始 {waitingCount} · 已参赛 {myCount} 场</p>
         </div>
         <div className="sp" />
-        <div className="segmented">
+        <div className="segmented tab-hscroll">
           {(['all', 'running', 'waiting', 'ended', 'mine'] as const).map((key) => {
             const label = { all: '全部', running: '进行中', waiting: '未开始', ended: '已结束', mine: '我的' }[key];
             return <button key={key} className={filter === key ? 'active' : ''} onClick={() => setFilter(key)}>{label}</button>;

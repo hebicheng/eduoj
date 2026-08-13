@@ -81,7 +81,7 @@ export function BalloonsTab({ contest, problems, toast }: {
 
   return (
     <div>
-      <div className="flex items-center justify-between wrap gap-8">
+      <div className="flex items-center justify-between wrap gap-8 balloon-toolbar">
         <div className="flex items-center gap-8">
           <span className="badge tle">待发 {pendingCount}</span>
           <span className="badge ac">已发 {doneCount}</span>

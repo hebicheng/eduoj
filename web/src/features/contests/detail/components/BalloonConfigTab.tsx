@@ -91,7 +91,7 @@ export function BalloonConfigTab({ contest, problems, toast, onSaved }: {
 
   return (
     <div>
-      <div className="flex items-center justify-between wrap gap-8">
+      <div className="flex items-center justify-between wrap gap-8 ballooncfg-toolbar">
         <div className="flex items-center gap-8">
           <span className="muted t-sm">为每道题绑定气球颜色；保存后同时用于发气球列表与榜单题头。</span>
         </div>

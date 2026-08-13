@@ -505,7 +505,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
         <div className={pageFull ? 'card card-pad contest-head contest-head-hidden' : 'card card-pad contest-head'}>
           <div className="chead">
             <span className="cmark"><Trophy /></span>
-            <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="chead-text" style={{ flex: 1, minWidth: 0 }}>
               <div className="flex items-center gap-8 wrap">
                 <h2>{contest.title}</h2>
                 {contest.examMode ? <span className="badge exam">考试</span> : null}

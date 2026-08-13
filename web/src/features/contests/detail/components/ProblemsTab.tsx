@@ -45,7 +45,8 @@ export function ProblemsTab({
     <div className="board-layout">
       <Card>
         <CardHeader title="比赛题目" icon={<ListChecks style={{ color: 'var(--brand)' }} />} />
-        <table className="table problem-table">
+        <div className="scroll-x">
+          <table className="table problem-table">
           <thead>
             <tr>
               <th className="row-status" />
@@ -73,7 +74,8 @@ export function ProblemsTab({
               </tr>
             ))}
           </tbody>
-        </table>
+          </table>
+        </div>
         {!problems.length ? <EmptyState title="暂无可查看赛题" detail="赛题放出后会显示在这里。" /> : null}
       </Card>
 

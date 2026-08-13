@@ -181,15 +181,17 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
           <h2>{draft.name || '未命名课程'}</h2>
           <p>{isNew ? '只需填写基本信息并创建课程，创建后即可配置作业考试、成员与公告。' : '配置课程信息、作业考试与成员。基础信息点击保存后写回后端。'}</p>
         </div>
-        {course ? <Badge tone={status.tone}>{status.label}</Badge> : null}
-        {course ? (
-          <Badge tone={course.visibility === 'public' ? 'ac' : 'gray'}>
-            {course.visibility === 'public' ? '公开加入' : '加课码加入'}
-          </Badge>
-        ) : null}
-        <Button className="btn-primary btn-sm" icon={<Save />} disabled={!canSave || (!isNew && !dirty) || saving} onClick={save}>
-          {saving ? (isNew ? '创建中' : '保存中') : isNew ? '创建课程' : '保存配置'}
-        </Button>
+        <div className="head-actions">
+          {course ? <Badge tone={status.tone}>{status.label}</Badge> : null}
+          {course ? (
+            <Badge tone={course.visibility === 'public' ? 'ac' : 'gray'}>
+              {course.visibility === 'public' ? '公开加入' : '加课码加入'}
+            </Badge>
+          ) : null}
+          <Button className="btn-primary btn-sm" icon={<Save />} disabled={!canSave || (!isNew && !dirty) || saving} onClick={save}>
+            {saving ? (isNew ? '创建中' : '保存中') : isNew ? '创建课程' : '保存配置'}
+          </Button>
+        </div>
       </div>
 
       {firstRunOpen && !isNew ? (

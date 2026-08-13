@@ -26,6 +26,7 @@ export function AssignmentListPanel({ courseId, type, assignments, total, page, 
   reload: () => void;
 }) {
   const [confirm, setConfirm] = useState<{ title: string; detail: string; action: () => void } | null>(null);
+  const [newOpen, setNewOpen] = useState(false);
 
   const openNew = (newType: 'homework' | 'exam') => {
     navigate(`/teacher/courses/${courseId}/assignments/new?type=${newType}`);
@@ -38,15 +39,23 @@ export function AssignmentListPanel({ courseId, type, assignments, total, page, 
         title={type === 'all' ? '作业与考试' : `${TYPE_META[type].label}列表`}
         icon={<ClipboardList style={{ color: 'var(--brand)' }} />}
         action={(
-          <>
+          <div className="assign-hd-action">
             <span className="muted t-sm">共 {total} 项</span>
             {canManage ? (
-              <>
-                <Button className="btn-sm btn-ghost" icon={<Plus />} onClick={() => openNew('homework')}>新建作业</Button>
-                <Button className="btn-sm btn-primary" icon={<Plus />} onClick={() => openNew('exam')}>新建考试</Button>
-              </>
+              <div className="new-assign-wrap">
+                <Button className="btn-sm btn-primary" icon={<Plus />} onClick={() => setNewOpen(o => !o)}>新建</Button>
+                {newOpen ? (
+                  <>
+                    <div className="dropdown-backdrop" onClick={() => setNewOpen(false)} />
+                    <div className="new-assign-menu" role="menu">
+                      <button type="button" className="menu-item" onClick={() => { setNewOpen(false); openNew('homework'); }}>新建作业</button>
+                      <button type="button" className="menu-item" onClick={() => { setNewOpen(false); openNew('exam'); }}>新建考试</button>
+                    </div>
+                  </>
+                ) : null}
+              </div>
             ) : null}
-          </>
+          </div>
         )}
       />
       {assignments.length ? (

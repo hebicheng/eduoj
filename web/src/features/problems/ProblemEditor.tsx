@@ -709,7 +709,7 @@ const ProblemEditorImpl = ({
             <div className="flex items-center mt-12 mb-8">
               <b className="t-sm">测试点列表（可逐条配置，随题目一同保存）</b>
             </div>
-            <table className="table tc-table">
+            <div className="scroll-x"><table className="table tc-table problem-table">
               <thead>
                 <tr>
                   <th style={{ width: 50 }}>#</th>
@@ -753,6 +753,7 @@ const ProblemEditorImpl = ({
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         ) : null}
 

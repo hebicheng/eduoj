@@ -142,7 +142,7 @@ export function NotificationsPage({ user, toast }: { user: User; toast: ToastFn 
         <Button className="btn-soft btn-sm" icon={<CheckCheck />} disabled={unreadCount === 0} onClick={markAllRead}>全部已读</Button>
       </div>
 
-      <div className="tabs problem-manage-tabs" style={{ marginBottom: 12 }}>
+      <div className="tabs problem-manage-tabs tab-hscroll" style={{ marginBottom: 12 }}>
         {(['all', 'unread'] as const).map((key) => (
           <button key={key} className={filter === key ? 'active' : ''} onClick={() => { setFilter(key); setPage(1); }}>
             {key === 'all' ? '全部' : '未读'}

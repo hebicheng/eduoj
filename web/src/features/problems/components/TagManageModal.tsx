@@ -152,7 +152,7 @@ export function TagManageModal({ open, onClose, toast }: {
       )}>
       {/* 状态 tabs（与全站题目管理一致）+ 搜索 */}
       <div className="flex items-center gap-8">
-        <div className="tabs problem-manage-tabs" style={{ marginBottom: 0 }}>
+        <div className="tabs problem-manage-tabs tab-wrap" style={{ marginBottom: 0 }}>
           {TABS.map((t) => (
             <button key={t.key} className={status === t.key ? 'active' : ''} onClick={() => setStatus(t.key)}>
               {t.label}

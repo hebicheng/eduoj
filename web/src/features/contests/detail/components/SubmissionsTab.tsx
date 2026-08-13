@@ -36,26 +36,24 @@ export function SubmissionsTab({
         <CardHeader
           title="提交记录"
           icon={<History style={{ color: 'var(--brand)' }} />}
-          action={(
-            <div className="flex items-center gap-8">
-              {canManage ? (
-                <div className="segmented">
-                  <button className={scope === 'official' ? 'active' : ''} onClick={() => onScopeChange('official')}>正式提交</button>
-                  <button className={scope === 'admin_test' ? 'active' : ''} onClick={() => onScopeChange('admin_test')}>验题提交</button>
-                </div>
-              ) : null}
-              <span className="muted t-sm">共 {total} 条 · 点击行查看详情</span>
-              {frozen && !canManage ? (
-                <span
-                  className="submissions-freeze-note"
-                  title="封榜期间不显示封榜后的公开提交记录；你的封榜期提交可在对应题目的“提交记录”查看。"
-                >
-                  <Info />封榜后公开提交已隐藏
-                </span>
-              ) : null}
+          action={canManage ? (
+            <div className="segmented tab-hscroll">
+              <button className={scope === 'official' ? 'active' : ''} onClick={() => onScopeChange('official')}>正式提交</button>
+              <button className={scope === 'admin_test' ? 'active' : ''} onClick={() => onScopeChange('admin_test')}>验题提交</button>
             </div>
-          )}
+          ) : null}
         />
+        <div className="sub-scope-meta flex items-center gap-8">
+          <span className="muted t-sm">共 {total} 条 · 点击行查看详情</span>
+          {frozen && !canManage ? (
+            <span
+              className="submissions-freeze-note"
+              title="封榜期间不显示封榜后的公开提交记录；你的封榜期提交可在对应题目的“提交记录”查看。"
+            >
+              <Info />封榜后公开提交已隐藏
+            </span>
+          ) : null}
+        </div>
         <SubmissionTable
           submissions={initialSubmissions}
           problems={problems}
