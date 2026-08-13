@@ -20,7 +20,8 @@ public record UserListRow(
         String role,                 // 主角色（小写，前端 ROLE_LABEL 展示）
         List<String> roles,
         String avatarUrl,            // 真实头像（有则列表/编辑弹窗展示图片头像）
-        String registeredAt) {
+        String registeredAt,
+        String lastLoginAt) {        // 上次登录时间（用户管理列表展示）
 
     public static UserListRow from(UserEntity u) {
         List<String> roles = u.getRoles() == null ? List.of()
@@ -30,6 +31,7 @@ public record UserListRow(
                 u.getClassName(), u.getDepartment(), u.getStatus(),
                 roles.isEmpty() ? "user" : roles.get(0), roles,
                 u.getAvatarUrl(),
-                u.getRegisteredAt() == null ? null : u.getRegisteredAt().toString());
+                u.getRegisteredAt() == null ? null : u.getRegisteredAt().toString(),
+                u.getLastLoginAt() == null ? null : u.getLastLoginAt().toString());
     }
 }
