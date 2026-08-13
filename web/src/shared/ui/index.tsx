@@ -36,6 +36,7 @@ import type { Capability, NavItem, PublicSiteInfo, Role, Toast, User } from '../
 import { hasCapability } from '../auth';
 import { navigate } from '../lib/router';
 import { fitBrandFontSize, SITE_CHANGED_EVENT, splitBrand } from '../lib/siteBrand';
+import { displayName } from '../lib/userIdentity';
 import { api, type AppNotification } from '../api';
 import { AnnouncementDetailModal, type AnnouncementListItem } from '../components/AnnouncementList';
 import { RichText } from './RichText';
@@ -535,7 +536,7 @@ export function AppShell({
           <div className="foot">
             <div className="user-mini">
               <Avatar size="sm" name={shellUser.realName || shellUser.username} avatarText={shellUser.avatarText} avatarUrl={shellUser.avatarUrl} />
-              <span className="meta"><b>{shellUser.realName}</b><small>{shellUser.className || shellUser.department || 'EduOJ'} · {roleName(shellUser.role)}</small></span>
+              <span className="meta"><b>{displayName(shellUser)}</b><small>{shellUser.className || shellUser.department || 'EduOJ'} · {roleName(shellUser.role)}</small></span>
             </div>
             {user ? (
               <button className="logout" onClick={onLogout}><LogOut />退出登录</button>

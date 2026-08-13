@@ -26,8 +26,8 @@ export function MemberListPanel({ courseId, members, canManage, toast, reload }:
             <tr key={m.userId}>
               <td>
                 {profileHref(m.userId) ? (
-                  <a className="member-name" href={profileHref(m.userId)!}>{m.realName || m.userId}</a>
-                ) : <span>{m.realName || m.userId}</span>}
+                  <a className="member-name" href={profileHref(m.userId)!}>{m.realName || m.username || m.userId}</a>
+                ) : <span>{m.realName || m.username || m.userId}</span>}
               </td>
               <td><Badge tone={m.role === 'owner' ? 'ac' : m.role === 'teacher' ? 'wa' : 'gray'}>
                 {m.role === 'owner' ? '授课教师' : m.role === 'teacher' ? '助教' : '学生'}
@@ -39,7 +39,7 @@ export function MemberListPanel({ courseId, members, canManage, toast, reload }:
                     <Button className="btn-sm btn-ghost" icon={<Users />}
                       onClick={() => setConfirm({
                         title: '移除成员',
-                        detail: `确定将「${m.realName || m.userId}」移出课程？该学生将无法再访问本课程作业与考试。`,
+                        detail: `确定将「${m.realName || m.username || m.userId}」移出课程？该学生将无法再访问本课程作业与考试。`,
                         action: async () => { await api.removeCourseMember(courseId, m.userId); toast('success', '已移除'); reload(); },
                       })}>移除</Button>
                   </div>

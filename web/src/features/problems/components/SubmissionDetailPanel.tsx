@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { Problem, Submission, User } from '../../../shared/types';
 import { Badge, Button, verdictTone } from '../../../shared/ui';
+import { displayName } from '../../../shared/lib/userIdentity';
 import { formatDate, judgeStatusName, verdictClass } from '../utils/format';
 import { resultSummary, testcaseVerdictLabel, VERDICT_LABEL } from '../utils/submission';
 
@@ -103,8 +104,8 @@ export function SubmissionDetailPanel(props: {
               <div className="detail-head-meta">
                 <span className="mono">#{submission.id}</span>
                 <span className="dot-sep" />
-                {user?.realName ? <span>{user.realName}</span> : null}
-                {user?.realName ? <span className="dot-sep" /> : null}
+                {user ? <span>{displayName(user)}</span> : null}
+                {user ? <span className="dot-sep" /> : null}
                 <span>{submission.language}</span>
                 <span className="dot-sep" />
                 <Clock style={{ width: 13, height: 13, color: 'var(--ink-4)' }} />

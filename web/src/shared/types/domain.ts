@@ -892,6 +892,8 @@ export interface CourseMember {
   userId: string;
   role: 'owner' | 'teacher' | 'student' | string;
   realName?: string;
+  /** 用户名（realName 空时姓名展示兜底） */
+  username?: string;
   joinedAt?: string;
 }
 

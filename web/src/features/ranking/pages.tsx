@@ -195,7 +195,7 @@ export function RankingPage({ user }: { user: User | null }) {
                     <div className="my-rank mt-12">
                       <div className="my-rank-num">#{my.rank}</div>
                       <div className="my-rank-body">
-                        <b>{my.realName || user.realName}</b>
+                        <b>{my.realName || my.username || user.realName || user.username}</b>
                         <div className="muted t-sm mt-4">{isCourse ? `课程加权均分 ${my.score}` : `Rating ${my.rating} · 通过 ${my.solved}`}</div>
                         {my.hint ? <div className="muted t-xs mt-6">{my.hint}</div> : null}
                       </div>

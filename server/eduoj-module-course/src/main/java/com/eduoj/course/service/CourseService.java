@@ -525,6 +525,7 @@ public class CourseService {
             out.put("role", m.getRole());
             out.put("joinedAt", m.getJoinedAt());
             out.put("realName", courseMapper.findUserName(m.getUserId()));
+            out.put("username", courseMapper.findUsername(m.getUserId()));
             return out;
         }).toList();
     }

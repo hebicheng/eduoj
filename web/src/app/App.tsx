@@ -29,6 +29,7 @@ import { SubmissionsPage } from '../features/submissions/SubmissionsPage';
 import { hasCapability } from '../shared/auth';
 import { currentAppRoute, hasPendingLeave, navigate, notifyRouteBlocked } from '../shared/lib/router';
 import { fitBrandFontSize, SITE_CHANGED_EVENT, splitBrand } from '../shared/lib/siteBrand';
+import { displayName } from '../shared/lib/userIdentity';
 import { ForgotPasswordPage, ResetPasswordPage, RegisterPage, ActivatePage, VerifyEmailPage } from '../features/auth/pages';
 import type { Capability, PublicSiteInfo, Role, Toast, User } from '../shared/types';
 import { parseProblemEditorRoute } from '../features/problems/editorRoutes';
@@ -281,7 +282,7 @@ export function App() {
   }
 
   const meta = pageMeta(route);
-  const page = renderPage(route, currentUser, toast);
+  const page = renderPage(route, currentUser, toast, setCurrentUser);
   const content = meta.capability && !hasCapability(currentUser, meta.capability)
     ? <PermissionDenied capability={meta.capability} />
     : page;
@@ -462,7 +463,7 @@ function pageMeta(route: string): PageMeta {
   return { title: '工作台', crumb: '学习' };
 }
 
-function renderPage(route: string, user: User, toast: (type: Toast['type'], message: string) => void) {
+function renderPage(route: string, user: User, toast: (type: Toast['type'], message: string) => void, onUserChanged?: (u: User) => void) {
   const path = route.split('?')[0];
   const problemEditorRoute = parseProblemEditorRoute(route);
   if (problemEditorRoute) {
@@ -492,7 +493,7 @@ function renderPage(route: string, user: User, toast: (type: Toast['type'], mess
     || path.startsWith('/exam') || path.startsWith('/exams')) {
     return <HomeworkExamRedirect />;
   }
-  if (path.startsWith('/profile')) return <ProfilePage user={user} toast={toast} />;
+  if (path.startsWith('/profile')) return <ProfilePage user={user} toast={toast} onUserChanged={onUserChanged} />;
   if (path.startsWith('/favorites')) return <FavoritesPage user={user} toast={toast} />;
   if (path.startsWith('/notifications')) return <NotificationsPage user={user} toast={toast} />;
   if (path.startsWith('/teacher/courses/') && path.includes('/assignments/')) {
@@ -582,7 +583,7 @@ function LoginPage({ onLogin, toast, site }: {
     try {
       const user = await session.login(username.trim(), password);
       onLogin(user);
-      toast('success', `已登录：${user.realName}`);
+      toast('success', `已登录：${displayName(user)}`);
       redirectForRole((user.roles && user.roles[0]) || 'user');
     } catch (error) {
       toast('error', error instanceof ApiError ? error.message : '登录失败，请稍后再试');

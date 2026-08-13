@@ -33,7 +33,7 @@ import type { Problem, RatingRecord, Role, Submission, User, UserActivityPoint, 
 
 Chart.register(...registerables);
 
-export function ProfilePage({ user, toast }: { user: User; toast: (type: 'success' | 'error' | 'info', message: string) => void }) {
+export function ProfilePage({ user, toast, onUserChanged }: { user: User; toast: (type: 'success' | 'error' | 'info', message: string) => void; onUserChanged?: (u: User) => void }) {
   // 查看他人：?userId= 且不同于自己 → 他人公开资料模式（无编辑/私密数据）
   const targetId = (() => {
     const t = new URLSearchParams(window.location.search).get('userId');
@@ -151,12 +151,15 @@ export function ProfilePage({ user, toast }: { user: User; toast: (type: 'succes
         || (profile.className.trim() || '') !== (savedProfile.className || '')
         || (profile.avatarUrl ?? null) !== (savedProfile.avatarUrl ?? null);
       if (nonEmailChanged) {
-        await api.updateMe({
+        const updated = await api.updateMe({
           realName: profile.realName.trim(),
           studentNo: profile.studentNo.trim() || undefined,
           className: profile.className.trim() || undefined,
-          avatarUrl: profile.avatarUrl ?? undefined,
+          // 移除头像时 avatarUrl 为 null：必须保留 null 让后端清空字段；
+          // 转成 undefined 会被 JSON.stringify 丢弃，后端收不到 avatarUrl 就不会清空
+          avatarUrl: profile.avatarUrl,
         });
+        if (updated) onUserChanged?.(updated);
       }
 
       // 2. 邮箱：如有变化走邮件确认流程（独立处理，失败不影响资料保存）
@@ -352,7 +355,7 @@ export function ProfilePage({ user, toast }: { user: User; toast: (type: 'succes
           <Avatar size="xxl" name={user.realName || user.username} avatarText={user.avatarText} avatarUrl={user.avatarUrl} />
           <div className="phead-id">
             <div className="phead-nm">
-              <h2>{profile.realName}</h2>
+              <h2>{profile.realName || user.username}</h2>
               <span className="handle">@{user.username}</span>
             </div>
             <div className="phead-sub">
@@ -455,7 +458,7 @@ export function ProfilePage({ user, toast }: { user: User; toast: (type: 'succes
         }
       >
         <div className="avatar-edit mb-12">
-          <Avatar size="lg" name={profile.realName || user.realName} avatarText={user.avatarText} avatarUrl={profile.avatarUrl} />
+          <Avatar size="lg" name={profile.realName || user.realName || user.username} avatarText={user.avatarText} avatarUrl={profile.avatarUrl} />
           <div className="avatar-edit-info">
             <div className="avatar-edit-btns">
               <Button className="btn-soft btn-sm" icon={<Upload />} disabled={avatarUploading} onClick={onPickAvatar}>

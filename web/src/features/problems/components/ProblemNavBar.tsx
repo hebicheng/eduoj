@@ -9,6 +9,7 @@ import type { Problem, ProblemSolveEnvelope, User } from '../../../shared/types'
 import { navigate } from '../../../shared/lib/router';
 import { Avatar, Badge } from '../../../shared/ui';
 import { FavoriteButton } from '../../../shared/components/FavoriteButton';
+import { displayName } from '../../../shared/lib/userIdentity';
 import {
   problemHref,
   problemListHref,
@@ -79,9 +80,9 @@ export function ProblemNavBar(props: {
         </>
       ) : null}
       {examMode || solveMode === 'exam' ? (
-        <span className="identity-pill" title="考试模式下身份仅用于监考记录"><Avatar size="sm" name={user.realName || user.username} avatarText={user.avatarText} avatarUrl={user.avatarUrl} /><span>{user.realName}</span></span>
+        <span className="identity-pill" title="考试模式下身份仅用于监考记录"><Avatar size="sm" name={user.realName || user.username} avatarText={user.avatarText} avatarUrl={user.avatarUrl} /><span>{displayName(user)}</span></span>
       ) : (
-        <a className="identity-pill" href="/profile" title="进入个人主页"><Avatar size="sm" name={user.realName || user.username} avatarText={user.avatarText} avatarUrl={user.avatarUrl} /><span>{user.realName}</span></a>
+        <a className="identity-pill" href="/profile" title="进入个人主页"><Avatar size="sm" name={user.realName || user.username} avatarText={user.avatarText} avatarUrl={user.avatarUrl} /><span>{displayName(user)}</span></a>
       )}
     </nav>
   );

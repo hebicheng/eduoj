@@ -146,7 +146,11 @@ public class UserService {
     public UserView update(AuthPrincipal me, Long id, Map<String, Object> payload) {
         requireCan(me, Capability.USER_UPDATE_ALL);
         UserEntity u = requireUserEntity(id);
-        if (payload.containsKey("realName")) u.setRealName(str(payload, "realName"));
+        if (payload.containsKey("realName")) {
+            u.setRealName(str(payload, "realName"));
+            // 默认文字头像随姓名同步（姓名空则回退用户名首字），避免改姓名后各处仍显示旧首字
+            u.setAvatarText(deriveAvatarText(u.getRealName(), u.getUsername()));
+        }
         if (payload.containsKey("handle")) u.setHandle(str(payload, "handle"));
         if (payload.containsKey("email")) {
             String email = normalizeEmail(str(payload, "email"));
@@ -166,7 +170,11 @@ public class UserService {
     public UserView updateSelf(AuthPrincipal me, Map<String, Object> payload) {
         if (me == null) throw ApiException.unauthorized();
         UserEntity u = requireUserEntity(me.userId());
-        if (payload.containsKey("realName")) u.setRealName(str(payload, "realName"));
+        if (payload.containsKey("realName")) {
+            u.setRealName(str(payload, "realName"));
+            // 默认文字头像随姓名同步（姓名空则回退用户名首字）
+            u.setAvatarText(deriveAvatarText(u.getRealName(), u.getUsername()));
+        }
         if (payload.containsKey("studentNo")) u.setStudentNo(blankToNull(str(payload, "studentNo")));
         if (payload.containsKey("className")) u.setClassName(blankToNull(str(payload, "className")));
         if (payload.containsKey("department")) u.setDepartment(blankToNull(str(payload, "department")));
@@ -369,6 +377,12 @@ public class UserService {
 
     private static String blankToNull(String s) {
         return s == null || s.isBlank() ? null : s.trim();
+    }
+
+    /** 默认文字头像：姓名首字（大写），姓名空则回退用户名首字，再空为 "?"（与注册口径一致） */
+    private static String deriveAvatarText(String realName, String username) {
+        String base = realName == null || realName.isBlank() ? username : realName;
+        return base == null || base.isBlank() ? "?" : base.substring(0, 1).toUpperCase();
     }
 
     /** 邮箱唯一校验（排除自身 id，避免更新时误伤）；email 为空/未修改时跳过 */

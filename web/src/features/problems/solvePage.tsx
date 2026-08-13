@@ -46,6 +46,7 @@ import { ResourceNotFound } from '../../shared/components/ResourceNotFound';
 import { SelectMenu } from '../../shared/components/SelectMenu';
 import type { ContestProblemListItem, Problem, ProblemSolveEnvelope, Submission, User } from '../../shared/types';
 import { problemPublicCode } from '../../shared/lib/problemIdentity';
+import { displayName } from '../../shared/lib/userIdentity';
 
 import {
   formatDate,
@@ -957,7 +958,7 @@ export function ProblemSolvePage({
           ) : null}
           <span className="identity-pill" title="考试模式下身份仅用于监考记录">
             <Avatar size="sm" name={user.realName || user.username} avatarText={user.avatarText} avatarUrl={user.avatarUrl} />
-            <span>{user.realName}</span>
+            <span>{displayName(user)}</span>
           </span>
         </nav>
       ) : (

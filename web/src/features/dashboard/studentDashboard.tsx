@@ -69,6 +69,7 @@ import { AnnouncementDetailModal, AnnouncementList, type AnnouncementListItem } 
 import { Badge, Button, Card, CardHeader, diffName, EmptyState, Modal, Pagination, RichText, Switch, verdictTone } from '../../shared/ui';
 import type { Assignment, ContestListItem, Problem, Submission, User, UserRecommendedProblem, UserStats, UserSubmissionActivity } from '../../shared/types';
 import { problemCanonicalId } from '../../shared/lib/problemIdentity';
+import { displayName } from '../../shared/lib/userIdentity';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
 
@@ -268,7 +269,7 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
     <div>
       <div className="greet">
         <div>
-          <h2>下午好，{user.realName}</h2>
+          <h2>下午好，{displayName(user)}</h2>
           <p><Flame />{todayLabel} · 你已连续打卡 {stats.currentStreak} 天</p>
         </div>
         <div className="sp" />

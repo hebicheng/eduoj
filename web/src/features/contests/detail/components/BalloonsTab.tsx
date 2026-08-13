@@ -146,8 +146,8 @@ export function BalloonsTab({ contest, problems, toast }: {
                   </td>
                   <td>
                     {profileHref(balloon.userId) ? (
-                      <a className="balloon-username" href={profileHref(balloon.userId)!}>{balloon.realName || '—'}</a>
-                    ) : <span>{balloon.realName || '—'}</span>}
+                      <a className="balloon-username" href={profileHref(balloon.userId)!}>{balloon.realName || balloon.username || '—'}</a>
+                    ) : <span>{balloon.realName || balloon.username || '—'}</span>}
                   </td>
                   <td>
                     {balloon.color ? (

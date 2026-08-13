@@ -2,6 +2,7 @@ import { ArrowLeft, Award, BarChart3, BookOpen, CheckCircle2, ClipboardList, Clo
 import { useEffect, useState } from 'react';
 import { api, type CourseSuggestion, type MyCourseStats } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
+import { displayName } from '../../shared/lib/userIdentity';
 import { Badge, Button, Card, CardHeader, EmptyState, Modal, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
 import { courseStatusMeta, courseVisibilityMeta } from './components/courseManageCells';
 import type { Course, CourseStats, User } from '../../shared/types';
@@ -23,7 +24,7 @@ function Greeting({ user, courseCount, pendingTotal, avgScore }: { user: User; c
       </div>
       <div className="copy">
         <Badge tone="info"><GraduationCap />本学期</Badge>
-        <h2>{greet}，{user.realName}</h2>
+        <h2>{greet}，{displayName(user)}</h2>
         <p>你已加入 {courseCount} 门课程{pendingTotal > 0 ? `，还有 ${pendingTotal} 项作业/考试待完成` : '，保持节奏'}{courseCount ? '，把每天的小进步积累成能力。' : '，去右上角用加课码加入第一门课吧。'}</p>
       </div>
       <div className="metric" style={{ minWidth: 160 }}>

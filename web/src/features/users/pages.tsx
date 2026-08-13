@@ -19,6 +19,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../shared/api';
 import { profileHref } from '../../shared/lib/router';
+import { displayName } from '../../shared/lib/userIdentity';
 import { FilterSelect } from '../../shared/components/FilterSelect';
 import { Badge, Button, Card, CardHeader, ConfirmDialog, Modal, Pagination, SearchBox } from '../../shared/ui';
 import type { Role, User, UserImportItem } from '../../shared/types';
@@ -395,8 +396,8 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
                     )}
                     <span className="meta">
                       {profileHref(target.id) ? (
-                        <a className="user-list-name" href={profileHref(target.id)!}>{target.realName}</a>
-                      ) : <b>{target.realName}</b>}
+                        <a className="user-list-name" href={profileHref(target.id)!}>{displayName(target)}</a>
+                      ) : <b>{displayName(target)}</b>}
                       {profileHref(target.id) ? (
                         <a className="user-list-username" href={profileHref(target.id)!}>{target.username}</a>
                       ) : <small>{target.username}</small>}
@@ -520,7 +521,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
               <table><thead><tr><th>用户名</th><th>密码</th><th>邮箱</th><th>学号</th><th>姓名</th><th>班级</th></tr></thead>
                 <tbody>{importItems.map((item, i) => (
                   <tr key={i}><td>{item.username}</td><td>已设置</td><td>{item.email || '-'}</td><td>{item.studentNo || '-'}</td>
-                    <td>{item.realName || '-'}</td><td>{item.className || '-'}</td>
+                    <td>{item.realName || item.username || '-'}</td><td>{item.className || '-'}</td>
                   </tr>
                 ))}</tbody></table>
             </div>
@@ -680,7 +681,7 @@ function EditForm({ target, currentUserId, toast, onChanged, onResetPassword, on
         )}
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="flex items-center gap-8">
-            <b className="t-sm">{target.realName}</b>
+            <b className="t-sm">{displayName(target)}</b>
             <Badge tone={ROLE_TONE[target.role] ?? 'gray'}>{ROLE_LABEL[target.role] ?? target.role}</Badge>
           </div>
           <div className="muted t-xs" style={{ marginTop: 3 }}>
@@ -729,7 +730,7 @@ function EditForm({ target, currentUserId, toast, onChanged, onResetPassword, on
       <ConfirmDialog
         open={confirmReset}
         title="重置密码"
-        detail={`将把「${target.realName}」的密码重置为随机值，重置后旧密码立即失效。新密码仅显示一次。`}
+        detail={`将把「${displayName(target)}」的密码重置为随机值，重置后旧密码立即失效。新密码仅显示一次。`}
         confirmText="确认重置"
         onCancel={() => setConfirmReset(false)}
         onConfirm={async () => { setConfirmReset(false); await onResetPassword(); }}
@@ -738,10 +739,10 @@ function EditForm({ target, currentUserId, toast, onChanged, onResetPassword, on
         open={confirmDisable}
         title={statusAction === 'activate' ? '激活账号' : statusAction === 'enable' ? '启用账号' : '禁用账号'}
         detail={statusAction === 'activate'
-          ? `将激活「${target.realName}」的账号，激活后可直接登录。`
+          ? `将激活「${displayName(target)}」的账号，激活后可直接登录。`
           : statusAction === 'enable'
-            ? `启用后「${target.realName}」可正常登录。`
-            : `禁用后「${target.realName}」将无法登录，历史提交与成绩保留。`}
+            ? `启用后「${displayName(target)}」可正常登录。`
+            : `禁用后「${displayName(target)}」将无法登录，历史提交与成绩保留。`}
         danger={statusAction === 'disable'}
         confirmText={statusAction === 'activate' ? '确认激活' : statusAction === 'enable' ? '确认启用' : '确认禁用'}
         onCancel={() => setConfirmDisable(false)}

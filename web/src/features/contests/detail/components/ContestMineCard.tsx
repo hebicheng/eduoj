@@ -2,6 +2,7 @@ import { History, Target } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../../../../shared/api';
 import { Badge, Button, Card, Modal } from '../../../../shared/ui';
+import { displayName } from '../../../../shared/lib/userIdentity';
 import type { Contest, User } from '../../../../shared/types';
 import { contestProblemHref } from '../../utils/contest';
 
@@ -52,7 +53,7 @@ export function ContestMineCard({
       <div className="flex items-center gap-12 mb-12">
         <span className="avatar lg">{user.avatarText}</span>
         <div>
-          <b style={{ fontSize: 15 }}>{user.realName}</b>
+          <b style={{ fontSize: 15 }}>{displayName(user)}</b>
           <div className="muted t-xs mt-4">{user.className || '—'}</div>
         </div>
         <span className="grow" />
