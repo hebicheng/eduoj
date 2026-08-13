@@ -15,7 +15,8 @@ public interface DiscussionMapper extends BaseMapper<DiscussionEntity> {
     /** 联 users 表拿作者名+头像,跨模块只读查询例外(同 UserProblemStateMapper 模式) */
     @Select("""
             SELECT d.id, d.problem_id, d.author_id, d.title, d.content_markdown, d.upvote_count, d.status, d.created_at, d.updated_at,
-                   u.real_name AS author_name, u.avatar_text AS author_avatar_text, u.avatar_url AS author_avatar_url
+                   COALESCE(NULLIF(u.real_name, ''), u.username) AS author_name,
+                   u.avatar_text AS author_avatar_text, u.avatar_url AS author_avatar_url
             FROM discussions d
             LEFT JOIN users u ON u.id = d.author_id
             WHERE d.problem_id = #{problemId}
@@ -26,7 +27,8 @@ public interface DiscussionMapper extends BaseMapper<DiscussionEntity> {
 
     @Select("""
             SELECT d.id, d.problem_id, d.author_id, d.title, d.content_markdown, d.upvote_count, d.status, d.created_at, d.updated_at,
-                   u.real_name AS author_name, u.avatar_text AS author_avatar_text, u.avatar_url AS author_avatar_url
+                   COALESCE(NULLIF(u.real_name, ''), u.username) AS author_name,
+                   u.avatar_text AS author_avatar_text, u.avatar_url AS author_avatar_url
             FROM discussions d
             LEFT JOIN users u ON u.id = d.author_id
             WHERE d.id = #{id}

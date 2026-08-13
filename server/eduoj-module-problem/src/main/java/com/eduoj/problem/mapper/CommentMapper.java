@@ -15,7 +15,8 @@ public interface CommentMapper extends BaseMapper<CommentEntity> {
     /** 顶层评论(直接挂在 discussion/solution 下) */
     @Select("""
             SELECT c.id, c.parent_type, c.parent_id, c.author_id, c.content_markdown, c.created_at,
-                   u.real_name AS author_name, u.avatar_text AS author_avatar_text, u.avatar_url AS author_avatar_url
+                   COALESCE(NULLIF(u.real_name, ''), u.username) AS author_name,
+                   u.avatar_text AS author_avatar_text, u.avatar_url AS author_avatar_url
             FROM comments c
             LEFT JOIN users u ON u.id = c.author_id
             WHERE c.parent_type = #{parentType} AND c.parent_id = #{parentId}
@@ -31,7 +32,8 @@ public interface CommentMapper extends BaseMapper<CommentEntity> {
                 WHERE parent_type = #{parentType} AND parent_id = #{parentId}
             )
             SELECT c.id, c.parent_type, c.parent_id, c.author_id, c.content_markdown, c.created_at,
-                   u.real_name AS author_name, u.avatar_text AS author_avatar_text, u.avatar_url AS author_avatar_url
+                   COALESCE(NULLIF(u.real_name, ''), u.username) AS author_name,
+                   u.avatar_text AS author_avatar_text, u.avatar_url AS author_avatar_url
             FROM comments c
             LEFT JOIN users u ON u.id = c.author_id
             WHERE c.id IN (SELECT id FROM top)
@@ -43,7 +45,8 @@ public interface CommentMapper extends BaseMapper<CommentEntity> {
 
     @Select("""
             SELECT c.id, c.parent_type, c.parent_id, c.author_id, c.content_markdown, c.created_at,
-                   u.real_name AS author_name, u.avatar_text AS author_avatar_text, u.avatar_url AS author_avatar_url
+                   COALESCE(NULLIF(u.real_name, ''), u.username) AS author_name,
+                   u.avatar_text AS author_avatar_text, u.avatar_url AS author_avatar_url
             FROM comments c
             LEFT JOIN users u ON u.id = c.author_id
             WHERE c.id = #{id}

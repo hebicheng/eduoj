@@ -163,7 +163,7 @@ public class CourseAnnouncementService {
                 .id(String.valueOf(e.getId()))
                 .courseId(e.getTargetId())
                 .authorId(e.getAuthorId() == null ? null : String.valueOf(e.getAuthorId()))
-                .authorName(author == null ? null : author.getRealName())
+                .authorName(author == null ? null : (author.getRealName() != null && !author.getRealName().isBlank() ? author.getRealName() : author.getUsername()))
                 .authorAvatar(author == null ? null : author.getAvatarText())
                 .title(e.getTitle())
                 .contentMd(e.getContentMd())
