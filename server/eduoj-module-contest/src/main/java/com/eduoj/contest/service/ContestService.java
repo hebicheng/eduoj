@@ -474,7 +474,7 @@ public class ContestService {
                               Boolean hideOwnResult, String requestedFreezeAt) {
         ContestEntity contest = mustContest(contestId);
         ensureManage(userId, canManageAll, contest);
-        OffsetDateTime freezeAt = frozen ? parseFreezeAt(contest, requestedFreezeAt) : null;
+        OffsetDateTime freezeAt = frozen ? parseFreezeAt(requestedFreezeAt) : null;
         if (frozen && ContestAccess.freezeActive(contest)) {
             throw ApiException.conflict("比赛当前已封榜；请先解封后再设置新的截断时间");
         }
@@ -493,7 +493,13 @@ public class ContestService {
         return toView(contest, userId, canManageAll, true);
     }
 
-    private OffsetDateTime parseFreezeAt(ContestEntity contest, String value) {
+    /**
+     * 解析封榜截断时间。注意：不限制 freezeAt 与 startAt 的先后——
+     * 封榜行为只依赖「提交时间 vs freeze_at」的比较：freezeAt 早于比赛开始（如课程考试
+     * 「创建即封榜」freezeAt=创建时刻 < 未来 startAt）时，所有比赛提交都命中封榜后分支，
+     * 即整场闭卷，正是所需语义，不构成非法输入。
+     */
+    private OffsetDateTime parseFreezeAt(String value) {
         if (value == null) return OffsetDateTime.now();
         OffsetDateTime freezeAt;
         try {
@@ -501,12 +507,8 @@ public class ContestService {
         } catch (Exception ignored) {
             throw ApiException.conflict("封榜截断时间格式无效");
         }
-        OffsetDateTime now = OffsetDateTime.now();
-        if (freezeAt.isAfter(now)) {
+        if (freezeAt.isAfter(OffsetDateTime.now())) {
             throw ApiException.conflict("封榜截断时间不能晚于当前时间");
-        }
-        if (contest.getStartAt() != null && freezeAt.isBefore(contest.getStartAt())) {
-            throw ApiException.conflict("封榜截断时间不能早于比赛开始时间");
         }
         return freezeAt;
     }

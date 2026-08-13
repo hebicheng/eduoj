@@ -42,9 +42,10 @@ public class PublicProblemSolveContextHandler implements ProblemSolveContextHand
         LambdaQueryWrapper<ProblemEntity> w = new LambdaQueryWrapper<ProblemEntity>()
                 .eq(ProblemEntity::getKind, "asset")
                 .eq(ProblemEntity::getStatus, "published")
+                // 注意：这里必须用 or(consumer) 保持 OR 语义；若写成 or().and(y->...)
+                // MyBatis-Plus 会把连接符重置为 AND，导致 asset_scope='public' AND (IS NULL...) 永假
                 .and(x -> x.eq(ProblemEntity::getAssetScope, "public")
-                        .or()
-                        .and(y -> y.isNull(ProblemEntity::getAssetScope)
+                        .or(y -> y.isNull(ProblemEntity::getAssetScope)
                                 .eq(ProblemEntity::getVisibility, "public")))
                 .orderByAsc(ProblemEntity::getDisplayIndex);
         List<ProblemEntity> list = problemMapper.selectList(w);

@@ -82,9 +82,10 @@ public class AssignmentService {
         }
     }
 
-    /** 成员校验：非成员一律 404（不可见语义） */
+    /** 成员校验：非成员一律 404（不可见语义）；超管（manage.all）豁免——可读任意课程作业/考试 */
     private void requireMember(AuthPrincipal me, Long courseId) {
         if (me == null) throw ApiException.unauthorized();
+        if (me.can(Capability.COURSE_MANAGE_ALL)) return;
         CourseMemberEntity m = memberMapper.selectOne(Wrappers.lambdaQuery(CourseMemberEntity.class)
                 .eq(CourseMemberEntity::getCourseId, courseId)
                 .eq(CourseMemberEntity::getUserId, me.userId()));

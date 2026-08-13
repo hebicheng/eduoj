@@ -95,7 +95,9 @@ public class UserController {
     @GetMapping("/api/users/me/email-change")
     public ApiResponse<Map<String, Object>> pendingEmailChange(@AuthenticationPrincipal AuthPrincipal me) {
         if (me == null) throw ApiException.unauthorized();
-        return ApiResponse.ok(Map.of("pendingEmail", authService.pendingEmailOf(me.userId())));
+        // Map.of 不允许 null 值；pendingEmail 无申请时为 null
+        return ApiResponse.ok(java.util.Collections.singletonMap("pendingEmail",
+                authService.pendingEmailOf(me.userId())));
     }
 
     @PostMapping("/api/users/{id}/disable")
