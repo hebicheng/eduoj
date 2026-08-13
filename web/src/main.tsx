@@ -5,6 +5,8 @@ import { startMockWorker } from './shared/mocks';
 import { GlobalLeaveGuard } from './shared/components/GlobalLeaveGuard';
 import { UpdateNoticeHost } from './shared/components/UpdateNotice';
 import { ErrorBoundary } from './shared/ui';
+// antd v5 在 React 19 下的兼容补丁（消除 [antd: compatible] 警告）
+import '@ant-design/v5-patch-for-react-19';
 import './shared/monaco';
 import './styles.css';
 

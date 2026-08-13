@@ -3,7 +3,7 @@ import { Card, Switch, Badge } from '../../../../shared/ui';
 import { api } from '../../../../shared/api';
 import type { CompetitiveConfig, Contest } from '../../../../shared/types';
 import type { ContestDraft, ToastFn } from '../types';
-import { toDatetimeLocal } from '../utils/draft';
+import { DateTimePicker } from '../../../../shared/ui';
 
 function updateCompetitive(draft: ContestDraft, patch: Partial<CompetitiveConfig>): ContestDraft {
   return { ...draft, competitive: { ...draft.competitive, ...patch } };
@@ -256,14 +256,13 @@ export function ContestRulesPanel({
         {!frozen ? (
           <label className="form-field mt-8">
             <span>本次封榜截断时间</span>
-            <input
-              className="input"
-              type="datetime-local"
+            <DateTimePicker
               value={manualFreezeAt}
-              min={toDatetimeLocal(draft.startAt)}
-              max={toDatetimeLocal(new Date().toISOString())}
+              onChange={(iso) => { setManualFreezeAt(iso); setManualFreezeNotice(null); }}
+              placeholder="选择封榜截断时间"
               disabled={freezeBusy}
-              onChange={(event) => { setManualFreezeAt(event.target.value); setManualFreezeNotice(null); }}
+              minDate={new Date(draft.startAt)}
+              maxDate={new Date()}
             />
             <p className="muted">留空即以打开开关的时刻截断；可选择比赛开始后至当前时刻的任意时间。解封后再次封榜会创建新的截断点。</p>
             {manualFreezeNotice ? <p className="form-error">{manualFreezeNotice}</p> : null}
@@ -297,13 +296,12 @@ export function ContestRulesPanel({
           <div className="edit-form-grid mt-8">
             <label className="form-field">
               <span>自动封榜时间</span>
-              <input
-                className="input"
-                type="datetime-local"
-                value={plannedFreezeAt ? toDatetimeLocal(new Date(new Date(draft.endAt).getTime() - freeze.freezeMinutes * 60_000).toISOString()) : ''}
-                min={toDatetimeLocal(new Date(Date.now() + 60_000).toISOString())}
-                max={toDatetimeLocal(draft.endAt)}
-                onChange={(e) => setAutoFreezeAt(e.target.value)}
+              <DateTimePicker
+                value={plannedFreezeAt ? new Date(plannedFreezeAt).toISOString() : ''}
+                onChange={(iso) => setAutoFreezeAt(iso)}
+                placeholder="选择自动封榜时间"
+                minDate={new Date(Date.now() + 60_000)}
+                maxDate={new Date(draft.endAt)}
               />
             </label>
             <div className="form-field">

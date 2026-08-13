@@ -1,10 +1,9 @@
 import { Info } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../../../../shared/api';
-import { Badge, Card, MarkdownToolbarEditor, Switch } from '../../../../shared/ui';
+import { Badge, Card, DateTimePicker, MarkdownToolbarEditor, Switch } from '../../../../shared/ui';
 import type { Assignment } from '../../../../shared/types';
 import type { AssignmentDraft, ToastFn } from '../types';
-import { fromDatetimeLocal, toDatetimeLocal } from '../utils/assignmentDraft';
 
 export function BasicAssignmentForm({
   draft,
@@ -97,20 +96,19 @@ export function BasicAssignmentForm({
           </div>
           <label className="form-field">
             <span>开始时间</span>
-            <input
-              className="input"
-              type="datetime-local"
-              value={toDatetimeLocal(draft.startsAt)}
-              onChange={(e) => setDraft({ ...draft, startsAt: fromDatetimeLocal(e.target.value) })}
+            <DateTimePicker
+              value={draft.startsAt}
+              onChange={(iso) => setDraft({ ...draft, startsAt: iso })}
+              placeholder="选择开始时间"
             />
           </label>
           <label className="form-field">
             <span>截止时间</span>
-            <input
-              className="input"
-              type="datetime-local"
-              value={toDatetimeLocal(draft.endsAt)}
-              onChange={(e) => setDraft({ ...draft, endsAt: fromDatetimeLocal(e.target.value) })}
+            <DateTimePicker
+              value={draft.endsAt}
+              onChange={(iso) => setDraft({ ...draft, endsAt: iso })}
+              placeholder="选择截止时间"
+              minDate={draft.startsAt ? new Date(draft.startsAt) : undefined}
             />
           </label>
           <div className="form-field span-2">
@@ -240,14 +238,13 @@ export function BasicAssignmentForm({
           {assignment && !frozen ? (
             <label className="form-field mt-8">
               <span>本次封榜截断时间</span>
-              <input
-                className="input"
-                type="datetime-local"
+              <DateTimePicker
                 value={manualFreezeAt}
-                min={toDatetimeLocal(draft.startsAt)}
-                max={toDatetimeLocal(new Date().toISOString())}
+                onChange={(iso) => { setManualFreezeAt(iso); setManualFreezeNotice(null); }}
+                placeholder="选择封榜截断时间"
                 disabled={freezeBusy}
-                onChange={(event) => { setManualFreezeAt(event.target.value); setManualFreezeNotice(null); }}
+                minDate={new Date(draft.startsAt)}
+                maxDate={new Date()}
               />
               <p className="muted">留空即以打开开关的时刻截断；可选择考试开始后至当前时刻的任意时间。解封后再次封榜会创建新的截断点。</p>
               {manualFreezeNotice ? <p className="form-error">{manualFreezeNotice}</p> : null}

@@ -108,6 +108,7 @@ function RoleMultiSelect({ value, onChange }: { value: Role[]; onChange: (roles:
 }
 
 const fmtDate = (iso?: string) => (iso ? iso.slice(0, 10) : '-');
+const fmtDateTime = (iso?: string) => (iso ? iso.slice(0, 16).replace('T', ' ') : '-');
 
 /** 表头列名 → 内部字段名（大小写别名兼容，旧「学号/工号」等写法） */
 const IMPORT_COL_ALIAS: Record<string, string> = {
@@ -380,11 +381,12 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
             <th style={{ width: 140 }}>所属</th>
             <th style={{ width: 92 }}>状态</th>
             <th style={{ width: 112 }} className="num">注册时间</th>
+            <th style={{ width: 140 }} className="num">上次登录时间</th>
             <th style={{ width: 84 }} className="num">操作</th>
           </tr></thead>
           <tbody>
             {users.length === 0 ? (
-              <tr><td colSpan={8}><span className="muted t-sm" style={{ display: 'block', padding: '18px 0', textAlign: 'center' }}>{loading ? '加载中…' : '没有匹配的用户'}</span></td></tr>
+              <tr><td colSpan={9}><span className="muted t-sm" style={{ display: 'block', padding: '18px 0', textAlign: 'center' }}>{loading ? '加载中…' : '没有匹配的用户'}</span></td></tr>
             ) : users.map((target) => (
               <tr key={target.id}>
                 <td>
@@ -418,6 +420,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
                 <td style={{ maxWidth: 140 }}><span className="td-ellipsis">{target.className || target.department || '-'}</span></td>
                 <td><span className={`status-dot ${STATUS_DOT[target.status] ?? 'off'}`} /><span className="t-sm">{STATUS_LABEL[target.status] ?? target.status}</span></td>
                 <td className="num muted tabnum">{fmtDate(target.registeredAt)}</td>
+                <td className="num muted tabnum">{fmtDateTime(target.lastLoginAt)}</td>
                 <td>
                   <div className="row-actions">
                     <Button className="btn-icon btn-sm btn-ghost" icon={<SquarePen />} title="编辑"

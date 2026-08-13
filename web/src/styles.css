@@ -2681,3 +2681,34 @@ body.has-modal .contest-manage-table .row-actions .btn:active{
   .course-hero .stat{flex:1 1 0;min-width:0}
 }
 
+/* ===== DateTimePicker：对齐系统字体（Inter / 13.5px / 38px 高） ===== */
+.oj-dtp{
+  font-family:var(--sans);
+}
+.oj-dtp .ant-picker-input > input{
+  font-size:13.5px;
+  color:var(--ink);
+  font-family:var(--sans);
+  font-variant-numeric:tabular-nums;
+}
+.oj-dtp .ant-picker-suffix,
+.oj-dtp .ant-picker-clear{
+  color:var(--ink-3);
+}
+
+/* ===== DateTimePicker 弹层：移动端竖排 + 限宽，避免超出卡片/视口 ===== */
+@media (max-width: 640px) {
+  .oj-dtp-popup{max-width:calc(100vw - 24px)}
+  .oj-dtp-popup .ant-picker-panel-container{width:auto!important}
+  .oj-dtp-popup .ant-picker-datetime-panel{flex-direction:column}
+  .oj-dtp-popup .ant-picker-time-panel{
+    border-left:none;
+    border-top:1px solid var(--border);
+    width:100%;
+  }
+  .oj-dtp-popup .ant-picker-time-panel .ant-picker-time-panel-column{
+    width:auto;flex:1 1 0;
+  }
+}
+
+

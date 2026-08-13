@@ -94,6 +94,7 @@ export { Avatar } from './Avatar';
 export { useUpload } from './useUpload';
 export { TagInput } from './TagInput';
 export { TagList } from './TagList';
+export { DateTimePicker } from './DateTimePicker';
 
 export function Modal({
   title,

@@ -1,8 +1,8 @@
-import { Badge, Card, MarkdownToolbarEditor, Switch } from '../../../../shared/ui';
+import { Badge, Card, DateTimePicker, MarkdownToolbarEditor, Switch } from '../../../../shared/ui';
 import type { Contest } from '../../../../shared/types';
 import { contestVisibilityMeta } from '../../components/contestManageCells';
 import type { ContestDraft } from '../types';
-import { applyExamMode, fromDatetimeLocal, toDatetimeLocal, visibilityHint } from '../utils/draft';
+import { applyExamMode, visibilityHint } from '../utils/draft';
 
 export function BasicContestForm({
   draft,
@@ -87,20 +87,19 @@ export function BasicContestForm({
           ) : null}
           <label className="form-field">
             <span>开始时间</span>
-            <input
-              className="input"
-              type="datetime-local"
-              value={toDatetimeLocal(draft.startAt)}
-              onChange={(e) => setDraft({ ...draft, startAt: fromDatetimeLocal(e.target.value) })}
+            <DateTimePicker
+              value={draft.startAt}
+              onChange={(iso) => setDraft({ ...draft, startAt: iso })}
+              placeholder="选择开始日期与时间"
             />
           </label>
           <label className="form-field">
             <span>结束时间</span>
-            <input
-              className="input"
-              type="datetime-local"
-              value={toDatetimeLocal(draft.endAt)}
-              onChange={(e) => setDraft({ ...draft, endAt: fromDatetimeLocal(e.target.value) })}
+            <DateTimePicker
+              value={draft.endAt}
+              onChange={(iso) => setDraft({ ...draft, endAt: iso })}
+              placeholder="选择结束日期与时间"
+              minDate={draft.startAt ? new Date(draft.startAt) : undefined}
             />
           </label>
           <div className="form-field span-2">
