@@ -33,7 +33,6 @@ import {
   MessagesSquare,
   SquareTerminal,
   Terminal,
-  Send,
   Upload,
   X,
 } from 'lucide-react';
@@ -889,13 +888,14 @@ export function ProblemSolvePage({
       <div className="flex col gap-12 items-center">
         <EmptyState
           title="加载失败"
+          tone="warn"
           detail={`${loadError.message || '请稍后重试或返回题库'}.`}
         />
         <a className="btn btn-primary" href={contextListHref}>{contextListLabel}</a>
       </div>
     );
   }
-  if (!problem) return <EmptyState title="正在加载题目" />;
+  if (!problem) return <EmptyState title="正在加载题目" tone="loading" />;
 
   // ── 函数题语言过滤 ──
   const isFunction = problem.type === 'function';
@@ -953,7 +953,7 @@ export function ProblemSolvePage({
           </div>
           {!examSessionEnded && contestPhase !== 'ended' && !isAdminTest ? (
             <button type="button" className="btn btn-danger btn-sm" onClick={() => setHandInOpen(true)}>
-              <Send />交卷
+              <Upload />交卷
             </button>
           ) : null}
           <span className="identity-pill" title="考试模式下身份仅用于监考记录">

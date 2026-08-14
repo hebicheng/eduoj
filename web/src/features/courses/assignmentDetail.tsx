@@ -1,4 +1,4 @@
-import { ArrowLeft, Award, Calendar, Check, Clock, History, ListChecks, NotebookPen, Target, Timer, Trophy, X } from 'lucide-react';
+import { ArrowLeft, Award, Calendar, Check, Clock, History, ListChecks, Lock, NotebookPen, Target, Timer, Trophy, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../shared/api';
 import { Badge, Button, Card, CardHeader, EmptyState } from '../../shared/ui';
@@ -53,7 +53,7 @@ export function CourseExamDetailPage({ user, courseId, examId, toast }: {
   }, [examId]);
 
   if (failed) return <ResourceNotFound title="考试不存在或未加入课程" detail="请联系课程教师，或检查链接是否正确。" backHref="/courses/browse" backLabel="返回课程列表" />;
-  if (!activityId) return <EmptyState title="正在加载" detail="正在读取考试信息。" />;
+  if (!activityId) return <EmptyState title="正在加载" detail="正在读取考试信息。" tone="loading" />;
   return (
     <ContestDetailPage
       user={user}
@@ -149,8 +149,8 @@ export function AssignmentDetailPage({ user, toast, courseId, assignmentId }: {
   const myScore = myRow?.totalScore ?? 0;
   const myScored = myRow ? myRow.cells.filter((c) => c.state === 'score' && (c.score ?? 0) > 0).length : 0;
 
-  if (!loaded) return <EmptyState title="正在加载" detail="正在读取作业详情。" />;
-  if (!assignment) return <EmptyState title="作业不存在或未加入课程" detail="请联系课程教师。" />;
+  if (!loaded) return <EmptyState title="正在加载" detail="正在读取作业详情。" tone="loading" />;
+  if (!assignment) return <EmptyState title="作业不存在或未加入课程" detail="请联系课程教师。" icon={<Lock />} />;
 
   const phaseMeta = {
     waiting: { label: '未开始', tone: 'gray', icon: Clock },
@@ -183,7 +183,7 @@ export function AssignmentDetailPage({ user, toast, courseId, assignmentId }: {
           <p className="muted">{course?.name || '课程'} · {course?.ownerName || '教师'} · 截止 {fmt(assignment.endsAt)}
             {assignment.allowLate === false ? '' : ' · 允许逾期提交'}</p>
           <div className="hero-actions">
-            <a className="btn btn-ghost" href={`/course/${courseId}`}>返回课程</a>
+            <a className="btn btn-ghost" href={`/course/${courseId}`}><ArrowLeft size={16} /> 返回课程</a>
           </div>
         </div>
         <div className="hero-stats">
@@ -251,16 +251,16 @@ export function AssignmentDetailPage({ user, toast, courseId, assignmentId }: {
               })}
             </tbody>
           </table></div>
-          {problems.length === 0 ? <EmptyState title="题目尚未开放" detail="教师配置题目后即可开始。" /> : null}
+          {problems.length === 0 ? <EmptyState title="题目尚未开放" detail="教师配置题目后即可开始。" icon={<Clock />} /> : null}
         </Card>
       ) : tab === 'submissions' ? (
         <HomeworkSubmissionsTab assignmentId={assignmentId} courseId={courseId} probLabels={Object.fromEntries(problems.map((p) => [normalizeProblemIdLike(p.problemId), p.label]))} />
       ) : (
         <div className="mt-16">
           {boardLoading ? (
-            <EmptyState title="正在加载成绩单" detail="请稍候。" />
+            <EmptyState title="正在加载成绩单" detail="请稍候。" tone="loading" />
           ) : boardError ? (
-            <EmptyState title="成绩尚未发布" detail="教师发布成绩后，这里会展示本作业的 OI 成绩单。" />
+            <EmptyState title="成绩尚未发布" detail="教师发布成绩后，这里会展示本作业的 OI 成绩单。" icon={<Clock />} />
           ) : (
             <StandingTab
               contest={fakeContest}

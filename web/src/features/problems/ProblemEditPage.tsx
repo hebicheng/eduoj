@@ -1,4 +1,4 @@
-import { ArrowLeft, Loader2, Save } from 'lucide-react';
+import { ArrowLeft, Loader2, Lock, Save } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Card, ConfirmDialog, EmptyState } from '../../shared/ui';
 import { forceNavigate, navigate } from '../../shared/lib/router';
@@ -82,7 +82,7 @@ export function ProblemEditPage({
     navigate(path);
   };
 
-  if (!user) return <EmptyState title="未登录" detail="请先登录后再编辑题目。" />;
+  if (!user) return <EmptyState title="未登录" detail="请先登录后再编辑题目。" icon={<Lock />} />;
   if (notFound) {
     return <ResourceNotFound title="题目不存在" detail="题目可能已被删除，或链接不正确。" backHref={`/${scope}/problems`} backLabel="返回题库" />;
   }

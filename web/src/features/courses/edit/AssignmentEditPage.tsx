@@ -167,7 +167,7 @@ export function AssignmentEditPage({
     navigate(path, { replace: true });
   };
 
-  if (loading) return <EmptyState title="正在加载" detail="正在读取作业/考试信息。" />;
+  if (loading) return <EmptyState title="正在加载" detail="正在读取作业/考试信息。" tone="loading" />;
   if (!draft) return <ResourceNotFound title="内容不存在" detail="作业/考试可能已被删除，或链接不正确。" backHref={`${superMode ? '/super' : '/teacher'}/courses/${courseId}/edit?tab=assignments`} backLabel="返回课程" />;
 
   const backPath = superMode

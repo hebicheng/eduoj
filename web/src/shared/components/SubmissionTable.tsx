@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileText, Layers, RotateCcw, X } from 'lucide-react';
+import { FileText, Layers, RotateCcw, SearchX, X } from 'lucide-react';
 import type { Problem, Submission, User } from '../types';
 import { Avatar, Badge, Button, EmptyState, Pagination, SearchBox } from '../ui';
 import { FilterSelect } from './FilterSelect';
@@ -282,7 +282,7 @@ export function SubmissionTable(props: {
             }) : (
               <tr>
                 <td colSpan={9 + (showUser ? 1 : 0) + (showRejudge ? 1 : 0)} style={{ padding: 0 }}>
-                  <EmptyState title={submissions.length ? '没有符合条件的提交' : '暂无提交'} detail={submissions.length ? '试试调整筛选条件或搜索关键词。' : '运行或提交代码后会出现在这里。'} />
+                  <EmptyState title={submissions.length ? '没有符合条件的提交' : '暂无提交'} detail={submissions.length ? '试试调整筛选条件或搜索关键词。' : '运行或提交代码后会出现在这里。'} icon={<SearchX />} />
                 </td>
               </tr>
             )}

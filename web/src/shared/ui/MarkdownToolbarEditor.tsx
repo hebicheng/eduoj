@@ -15,7 +15,7 @@ import {
   Link,
   Image,
   Minus,
-  SquarePen,
+  Pencil,
   Eye,
 } from 'lucide-react';
 import { RichText } from './RichText';
@@ -183,7 +183,7 @@ export function MarkdownToolbarEditor({
             title="编辑"
             onClick={() => setPreview(false)}
           >
-            <SquarePen size={12} />
+            <Pencil size={12} />
             <span className="md-toggle-label">编辑</span>
           </button>
           <button

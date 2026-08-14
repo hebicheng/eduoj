@@ -1,4 +1,5 @@
 import {
+  ArrowLeft,
   Braces,
   Eye,
   Lock,
@@ -542,7 +543,7 @@ function PermissionDenied({ capability }: { capability: Capability }) {
       <ShieldAlertIcon />
       <h2>没有访问权限</h2>
       <p>当前账号缺少能力：<code>{capability}</code>。请切换到拥有该能力的角色，或联系超级管理员授权。</p>
-      <a className="btn btn-primary" href="/">返回工作台</a>
+      <a className="btn btn-primary" href="/"><ArrowLeft size={16} /> 返回工作台</a>
     </CardLike>
   );
 }
@@ -678,7 +679,7 @@ function HomeworkExamRedirect() {
       <p>作业与考试在课程内进行，提交记录暂不支持直接跳回题目页。请先进入对应课程查看作业/考试。</p>
       <div style={{ display: 'flex', gap: 12 }}>
         <a className="btn btn-primary" href="/courses/browse">前往课程</a>
-        <a className="btn btn-ghost" href="/submissions">返回提交中心</a>
+        <a className="btn btn-ghost" href="/submissions"><ArrowLeft size={16} /> 返回提交中心</a>
       </div>
     </CardLike>
   );

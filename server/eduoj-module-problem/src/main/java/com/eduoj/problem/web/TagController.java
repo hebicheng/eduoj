@@ -39,7 +39,7 @@ public class TagController {
     private final TagService tagService;
 
     @GetMapping
-    public ApiResponse<List<TagView>> candidates(@RequestParam(required = false) String keyword) {
+    public ApiResponse<List<TagView>> candidates(@RequestParam(value = "keyword", required = false) String keyword) {
         return ApiResponse.ok(tagService.candidates(keyword));
     }
 
@@ -51,10 +51,10 @@ public class TagController {
 
     @GetMapping("/manage")
     public ApiResponse<TagPageResult> manage(@AuthenticationPrincipal AuthPrincipal me,
-                                             @RequestParam(required = false) String status,
-                                             @RequestParam(required = false) String keyword,
-                                             @RequestParam(required = false) Long pageNo,
-                                             @RequestParam(required = false) Long pageSize) {
+                                             @RequestParam(value = "status", required = false) String status,
+                                             @RequestParam(value = "keyword", required = false) String keyword,
+                                             @RequestParam(value = "pageNo", required = false) Long pageNo,
+                                             @RequestParam(value = "pageSize", required = false) Long pageSize) {
         requireManage(me);
         return ApiResponse.ok(tagService.manageList(status, pageNo, pageSize, keyword));
     }

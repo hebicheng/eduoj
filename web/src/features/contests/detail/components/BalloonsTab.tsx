@@ -108,7 +108,7 @@ export function BalloonsTab({ contest, problems, toast }: {
       </div>
 
       {loading && !balloons.length ? (
-        <div className="card-pad"><EmptyState title="正在加载发气球列表" detail="正在聚合本场所有首次 AC 提交。" /></div>
+        <div className="card-pad"><EmptyState title="正在加载发气球列表" detail="正在聚合本场所有首次 AC 提交。" tone="loading" /></div>
       ) : pageItems.length === 0 ? (
         <div className="card-pad"><EmptyState title={balloons.length === 0 ? '暂无待发气球' : '没有匹配的记录'} detail={balloons.length === 0 ? '本场还没有选手通过题目，AC 后将自动出现在这里。' : '换一个筛选条件再看看。'} /></div>
       ) : (

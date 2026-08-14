@@ -1,4 +1,4 @@
-import { Archive, BookOpen, GraduationCap, KeyRound, Send, UserRound, Users } from 'lucide-react';
+import { Archive, BookOpen, GraduationCap, KeyRound, SearchX, Send, UserRound, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
@@ -123,7 +123,7 @@ export function SuperCoursesPage({ user, toast }: { user: User; toast: ToastFn }
             })}
           </div>
         ) : (
-          <EmptyState title="没有匹配的课程" detail="调整筛选条件后再试。" />
+          <EmptyState title="没有匹配的课程" detail="调整筛选条件后再试。" icon={<SearchX />} />
         )}
       </Card>
       <Pagination page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} total={total} pageSize={pageSize} onChange={setPage} />

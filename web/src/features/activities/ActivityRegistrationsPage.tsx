@@ -1,7 +1,8 @@
-import { Check, ChevronDown, ClipboardList, Download, Users, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ClipboardList, Download, Users, CheckCircle2, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { ApiError, api } from '../../shared/api';
+import { ApiError, api, isNotFoundError } from '../../shared/api';
 import { Badge, Button, Card, Modal, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
+import { ResourceNotFound } from '../../shared/components/ResourceNotFound';
 import type { ActivityFormField, ActivityRegistration, ActivityRegStatus, User } from '../../shared/types';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
@@ -29,6 +30,7 @@ export function ActivityRegistrationsPage({ activityId, user, toast }: { activit
   const { inputValue: keywordInput, commitKeyword, setInputValue: setKeywordInput } = useSearchKeywordState();
   const [keyword, setKeyword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [notFound, setNotFound] = useState(false);
   const [detail, setDetail] = useState<ActivityRegistration | null>(null);
   const [rejectTarget, setRejectTarget] = useState<ActivityRegistration | null>(null);
   const [activityTitle, setActivityTitle] = useState<string | null>(null);
@@ -42,7 +44,10 @@ export function ActivityRegistrationsPage({ activityId, user, toast }: { activit
         setActivityForm(Array.isArray(a.formSchema) ? a.formSchema : []);
         setActivityTeamForm(Array.isArray(a.teamFormSchema) ? a.teamFormSchema : []);
       })
-      .catch(() => { setActivityTitle(null); setActivityForm([]); setActivityTeamForm([]); });
+      .catch((e) => {
+        if (e instanceof ApiError && isNotFoundError(e)) setNotFound(true);
+        else { setActivityTitle(null); setActivityForm([]); setActivityTeamForm([]); }
+      });
   }, [activityId]);
 
   useEffect(() => {
@@ -54,7 +59,10 @@ export function ActivityRegistrationsPage({ activityId, user, toast }: { activit
       pageSize,
     })
       .then((res) => { setItems(res.items ?? []); setTotal(res.total ?? 0); })
-      .catch((e) => toast('error', e instanceof ApiError ? e.message : '加载失败'))
+      .catch((e) => {
+        if (e instanceof ApiError && isNotFoundError(e)) setNotFound(true);
+        else toast('error', e instanceof ApiError ? e.message : '加载失败');
+      })
       .finally(() => setLoading(false));
   }, [activityId, status, keyword, page]);
 
@@ -98,6 +106,10 @@ export function ActivityRegistrationsPage({ activityId, user, toast }: { activit
     URL.revokeObjectURL(url);
   }
 
+  if (notFound) {
+    return <ResourceNotFound title="活动不存在" detail="该活动可能已被删除，无法查看其报名记录。" backHref="/super/activities" backLabel="返回活动列表" />;
+  }
+
   return (
     <div>
       <div className="page-head">
@@ -106,7 +118,7 @@ export function ActivityRegistrationsPage({ activityId, user, toast }: { activit
           <p>{activityTitle ? `活动：${activityTitle} · ` : ''}共 {total} 条报名{status !== 'all' ? ` · ${STATUS_TABS.find((t) => t.key === status)?.label}` : ''}</p>
         </div>
         <div className="sp" />
-        <a className="btn btn-ghost" href={`/super/activities/${activityId}/edit`}>返回编辑</a>
+        <a className="btn btn-ghost" href={`/super/activities/${activityId}/edit`}><ArrowLeft size={16} /> 返回编辑</a>
         <Button className="btn-ghost" icon={<Download size={13} />} onClick={exportCsv}>导出 CSV</Button>
       </div>
 
@@ -151,10 +163,10 @@ export function ActivityRegistrationsPage({ activityId, user, toast }: { activit
                 <td className="row-actions">
                   <Button className="btn-sm btn-ghost" icon={<ChevronDown size={13} />} onClick={() => setDetail(r)}>详情</Button>
                   {r.status === 'pending' || r.status === 'rejected' ? (
-                    <Button className="btn-sm btn-soft" icon={<Check size={13} />} onClick={() => void review(r.id, 'approved')}>通过</Button>
+                    <Button className="btn-sm btn-soft" icon={<CheckCircle2 size={13} />} onClick={() => void review(r.id, 'approved')}>通过</Button>
                   ) : null}
                   {r.status === 'pending' || r.status === 'approved' ? (
-                    <Button className="btn-sm btn-ghost danger" icon={<X size={13} />} onClick={() => setRejectTarget(r)}>驳回</Button>
+                    <Button className="btn-sm btn-ghost danger" icon={<XCircle size={13} />} onClick={() => setRejectTarget(r)}>驳回</Button>
                   ) : null}
                 </td>
               </tr>

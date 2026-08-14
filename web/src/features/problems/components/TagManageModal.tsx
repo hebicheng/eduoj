@@ -1,4 +1,4 @@
-import { Check, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Loader2, Pencil, Plus, Trash2, X, Save, CheckCircle2, XCircle, SearchX } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type TagItem } from '../../../shared/api';
 import { Badge, Button, ConfirmDialog, EmptyState, Modal, Pagination, SearchBox, useSearchKeywordState } from '../../../shared/ui';
@@ -210,7 +210,7 @@ export function TagManageModal({ open, onClose, toast }: {
                       <div className="row-actions">
                         {editing ? (
                           <>
-                            <Button className="btn-sm btn-primary" icon={<Check size={13} />} onClick={saveEdit}>保存</Button>
+                            <Button className="btn-sm btn-primary" icon={<Save size={13} />} onClick={saveEdit}>保存</Button>
                             <Button className="btn-sm btn-ghost" icon={<X size={13} />} onClick={() => setEditingId(null)}>取消</Button>
                           </>
                         ) : (
@@ -218,11 +218,11 @@ export function TagManageModal({ open, onClose, toast }: {
                             <Button className="btn-sm btn-ghost" icon={<Pencil size={13} />} disabled={busyId != null}
                               onClick={() => startEdit(tag)}>编辑</Button>
                             {tag.status === 'pending' || tag.status === 'rejected' ? (
-                              <Button className="btn-sm btn-ghost" icon={<Check size={13} />} disabled={busyId != null}
+                              <Button className="btn-sm btn-ghost" icon={<CheckCircle2 size={13} />} disabled={busyId != null}
                                 onClick={() => review(tag, true)}>通过</Button>
                             ) : null}
                             {tag.status === 'pending' || tag.status === 'approved' ? (
-                              <Button className="btn-sm btn-ghost" icon={<X size={13} />} disabled={busyId != null}
+                              <Button className="btn-sm btn-ghost" icon={<XCircle size={13} />} disabled={busyId != null}
                                 onClick={() => review(tag, false)}>驳回</Button>
                             ) : null}
                             <Button className="btn-sm btn-ghost" icon={<Trash2 size={13} />} disabled={busyId != null}
@@ -238,7 +238,7 @@ export function TagManageModal({ open, onClose, toast }: {
           </table>
         </div>
       ) : (
-        <EmptyState title="没有符合条件的标签" detail="切换状态 tab 看看，或在上方新建标签。" />
+        <EmptyState title="没有符合条件的标签" detail="切换状态 tab 看看，或在上方新建标签。" icon={<SearchX />} />
       )}
 
       {/* 底部：分页 */}

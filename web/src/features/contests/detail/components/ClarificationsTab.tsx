@@ -1,4 +1,4 @@
-import { Eye, EyeOff, Megaphone, MessageSquareText, Reply, Send, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, Lock, Megaphone, MessageSquareText, Reply, Send, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../../../../shared/api';
 import { profileHref } from '../../../../shared/lib/router';
@@ -110,7 +110,7 @@ export function ClarificationsTab({
   };
 
   if (!clarificationEnabled) {
-    return <EmptyState title="答疑未开启" detail="管理员关闭了本场比赛答疑区。" />;
+    return <EmptyState title="答疑未开启" detail="管理员关闭了本场比赛答疑区。" icon={<Lock />} />;
   }
 
   return (

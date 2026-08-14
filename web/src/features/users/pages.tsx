@@ -7,11 +7,11 @@ import {
   Layers,
   Shield,
   ShieldCheck,
-  SquarePen,
+  Pencil,
   Upload,
-  UserCog,
   UserPlus,
   UserRound,
+  Save,
   Users,
   GraduationCap,
   UserCheck,
@@ -423,7 +423,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
                 <td className="num muted tabnum">{fmtDateTime(target.lastLoginAt)}</td>
                 <td>
                   <div className="row-actions">
-                    <Button className="btn-icon btn-sm btn-ghost" icon={<SquarePen />} title="编辑"
+                    <Button className="btn-icon btn-sm btn-ghost" icon={<Pencil />} title="编辑"
                       onClick={() => { setEditing(target); setResetResult(null); }} />
                   </div>
                 </td>
@@ -722,7 +722,7 @@ function EditForm({ target, currentUserId, toast, onChanged, onResetPassword, on
 
       {/* 操作（edit-form gap 16 分隔；底部留足间距不贴边） */}
       <div className="flex gap-6" style={{ paddingBottom: 10 }}>
-        <Button className="btn-primary btn-sm" icon={<UserCog />} disabled={saving || !dirty} onClick={save}>保存修改</Button>
+        <Button className="btn-primary btn-sm" icon={<Save />} disabled={saving || !dirty} onClick={save}>保存修改</Button>
         <Button className="btn-ghost btn-sm" icon={<KeyRound />} onClick={() => setConfirmReset(true)}>重置密码</Button>
         {canToggleDisable ? (
           <Button className="btn-ghost btn-sm"

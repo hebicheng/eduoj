@@ -9,8 +9,9 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { ApiError, api } from '../../shared/api';
+import { ApiError, api, isNotFoundError } from '../../shared/api';
 import { Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, RichText, Select } from '../../shared/ui';
+import { ResourceNotFound } from '../../shared/components/ResourceNotFound';
 import type { Activity, ActivityFormField, ActivityRegStatus, User } from '../../shared/types';
 import {
   activityModeMeta,
@@ -40,8 +41,12 @@ export function ActivityDetailPage({ activityId, user, toast }: { activityId: st
     api.getActivity(activityId)
       .then(setActivity)
       .catch((e) => {
-        if (e instanceof ApiError && (e.message?.includes('未发布') || e.code === 'FORBIDDEN')) setNotFound(true);
-        else setNotFound(true);
+        // 资源不存在(404)或未发布(403 FORBIDDEN)统一走 ResourceNotFound，与项目其他详情页一致
+        if (isNotFoundError(e) || (e instanceof ApiError && e.status === 403)) {
+          setNotFound(true);
+        } else {
+          toast('error', e instanceof ApiError ? e.message : '加载失败，请稍后重试');
+        }
       })
       .finally(() => setLoading(false));
   }, [activityId]);
@@ -51,9 +56,12 @@ export function ActivityDetailPage({ activityId, user, toast }: { activityId: st
   }
   if (notFound || !activity) {
     return (
-      <div className="py-40">
-        <EmptyState title="活动不存在或未发布" detail="该活动可能已被删除，或尚未发布。" action={<a className="btn btn-ghost" href="/activities">返回活动列表</a>} />
-      </div>
+      <ResourceNotFound
+        title="活动不存在或未发布"
+        detail="该活动可能已被删除，或尚未发布。请检查链接是否正确。"
+        backHref="/activities"
+        backLabel="返回活动列表"
+      />
     );
   }
 
@@ -250,6 +258,7 @@ function RegistrationPanel({ activity, user, toast, onChanged }: { activity: Act
         <EmptyState
           title={phase === 'upcoming' ? '报名未开始' : '报名已结束'}
           detail={phase === 'upcoming' ? `报名将于 ${formatActivityPeriod(activity.startAt, activity.startAt)} 开放。` : '该活动已不在报名期内。'}
+          icon={<Clock />}
         />
       </Card>
     );

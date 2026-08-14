@@ -1,4 +1,4 @@
-import { Braces, CheckCircle2, KeyRound, Loader2, Lock, Mail, ShieldAlert, UserPlus } from 'lucide-react';
+import { ArrowLeft, Braces, CheckCircle2, KeyRound, Loader2, Lock, Mail, ShieldAlert, UserPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
 import { Button } from '../../shared/ui';
@@ -50,7 +50,7 @@ export function ForgotPasswordPage({ toast }: { toast: ToastFn }) {
           <CheckCircle2 size={40} style={{ color: 'var(--ac)' }} />
           <b>邮件已发送</b>
           <p className="muted">如果该账号已绑定邮箱，重置链接已发送至邮箱，30 分钟内有效。请查收邮件完成重置。</p>
-          <Button className="btn-ghost btn-lg btn-block" onClick={() => navigate('/login', { replace: true })}>返回登录</Button>
+          <Button className="btn-ghost btn-lg btn-block" icon={<ArrowLeft />} onClick={() => navigate('/login', { replace: true })}>返回登录</Button>
         </div>
       ) : (
         <>
@@ -68,7 +68,7 @@ export function ForgotPasswordPage({ toast }: { toast: ToastFn }) {
           <div className="flex items-center gap-10 mt-12">
             <Lock size={14} style={{ color: 'var(--ink-3)' }} />
             <span className="muted t-sm">记得密码了？</span>
-            <a className="t-sm" href="/login" style={{ color: 'var(--brand-ink)' }}>返回登录</a>
+            <a className="t-sm" href="/login" style={{ color: 'var(--brand-ink)' }}><ArrowLeft size={14} /> 返回登录</a>
           </div>
         </>
       )}
@@ -92,7 +92,7 @@ export function ResetPasswordPage({ token, toast }: { token: string; toast: Toas
           <ShieldAlert size={40} style={{ color: 'var(--wa)' }} />
           <b>链接无效</b>
           <p className="muted">重置链接缺失或已失效，请重新发起找回密码。</p>
-          <Button className="btn-ghost btn-lg btn-block" onClick={() => navigate('/login', { replace: true })}>返回登录</Button>
+          <Button className="btn-ghost btn-lg btn-block" icon={<ArrowLeft />} onClick={() => navigate('/login', { replace: true })}>返回登录</Button>
         </div>
       </AuthShell>
     );
@@ -141,7 +141,7 @@ export function ResetPasswordPage({ token, toast }: { token: string; toast: Toas
             onClick={submit}>{busy ? '提交中' : '重置密码'}</Button>
           <div className="flex items-center gap-10 mt-12">
             <Lock size={14} style={{ color: 'var(--ink-3)' }} />
-            <a className="t-sm" href="/login" style={{ color: 'var(--brand-ink)' }}>返回登录</a>
+            <a className="t-sm" href="/login" style={{ color: 'var(--brand-ink)' }}><ArrowLeft size={14} /> 返回登录</a>
           </div>
         </>
       )}
@@ -167,7 +167,7 @@ export function RegisterPage({ openRegister, toast }: { openRegister: boolean; t
           <ShieldAlert size={40} style={{ color: 'var(--wa)' }} />
           <b>暂未开放注册</b>
           <p className="muted">平台当前未开放自助注册，如需开通账号请联系管理员。</p>
-          <Button className="btn-ghost btn-lg btn-block" onClick={() => navigate('/login', { replace: true })}>返回登录</Button>
+          <Button className="btn-ghost btn-lg btn-block" icon={<ArrowLeft />} onClick={() => navigate('/login', { replace: true })}>返回登录</Button>
         </div>
       </AuthShell>
     );
@@ -255,7 +255,7 @@ export function ActivatePage({ token, toast }: { token: string; toast: ToastFn }
         ) : (
           <><ShieldAlert size={40} style={{ color: 'var(--wa)' }} /><b>激活失败</b>
             <p className="muted">{message}</p>
-            <Button className="btn-ghost btn-lg btn-block" onClick={() => navigate('/login', { replace: true })}>返回登录</Button></>
+            <Button className="btn-ghost btn-lg btn-block" icon={<ArrowLeft />} onClick={() => navigate('/login', { replace: true })}>返回登录</Button></>
         )}
       </div>
     </AuthShell>
@@ -291,7 +291,7 @@ export function VerifyEmailPage({ token, toast }: { token: string; toast: ToastF
         ) : (
           <><ShieldAlert size={40} style={{ color: 'var(--wa)' }} /><b>验证失败</b>
             <p className="muted">{message}</p>
-            <Button className="btn-ghost btn-lg btn-block" onClick={() => navigate('/login', { replace: true })}>返回登录</Button></>
+            <Button className="btn-ghost btn-lg btn-block" icon={<ArrowLeft />} onClick={() => navigate('/login', { replace: true })}>返回登录</Button></>
         )}
       </div>
     </AuthShell>

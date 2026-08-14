@@ -132,7 +132,7 @@ export function AssignmentProblemsEditor({
               <span className="muted t-sm">{problems.length} 道题</span>
               {canManage ? (
                 <>
-                  <Button className="btn-sm btn-ghost" icon={<FilePlus2 />} onClick={() => { setLibraryOpen(true); setPage(1); }}>题库导入</Button>
+                  <Button className="btn-sm btn-ghost" icon={<Plus />} onClick={() => { setLibraryOpen(true); setPage(1); }}>题库导入</Button>
                   <Button className="btn-sm btn-primary" icon={<Plus />} onClick={openCreate}>新建题目</Button>
                 </>
               ) : null}

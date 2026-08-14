@@ -3,8 +3,10 @@ import {
   Balloon,
   BarChart3,
   Calendar,
+  Clock,
   History,
   ListChecks,
+  Lock,
   Megaphone,
   MessageSquareText,
   Minimize2,
@@ -398,7 +400,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
   if (notFound) {
     return <ResourceNotFound title="比赛不存在" detail="比赛可能已被删除，或链接不正确。" backHref="/contests" backLabel="返回比赛列表" />;
   }
-  if (!contest) return <EmptyState title="正在加载比赛" />;
+  if (!contest) return <EmptyState title="正在加载比赛" tone="loading" />;
 
   const probs = contestProblems;
   const probLabels = probs.map((item) => item.label);
@@ -599,13 +601,13 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
 
         {showLockedInternalTab ? (
           <div className="mt-16">
-            <EmptyState title="该区域需参赛后查看" detail="请先回到总览页参赛，验证通过后即可查看当前内容。" />
+            <EmptyState title="该区域需参赛后查看" detail="请先回到总览页参赛，验证通过后即可查看当前内容。" icon={<Lock />} />
           </div>
         ) : null}
 
         {!contentLocked && tab === 'problems' ? (
           status === 'waiting' && !effectiveAccess?.canManage ? (
-            <EmptyState title="比赛尚未开始" detail="比赛题目将在比赛开始后开放。" />
+            <EmptyState title="比赛尚未开始" detail="比赛题目将在比赛开始后开放。" icon={<Clock />} />
           ) : (
             <ProblemsTab contest={contest} problems={contestProblems} myRank={myRank} mySolved={mySolved} myPenalty={myPenalty} user={user} courseId={courseId} toast={toast} onContestChange={setContest} effectiveAccess={effectiveAccess} onOpenProblem={(problemId) => {
               if (contest.examMode && !effectiveAccess?.canManage) setExamEntryProblemId(problemId);
@@ -687,9 +689,9 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
 
         {!contentLocked && tab === 'standing' && (!contest.examMode || effectiveAccess?.canManage || scoresPublished || (contest.examMode && !contest.competitive?.freeze?.active)) ? (
           status === 'waiting' && !effectiveAccess?.canManage ? (
-            <EmptyState title="比赛尚未开始" detail="排行榜将在比赛开始后开放。" />
+            <EmptyState title="比赛尚未开始" detail="排行榜将在比赛开始后开放。" icon={<Clock />} />
           ) : standingError ? (
-            <EmptyState title="排行榜加载失败" detail="请检查网络后重试。" />
+            <EmptyState title="排行榜加载失败" detail="请检查网络后重试。" tone="warn" />
           ) : (
             <StandingTab
               contest={contest}
@@ -717,7 +719,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
 
         {!contentLocked && tab === 'submissions' && (!contest.examMode || effectiveAccess?.canManage) ? (
           status === 'waiting' && !effectiveAccess?.canManage ? (
-            <EmptyState title="比赛尚未开始" detail="正式提交记录将在比赛开始后开放。" />
+            <EmptyState title="比赛尚未开始" detail="正式提交记录将在比赛开始后开放。" icon={<Clock />} />
           ) : (
             <SubmissionsTab
               submissions={submissions}

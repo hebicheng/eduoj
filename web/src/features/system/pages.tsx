@@ -172,7 +172,7 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
     return () => window.clearInterval(timer);
   }, []);
 
-  if (!data) return <EmptyState title="正在加载系统配置" />;
+  if (!data) return <EmptyState title="正在加载系统配置" tone="loading" />;
 
   const updateGroup = <G extends keyof SystemConfigGroup>(group: G, patch: Partial<SystemConfigGroup[G]>) => {
     setData((prev) => (prev ? { ...prev, [group]: { ...prev[group], ...patch } } : prev));
@@ -322,7 +322,7 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
             ) : null}
           </div>
         )}>
-        {historyPage.loading ? <EmptyState title="加载中" /> : (
+        {historyPage.loading ? <EmptyState title="加载中" tone="loading" /> : (
           <table className="table">
             <thead><tr><th>时间</th><th>操作者</th><th>配置项</th><th>变更</th></tr></thead>
             <tbody>
@@ -577,7 +577,7 @@ function JudgeSection({ judge, onRefresh, onTest, nodeOnline, totalRunning, tota
       <SectionHead icon={<Server size={16} />} title="评测机状态" sub="判题服务健康与负载 · 每 15 秒自动刷新"
         action={<Button className="btn-ghost btn-sm" icon={<RefreshCw />} onClick={onRefresh}>刷新</Button>} />
       {!judge ? (
-        <EmptyState title="正在获取评测机状态" />
+        <EmptyState title="正在获取评测机状态" tone="loading" />
       ) : (
         <>
           <div className="metric-grid mt-12">

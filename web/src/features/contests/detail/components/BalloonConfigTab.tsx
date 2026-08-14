@@ -107,7 +107,7 @@ export function BalloonConfigTab({ contest, problems, toast, onSaved }: {
       </div>
 
       {loading ? (
-        <div className="card-pad"><EmptyState title="正在加载气球配置" /></div>
+        <div className="card-pad"><EmptyState title="正在加载气球配置" tone="loading" /></div>
       ) : problems.length === 0 ? (
         <div className="card-pad"><EmptyState title="暂无题目" detail="请先在比赛管理中配置题目。" /></div>
       ) : (

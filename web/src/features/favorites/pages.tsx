@@ -86,7 +86,7 @@ export function FavoritesPage({ user, toast }: { user: User; toast: ToastFn }) {
       </div>
 
       {loading ? (
-        <Card className="card-pad"><EmptyState title="正在加载" detail="请稍候。" /></Card>
+        <Card className="card-pad"><EmptyState title="正在加载" detail="请稍候。" tone="loading" /></Card>
       ) : items.length === 0 ? (
         <Card className="card-pad">
           <EmptyState

@@ -156,7 +156,9 @@
 .update-notice .sub{font-size:11.5px;color:var(--ink-3);margin-top:2px}
 @keyframes update-notice-in{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}
 .empty-state{display:grid;place-items:center;text-align:center;gap:8px;color:var(--ink-3);padding:38px}
-.empty-state svg{color:var(--tle)}
+.empty-state-icon{display:inline-flex;color:var(--tle)}
+.empty-state-icon svg{width:38px;height:38px;color:var(--tle)}
+.empty-state.is-warn .empty-state-icon svg{color:var(--warn)}
 .empty-state-action{margin-top:6px}
 .login-page{min-height:100vh;display:grid;place-items:center;background:radial-gradient(circle at 10% 10%,#eef0fe 0,#f6f7f9 42%,#fff 100%);padding:24px}
 .login-card{width:min(980px,100%);display:grid;grid-template-columns:1fr 420px;background:#fff;border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow-lg);overflow:hidden}
@@ -1017,7 +1019,6 @@ span.identity-pill{cursor:default;background:#f7f8fa;border-color:var(--border);
 .rich-text.compact p{margin-bottom:6px}
 .rich-text.compact ul,.rich-text.compact ol{margin:5px 0 6px;padding-left:17px}
 @media(max-width:980px){
-  .sidebar{display:none}
   .metric-grid{grid-template-columns:repeat(2,1fr)}
   .split,.split.wide,.solve-stage,.exam-main,.login-card,.dash{grid-template-columns:1fr}
   .greet{align-items:flex-start;flex-wrap:wrap}
@@ -2375,6 +2376,28 @@ body.has-modal .contest-manage-table .row-actions .btn:active{
 .nav-toggle{display:none}
 .nav-scrim{display:none}
 
+/* 修复 761–980px 导航断裂：此前 ≤980px 隐藏侧栏但汉堡按钮（≤760px 才出现）未显示，
+   该区间用户无法开导航。抽屉规则置于此处（基础层之后）以覆盖上方的 display:none。 */
+@media(max-width:980px){
+  .sidebar{
+    display:flex;flex-direction:column;
+    position:fixed;top:0;left:0;bottom:0;height:100vh;
+    width:82vw;max-width:300px;
+    transform:translateX(-100%);
+    transition:transform .25s ease;
+    z-index:60;box-shadow:var(--shadow-lg);
+  }
+  .app.nav-open .sidebar{transform:none}
+  .nav-toggle{display:inline-flex}
+  .nav-scrim{
+    display:block;position:fixed;inset:0;z-index:55;
+    background:rgba(16,20,32,.42);
+    opacity:0;pointer-events:none;transition:opacity .25s ease;
+  }
+  .app.nav-open .nav-scrim{opacity:1;pointer-events:auto}
+  .app.nav-open{overflow:hidden}
+}
+
 @media (max-width: 760px) {
   /* ---------- 应用壳子：侧栏 → 左侧抽屉 ---------- */
   .nav-toggle{display:inline-flex}
@@ -2741,7 +2764,7 @@ body.has-modal .contest-manage-table .row-actions .btn:active{
 .activity-thumb.no-cover .thumb-deco-b,.act-detail-cover.no-cover .thumb-deco-b{width:42%;height:42%;bottom:-16%;left:2%;background:radial-gradient(circle,rgba(134,239,172,.6),transparent 70%)}
 .activity-thumb.no-cover .thumb-center,.act-detail-cover.no-cover .thumb-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#fff;padding:0 16px;text-align:center}
 .activity-thumb.no-cover .thumb-emblem,.act-detail-cover.no-cover .thumb-emblem{opacity:.95;filter:drop-shadow(0 2px 5px rgba(6,78,59,.35))}
-.activity-thumb.no-cover .thumb-cat,.act-detail-cover.no-cover .thumb-cat{font-size:13px;font-weight:700;letter-spacing:1px;text-shadow:0 1px 4px rgba(6,78,59,.3)}
+.activity-thumb.no-cover .thumb-cat,.act-detail-cover.no-cover .thumb-cat{font-size:17px;font-weight:800;line-height:1.3;word-break:break-word;text-shadow:0 1px 6px rgba(6,78,59,.35)}
 .act-card{display:block;text-decoration:none;color:inherit;border-radius:18px;overflow:hidden;
   background:#fff;border:1px solid var(--border);box-shadow:var(--shadow-sm);
   transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
@@ -2823,6 +2846,9 @@ body.has-modal .contest-manage-table .row-actions .btn:active{
 @media (max-width:768px){
   .table-scroll-x{overflow-x:auto;-webkit-overflow-scrolling:touch}
   .table-scroll-x .table{table-layout:auto;width:auto;min-width:max-content}
+  /* 兜底：未显式包裹滚动容器的裸表格（题列表/榜单/成绩/系统设置/用户管理等），移动端自身横向滚动，避免溢出破版 */
+  .table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}
+  .board{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
 }
 @media (max-width:980px){.act-edit-grid{grid-template-columns:1fr}}
 .field-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}

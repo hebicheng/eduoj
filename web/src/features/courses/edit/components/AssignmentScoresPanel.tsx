@@ -1,4 +1,4 @@
-import { BarChart3, Check, CheckCircle2, ClipboardCheck, FileDown, Gauge } from 'lucide-react';
+import { BarChart3, Check, CheckCircle2, ClipboardCheck, Download, Gauge } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../../../shared/api';
 import { profileHref } from '../../../../shared/lib/router';
@@ -109,7 +109,7 @@ export function AssignmentScoresPanel({
     }
   };
 
-  if (loading) return <EmptyState title="正在加载成绩" detail="正在汇总提交记录。" />;
+  if (loading) return <EmptyState title="正在加载成绩" detail="正在汇总提交记录。" tone="loading" />;
 
   const rows = data?.rows ?? [];
   const stats = data?.problemStats ?? [];
@@ -144,7 +144,7 @@ export function AssignmentScoresPanel({
           action={(
             <>
               <span className="muted t-sm">按学生 · 未提交显示 0 分</span>
-              <Button className="btn-sm btn-ghost" icon={<FileDown />} onClick={exportCsv} disabled={exporting}>{exporting ? '导出中…' : '导出 CSV'}</Button>
+              <Button className="btn-sm btn-ghost" icon={<Download />} onClick={exportCsv} disabled={exporting}>{exporting ? '导出中…' : '导出 CSV'}</Button>
             </>
           )}
         />

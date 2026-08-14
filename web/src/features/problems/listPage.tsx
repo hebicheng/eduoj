@@ -11,6 +11,7 @@ import {
   Play,
   Shuffle,
   Target,
+  SearchX,
   X,
 } from 'lucide-react';
 import { formatDistanceStrict } from 'date-fns';
@@ -293,7 +294,7 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
             </tbody>
             </table>
           </div>
-          {!problems.length ? <EmptyState title="没有符合条件的题目" detail="请调整筛选条件或清空搜索。" /> : null}
+          {!problems.length ? <EmptyState title="没有符合条件的题目" detail="请调整筛选条件或清空搜索。" icon={<SearchX />} /> : null}
         </Card>
 
         <Pagination

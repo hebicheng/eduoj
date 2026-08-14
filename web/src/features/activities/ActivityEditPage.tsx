@@ -1,7 +1,8 @@
-import { ImagePlus, Loader2, Plus, Trash2, Upload } from 'lucide-react';
+import { ArrowLeft, ImagePlus, Loader2, Plus, Trash2, Save } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, api } from '../../shared/api';
+import { ApiError, api, isNotFoundError } from '../../shared/api';
 import { Button, Card, CardHeader, DateTimePicker, MarkdownToolbarEditor, Select, Switch, TagInput, useUpload } from '../../shared/ui';
+import { ResourceNotFound } from '../../shared/components/ResourceNotFound';
 import type { Activity, ActivityFormField, ActivityPersistPayload, ActivityRegistrationMode, ActivityVisibility, User } from '../../shared/types';
 import { navigate } from '../../shared/lib/router';
 
@@ -22,6 +23,7 @@ function newFieldKey() {
 export function ActivityEditPage({ activityId, user, toast }: { activityId: string; user: User | null; toast: ToastFn }) {
   const isNew = activityId === 'new';
   const [loading, setLoading] = useState(!isNew);
+  const [notFound, setNotFound] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const [title, setTitle] = useState('');
@@ -78,7 +80,10 @@ export function ActivityEditPage({ activityId, user, toast }: { activityId: stri
         setFormFields(Array.isArray(a.formSchema) ? a.formSchema : []);
         setTeamFormFields(Array.isArray(a.teamFormSchema) ? a.teamFormSchema : []);
       })
-      .catch((e) => toast('error', e instanceof ApiError ? e.message : '加载失败'))
+      .catch((e) => {
+        if (e instanceof ApiError && isNotFoundError(e)) setNotFound(true);
+        else toast('error', e instanceof ApiError ? e.message : '加载失败');
+      })
       .finally(() => setLoading(false));
   }, [activityId]);
 
@@ -168,6 +173,10 @@ export function ActivityEditPage({ activityId, user, toast }: { activityId: stri
     return <div className="py-40 center muted t-sm"><Loader2 className="spin" /> 加载中…</div>;
   }
 
+  if (notFound) {
+    return <ResourceNotFound title="活动不存在" detail="该活动可能已被删除。" backHref="/super/activities" backLabel="返回活动列表" />;
+  }
+
   return (
     <div>
       <div className="page-head">
@@ -176,8 +185,8 @@ export function ActivityEditPage({ activityId, user, toast }: { activityId: stri
           <p>配置活动信息与报名表单，保存后为草稿，发布后学生可见并可报名。</p>
         </div>
         <div className="sp" />
-        <a className="btn btn-ghost" href="/super/activities">返回列表</a>
-        <Button className="btn-primary" icon={<Upload size={13} />} disabled={saving} onClick={() => void save()}>
+        <a className="btn btn-ghost" href="/super/activities"><ArrowLeft size={16} /> 返回列表</a>
+        <Button className="btn-primary" icon={<Save size={13} />} disabled={saving} onClick={() => void save()}>
           {saving ? '保存中…' : '保存'}
         </Button>
       </div>

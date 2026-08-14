@@ -49,7 +49,7 @@ export function ActivityThumb({ activity, className = '' }: { activity: Activity
           <span className="thumb-deco thumb-deco-b" aria-hidden />
           <div className="thumb-center">
             <Sparkles size={34} className="thumb-emblem" aria-hidden />
-            {activity.category ? <span className="thumb-cat">{activity.category}</span> : null}
+            <span className="thumb-cat">{name}</span>
           </div>
         </>
       )}

@@ -400,6 +400,7 @@ function ArchivedNotice({ label }: { label: string }) {
     <Card className="mt-16">
       <EmptyState
         title={`课程已归档，${label}已停止开放`}
+        icon={<Archive />}
         detail="该课程已归档为只读状态，学生无法进入作业与考试。可继续查看课程信息与公告。"
       />
     </Card>

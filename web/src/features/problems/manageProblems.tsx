@@ -1,4 +1,4 @@
-import { Eye, EyeOff, FileText, Layers, Link2, Plus, Send, ShieldCheck, SquarePen, Tags, TrendingUp, Upload, X } from 'lucide-react';
+import { Eye, EyeOff, FileText, Layers, Link2, Plus, Send, ShieldCheck, Pencil, Tags, TrendingUp, Upload, CheckCircle2, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
@@ -287,17 +287,17 @@ function ProblemActions({
 
         {capabilities.canReview && problem.reviewStatus === 'pending' ? (
           <>
-            <Button className="btn-sm btn-ac" icon={<ShieldCheck />}
-              onClick={() => runAction(
-                '审核通过',
+          <Button className="btn-sm btn-ac" icon={<CheckCircle2 />}
+            onClick={() => runAction(
+              '审核通过',
                 `通过后「${problem.title}」将纳入公共题库，所有用户可看到并作答。`,
                 '确认通过',
                 undefined,
                 async () => { await api.reviewProblem(problem.id, true); toast('success', '已纳入公共题库'); refresh(); },
               )}>通过</Button>
-            <Button className="btn-sm btn-ghost" icon={<X />}
-              onClick={() => runAction(
-                '驳回审核',
+          <Button className="btn-sm btn-ghost" icon={<XCircle />}
+            onClick={() => runAction(
+              '驳回审核',
                 `驳回「${problem.title}」的公共题库申请，题目保持私有。`,
                 '确认驳回',
                 undefined,
@@ -327,7 +327,7 @@ function ProblemActions({
 
         <Button className="btn-sm btn-ghost" icon={<Eye />} onClick={() => { navigate(`/problems/${problemCanonicalId(problem)}`); }}>查看</Button>
         {capabilities.canEdit(problem) ? (
-          <Button className="btn-sm btn-ghost" icon={<SquarePen />}
+          <Button className="btn-sm btn-ghost" icon={<Pencil />}
             onClick={() => navigate(buildProblemEditPath(config.scope, problem.id))}>编辑</Button>
         ) : null}
       </div>

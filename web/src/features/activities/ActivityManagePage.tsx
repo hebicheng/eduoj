@@ -1,4 +1,4 @@
-import { CalendarCheck, Globe, Lock, Plus, Users, X } from 'lucide-react';
+import { CalendarCheck, Globe, Lock, Plus, Users, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ApiError, api } from '../../shared/api';
 import { Button, Card, ConfirmDialog, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
@@ -178,7 +178,7 @@ function ActivityRow({ activity, onPublish, onClose, onDelete }: {
         ) : (
           <Button className="btn-sm btn-ghost" onClick={onClose}>关闭</Button>
         )}
-        <Button className="btn-sm btn-ghost danger" icon={<X size={13} />} onClick={onDelete}>删除</Button>
+        <Button className="btn-sm btn-ghost danger" icon={<Trash2 size={13} />} onClick={onDelete}>删除</Button>
       </td>
     </tr>
   );

@@ -13,16 +13,22 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Clock,
+  FileQuestion,
   FileText,
   Gauge,
   GraduationCap,
+  Inbox,
   Info,
   LayoutDashboard,
   ListChecks,
+  Loader2,
+  Lock,
   LogOut,
   Megaphone,
   Menu,
   NotebookPen,
+  SearchX,
   Send,
   Settings,
   Shield,
@@ -73,10 +79,21 @@ export function CardHeader({ title, icon, action }: { title: string; icon?: Reac
   );
 }
 
-export function EmptyState({ title, detail, action }: { title: string; detail?: string; action?: React.ReactNode }) {
+export function EmptyState({ title, detail, action, icon, tone = 'neutral' }: {
+  title: string;
+  detail?: string;
+  action?: React.ReactNode;
+  icon?: React.ReactNode;
+  tone?: 'neutral' | 'warn' | 'loading';
+}) {
+  const fallback = tone === 'loading'
+    ? <Loader2 className="spin" />
+    : tone === 'warn'
+      ? <AlertTriangle />
+      : <Inbox />;
   return (
-    <div className="empty-state">
-      <AlertTriangle />
+    <div className={`empty-state${tone === 'warn' ? ' is-warn' : ''}`}>
+      <span className="empty-state-icon">{icon ?? fallback}</span>
       <b>{title}</b>
       {detail ? <span>{detail}</span> : null}
       {action ? <div className="empty-state-action">{action}</div> : null}

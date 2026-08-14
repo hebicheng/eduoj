@@ -101,8 +101,8 @@ export function RankingPage({ user }: { user: User | null }) {
         ) : null}
       </div>
 
-      {error ? <EmptyState title="排行榜加载失败" detail={error} /> : null}
-      {loading && !board ? <EmptyState title="正在加载排行榜" /> : null}
+      {error ? <EmptyState title="排行榜加载失败" detail={error} tone="warn" /> : null}
+      {loading && !board ? <EmptyState title="正在加载排行榜" tone="loading" /> : null}
 
       <div className="split">
         <div className="stack gap-12">

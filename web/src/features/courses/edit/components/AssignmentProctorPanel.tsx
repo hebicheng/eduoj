@@ -64,7 +64,7 @@ export function AssignmentProctorPanel({ assignmentId }: { assignmentId: string 
       .finally(() => setLoading(false));
   }, [assignmentId]);
 
-  if (loading) return <EmptyState title="正在加载监考数据" detail="正在汇总考生实时状态。" />;
+  if (loading) return <EmptyState title="正在加载监考数据" detail="正在汇总考生实时状态。" tone="loading" />;
   if (!data) return <EmptyState title="暂无监考数据" detail="考试发布后考生入场才会产生监考数据。" />;
 
   const s = data.summary;

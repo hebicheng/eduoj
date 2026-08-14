@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, FilePlus2, GripVertical, LibraryBig, ListPlus, Loader2, Plus, SquarePen, Trophy, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FilePlus2, GripVertical, LibraryBig, ListPlus, Loader2, Plus, Pencil, Trophy, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../../../shared/api';
 import { navigate } from '../../../../shared/lib/router';
@@ -239,11 +239,11 @@ export function ContestProblemsEditor({
                       <div className="row-actions">
                         <Button
                           className="btn-icon btn-sm btn-ghost"
-                          icon={<SquarePen />}
+                          icon={<Pencil />}
                           title="编辑题面"
                           onClick={() => navigate(buildContestProblemEditPath(contestScope, contest.id, item.problemId))}
                         />
-                        <Button className="btn-icon btn-sm btn-ghost" icon={<X />} title="移除" disabled={workingProblemId === item.problemId} onClick={() => setRemoveTarget(item)} />
+                        <Button className="btn-icon btn-sm btn-ghost" icon={<Trash2 />} title="移除" disabled={workingProblemId === item.problemId} onClick={() => setRemoveTarget(item)} />
                       </div>
                     </td>
                   </tr>
