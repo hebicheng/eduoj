@@ -17,6 +17,7 @@ import {
 import { ProblemsPage, ProblemSolvePage, TeacherProblemsPage, AdminProblemsPage, SuperProblemsPage, ProblemEditPage } from '../features/problems';
 import { setLanguageCatalog } from '../features/problems/utils/languageCatalog';
 import { ContestsPage, ContestDetailPage, AdminContestsPage, ContestEditPage } from '../features/contests';
+import { ActivitiesPage, ActivityDetailPage, ActivityManagePage, ActivityEditPage, ActivityRegistrationsPage } from '../features/activities';
 import { CourseListPage, CourseBrowsePage, CourseDetailPage, SuperCoursesPage, TeacherCoursesPage, AssignmentDetailPage, CourseExamDetailPage, CourseEditPage, AssignmentEditPage } from '../features/courses';
 import { SuperUsersPage } from '../features/users';
 import { SuperSystemPage } from '../features/system';
@@ -353,6 +354,7 @@ function isKnownRoute(route: string) {
   if (route.startsWith('/profile')) return true;
   if (route.startsWith('/favorites')) return true;
   if (route.startsWith('/notifications')) return true;
+  if (route.startsWith('/activities')) return true;
   if (route.startsWith('/teacher')) return true;
   if (route.startsWith('/admin')) return true;
   if (route.startsWith('/super')) return true;
@@ -460,6 +462,8 @@ function pageMeta(route: string): PageMeta {
   if (path.startsWith('/super/courses/') && path.split('/').length > 3) return { title: '课程管理', crumb: '超级管理员', capability: 'course.manage.all' };
   if (path.startsWith('/super/courses')) return { title: '全站课程', crumb: '超级管理员', capability: 'course.manage.all' };
   if (path.startsWith('/super/system')) return { title: '系统设置', crumb: '超级管理员', capability: 'system.config.manage' };
+  if (path.startsWith('/super/activities')) return { title: '活动管理', crumb: '超级管理员', capability: 'activity.manage.all' };
+  if (path.startsWith('/activities')) return { title: '活动报名', crumb: '学习', capability: 'activity.list.public' };
   return { title: '工作台', crumb: '学习' };
 }
 
@@ -482,6 +486,8 @@ function renderPage(route: string, user: User, toast: (type: Toast['type'], mess
   if (path.startsWith('/problems')) return <ProblemsPage user={user} toast={toast} />;
   if (path.startsWith('/contests/') || path.startsWith('/contest/')) return <ContestDetailPage user={user} contestId={path.split('/')[2] || 'ct-week7'} toast={toast} />;
   if (path.startsWith('/contests')) return <ContestsPage user={user} toast={toast} />;
+  if (path.startsWith('/activities/')) return <ActivityDetailPage user={user} activityId={path.split('/')[2] ?? ''} toast={toast} />;
+  if (path === '/activities') return <ActivitiesPage user={user} toast={toast} />;
   if (path === '/courses/browse') return <CourseBrowsePage user={user} toast={toast} />;
   if (path.startsWith('/courses')) return <CourseListPage user={user} toast={toast} />;
   if (path.startsWith('/course/')) return <CourseDetailPage user={user} courseId={path.split('/')[2] ?? ''} toast={toast} />;
@@ -522,6 +528,10 @@ function renderPage(route: string, user: User, toast: (type: Toast['type'], mess
   if (path.startsWith('/super/courses/') && path.split('/').length > 3) return <CourseEditPage user={user} courseId={path.split('/')[3] ?? ''} toast={toast} superMode />;
   if (path.startsWith('/super/courses')) return <SuperCoursesPage user={user} toast={toast} />;
   if (path.startsWith('/super/system')) return <SuperSystemPage user={user} toast={toast} />;
+  if (path === '/super/activities/new') return <ActivityEditPage user={user} activityId="new" toast={toast} />;
+  if (path.startsWith('/super/activities/') && path.endsWith('/edit')) return <ActivityEditPage user={user} activityId={path.split('/')[3] ?? ''} toast={toast} />;
+  if (path.startsWith('/super/activities/') && path.endsWith('/registrations')) return <ActivityRegistrationsPage user={user} activityId={path.split('/')[3] ?? ''} toast={toast} />;
+  if (path.startsWith('/super/activities')) return <ActivityManagePage user={user} toast={toast} />;
   if (!isKnownRoute(route)) return <NotFoundPage />;
   return <StudentDashboard user={user} toast={toast} />;
 }

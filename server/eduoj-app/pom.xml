@@ -22,6 +22,7 @@
     <dependency><groupId>com.eduoj</groupId><artifactId>eduoj-module-course</artifactId></dependency>
     <dependency><groupId>com.eduoj</groupId><artifactId>eduoj-module-system</artifactId></dependency>
     <dependency><groupId>com.eduoj</groupId><artifactId>eduoj-module-favorite</artifactId></dependency>
+    <dependency><groupId>com.eduoj</groupId><artifactId>eduoj-module-activity</artifactId></dependency>
 
     <dependency>
       <groupId>org.springframework.boot</groupId>

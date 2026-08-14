@@ -4,6 +4,8 @@ import {
   Bell,
   Bookmark,
   BookOpen,
+  CalendarCheck,
+  CalendarDays,
   Braces,
   Building2,
   CheckCheck,
@@ -95,6 +97,7 @@ export { useUpload } from './useUpload';
 export { TagInput } from './TagInput';
 export { TagList } from './TagList';
 export { DateTimePicker } from './DateTimePicker';
+export { Select, type SelectOption } from './Select';
 
 export function Modal({
   title,
@@ -286,6 +289,7 @@ const studentNav: NavItem[] = [
   { label: '课程', path: '/courses', icon: GraduationCap, capability: 'course.read.joined' },
   { label: '提交中心', path: '/submissions', icon: Send },
   { label: '排行榜', path: '/ranking', icon: BarChart3 },
+  { label: '活动报名', path: '/activities', icon: CalendarDays, capability: 'activity.list.public' },
   { label: '我的收藏', path: '/favorites', icon: Bookmark },
   { label: '个人主页', path: '/profile', icon: UserRound, capability: 'profile.read.own' },
 ];
@@ -307,6 +311,10 @@ const superNav: NavItem[] = [
   { label: '全站课程', path: '/super/courses', icon: Building2, capability: 'course.manage.all' },
   { label: '公告管理', path: '/super/announcements', icon: Megaphone, capability: 'system.config.manage' },
   { label: '系统设置', path: '/super/system', icon: Settings, capability: 'system.config.manage' },
+];
+
+const activitySuperNav: NavItem[] = [
+  { label: '报名管理', path: '/super/activities', icon: CalendarCheck, capability: 'activity.manage.all' },
 ];
 
 function NavGroup({ label, items, user, route, allowAnonymous = false, roles }: { label: string; items: NavItem[]; user: User; route: string; allowAnonymous?: boolean; roles?: Role[] }) {
@@ -533,6 +541,7 @@ export function AppShell({
             {user ? <NavGroup label="教师" items={teacherNav} user={shellUser} route={route} /> : null}
             {user ? <NavGroup label="出题管理" items={adminNav} user={shellUser} route={route} roles={['admin', 'super']} /> : null}
             {user ? <NavGroup label="超级管理员" items={superNav} user={shellUser} route={route} /> : null}
+            {user ? <NavGroup label="活动管理" items={activitySuperNav} user={shellUser} route={route} roles={['admin', 'super']} /> : null}
           </div>
           <div className="foot">
             <div className="user-mini">

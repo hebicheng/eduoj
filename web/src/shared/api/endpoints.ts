@@ -536,4 +536,26 @@ export const api = {
     http.get<import('../types').FavoritePageResult>(`/api/favorites`, { type, ...query }),
   /** 我的收藏计数（problem/course/contest 三种类型一次返回，tab 角标用） */
   favoriteCounts: () => http.get<{ problem: number; course: number; contest: number }>('/api/favorites/counts'),
+  // ── 活动报名(独立业务,与比赛参赛解耦) ──
+  listActivityBanners: () => http.get<import('../types').ActivityListItem[]>('/api/activities/banners'),
+  /** 管理端活动列表(草稿/已发布/已关闭,带状态计数) */
+  listActivityAdmin: (query: { status?: string; keyword?: string; pageNo?: number; pageSize?: number } = {}) =>
+    http.get<PageResult<import('../types').ActivityListItem>>('/api/admin/activities', query),
+  /** 管理端活动详情(含口令等机密字段,供编辑页回显) */
+  getActivityAdmin: (id: string) => http.get<import('../types').Activity>('/api/admin/activities/' + id),
+  listActivities: (query: import('../types').ActivityListQuery = {}) =>
+    http.get<PageResult<import('../types').ActivityListItem>>('/api/activities', query),
+  getActivity: (id: string) => http.get<import('../types').Activity>(`/api/activities/${id}`),
+  createActivity: (payload: import('../types').ActivityPersistPayload) => http.post<import('../types').Activity>('/api/admin/activities', payload),
+  updateActivity: (id: string, payload: Partial<import('../types').ActivityPersistPayload>) => http.patch<import('../types').Activity>(`/api/admin/activities/${id}`, payload),
+  deleteActivity: (id: string) => http.delete<boolean>(`/api/admin/activities/${id}`),
+  publishActivity: (id: string) => http.post<import('../types').Activity>(`/api/admin/activities/${id}/publish`),
+  closeActivity: (id: string) => http.post<import('../types').Activity>(`/api/admin/activities/${id}/close`),
+  listActivityRegistrations: (id: string, query: { status?: string; keyword?: string; pageNo?: number; pageSize?: number } = {}) =>
+    http.get<PageResult<import('../types').ActivityRegistration>>(`/api/admin/activities/${id}/registrations`, query),
+  reviewActivityRegistration: (registrationId: string, status: 'approved' | 'rejected') =>
+    http.post<import('../types').ActivityRegistration>(`/api/admin/activities/registrations/${registrationId}/review`, { status }),
+  registerActivity: (id: string, payload: { teamName?: string; password?: string; formData?: Record<string, unknown>; teamFormData?: Record<string, unknown>; members?: Array<Record<string, unknown>> }) =>
+    http.post<import('../types').ActivityRegistration>(`/api/activities/${id}/register`, payload),
+  cancelActivityRegistration: (id: string) => http.delete<boolean>(`/api/activities/${id}/register`),
 };

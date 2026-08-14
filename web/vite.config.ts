@@ -35,6 +35,9 @@ export default defineConfig({
       '/api/search': { target: 'http://localhost:8081', changeOrigin: true },
       '/api/system': { target: 'http://localhost:8081', changeOrigin: true },
       '/api/languages': { target: 'http://localhost:8081', changeOrigin: true },
+      // 活动报名模块:后端已就绪,接入真实后台(用户端 /api/activities + 管理端 /api/admin/activities)
+      '/api/activities': { target: 'http://localhost:8081', changeOrigin: true },
+      '/api/admin/activities': { target: 'http://localhost:8081', changeOrigin: true },
     },
   },
 });

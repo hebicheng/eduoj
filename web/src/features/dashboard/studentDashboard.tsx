@@ -70,6 +70,8 @@ import { Badge, Button, Card, CardHeader, diffName, EmptyState, Modal, Paginatio
 import type { Assignment, ContestListItem, Problem, Submission, User, UserRecommendedProblem, UserStats, UserSubmissionActivity } from '../../shared/types';
 import { problemCanonicalId } from '../../shared/lib/problemIdentity';
 import { displayName } from '../../shared/lib/userIdentity';
+import { ActivityHeroCarousel } from '../activities/ActivityHeroCarousel';
+import type { ActivityListItem } from '../../shared/types';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
 
@@ -199,6 +201,7 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
   const [recommended, setRecommended] = useState<UserRecommendedProblem[]>([]);
   const [activity, setActivity] = useState<UserSubmissionActivity[]>([]);
   const [dailyProblem, setDailyProblem] = useState<Problem | null>(null);
+  const [activityBanners, setActivityBanners] = useState<ActivityListItem[]>([]);
   const [annOpen, setAnnOpen] = useState(false);
   const [selectedAnnouncement, setSelectedAnnouncement] = useState<AnnouncementListItem | null>(null);
   const [viewingAnn, setViewingAnn] = useState<AnnouncementListItem | null>(null);
@@ -218,6 +221,10 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
   };
   useEffect(() => { if (user) loadAnnouncements(1); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [user?.id]);
   useEffect(() => { if (annOpen) loadAnnouncements(annPage); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [annOpen, annPage]);
+  // 工作台活动横幅:已发布 + 开启横幅 + 在报名窗内的活动(后端已过滤)
+  useEffect(() => {
+    api.listActivityBanners().then(setActivityBanners).catch(() => setActivityBanners([]));
+  }, [user?.id]);
   useEffect(() => {
     Promise.allSettled([
       loadActiveAssignments(),
@@ -267,6 +274,8 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
   const todayLabel = dashboardDateLabel();
   return (
     <div>
+      {activityBanners?.length ? <ActivityHeroCarousel activities={activityBanners} /> : null}
+
       <div className="greet">
         <div>
           <h2>下午好，{displayName(user)}</h2>

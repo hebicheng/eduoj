@@ -75,7 +75,9 @@ export type Capability =
   | 'system.config.manage'
   | 'judge.node.manage'
   | 'audit.read.all'
-  | 'backup.manage';
+  | 'backup.manage'
+  | 'activity.list.public'
+  | 'activity.manage.all';
 
 export interface User {
   id: string;
@@ -586,6 +588,148 @@ export interface ContestPersistPayload {
   rated?: boolean;
   examMode?: boolean;
   competitive?: CompetitiveConfig;
+}
+
+// ───────── 活动报名(独立业务,与比赛参赛解耦) ─────────
+export type ActivityStatus = 'draft' | 'published' | 'closed';
+/** 用户端派生阶段:报名中 | 即将开始 | 已结束 */
+export type ActivityPhase = 'open' | 'upcoming' | 'ended';
+export type ActivityRegistrationMode = 'individual' | 'team';
+export type ActivityVisibility = 'public' | 'password' | 'private';
+/** 报名记录状态 */
+export type ActivityRegStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
+
+/** 报名表单字段定义(form_schema):兼容性关键,未来加字段零迁移 */
+export interface ActivityFormField {
+  key: string;
+  label: string;
+  type: 'text' | 'tel' | 'email' | 'number' | 'select';
+  required?: boolean;
+  options?: string[];
+  placeholder?: string;
+}
+
+export interface ActivityListItem {
+  id: string;
+  slug?: string;
+  title: string;
+  tagline?: string;
+  coverKey?: string | null;
+  category?: string;
+  visibility: ActivityVisibility;
+  registrationMode: ActivityRegistrationMode;
+  /** 原始状态(管理端) */
+  status: ActivityStatus;
+  /** 用户端派生阶段 */
+  phase: ActivityPhase;
+  startAt: string;
+  endAt: string;
+  eventStartAt?: string | null;
+  eventEndAt?: string | null;
+  location?: string;
+  capacity?: number | null;
+  registrationCount?: number;
+  bannerWeight?: number;
+  bannerEnabled?: boolean;
+  createdAt?: string;
+}
+
+export interface ActivityMember {
+  id: string;
+  idx: number;
+  name: string;
+  studentNo?: string | null;
+  phone?: string | null;
+  school?: string | null;
+  email?: string | null;
+  extra?: Record<string, unknown>;
+}
+
+export interface ActivityRegistration {
+  id: string;
+  activityId: string;
+  userId: number;
+  teamName?: string | null;
+  status: ActivityRegStatus;
+  formData: Record<string, unknown>;
+  /** 队伍信息答案(组队模式整队填一次) */
+  teamFormData?: Record<string, unknown>;
+  memberCount: number;
+  members: ActivityMember[];
+  createdAt?: string;
+}
+
+export interface Activity {
+  id: string;
+  slug?: string;
+  title: string;
+  description: string;
+  tagline?: string;
+  coverKey?: string | null;
+  posterKey?: string | null;
+  category?: string;
+  visibility: ActivityVisibility;
+  hasPassword?: boolean;
+  passwordRequired?: boolean;
+  password?: string;
+  registrationMode: ActivityRegistrationMode;
+  teamMin?: number;
+  teamMax?: number;
+  capacity?: number | null;
+  requireApproval?: boolean;
+  formSchema: ActivityFormField[];
+  /** 队伍信息字段定义(组队模式整队填一次) */
+  teamFormSchema?: ActivityFormField[];
+  bannerEnabled?: boolean;
+  bannerWeight?: number;
+  status: ActivityStatus;
+  phase: ActivityPhase;
+  startAt: string;
+  endAt: string;
+  eventStartAt?: string | null;
+  eventEndAt?: string | null;
+  location?: string;
+  organizer?: string;
+  createdBy?: number | null;
+  registrationCount?: number;
+  /** 当前用户报名状态(未报名为 null) */
+  myRegistrationStatus?: ActivityRegStatus | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type ActivityListQuery = {
+  phase?: ActivityPhase | 'all';
+  keyword?: string;
+  mine?: boolean;
+  pageNo?: number;
+  pageSize?: number;
+};
+
+export interface ActivityPersistPayload {
+  title: string;
+  tagline?: string;
+  description?: string;
+  coverKey?: string | null;
+  category?: string;
+  visibility?: ActivityVisibility;
+  password?: string;
+  registrationMode?: ActivityRegistrationMode;
+  teamMin?: number;
+  teamMax?: number;
+  capacity?: number | null;
+  requireApproval?: boolean;
+  formSchema?: ActivityFormField[];
+  /** 队伍信息字段定义(组队模式整队填一次) */
+  teamFormSchema?: ActivityFormField[];
+  bannerEnabled?: boolean;
+  bannerWeight?: number;
+  startAt: string;
+  endAt: string;
+  eventStartAt?: string | null;
+  eventEndAt?: string | null;
+  location?: string;
+  organizer?: string;
 }
 
 export interface ContestAnnouncement {

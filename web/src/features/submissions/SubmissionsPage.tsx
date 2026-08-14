@@ -99,7 +99,7 @@ export function SubmissionsPage({ user }: { user: User | null }) {
       ) : null}
 
       {/* 提交表格(服务端分页) */}
-      <Card>
+      <Card className="list-card">
         <CardHeader title="提交记录" icon={<Send style={{ color: 'var(--brand)' }} />} />
         <SubmissionTable
           submissions={submissions}

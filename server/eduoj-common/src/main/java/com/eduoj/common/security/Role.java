@@ -23,7 +23,8 @@ public enum Role {
                 Capability.CONTEST_ENTER, Capability.CONTEST_SUBMIT,
                 Capability.CONTEST_STANDING_READ, Capability.CONTEST_VIRTUAL_JOIN,
                 Capability.COURSE_READ_JOINED, Capability.HOMEWORK_READ_JOINED,
-                Capability.HOMEWORK_SUBMIT, Capability.EXAM_TAKE_JOINED);
+                Capability.HOMEWORK_SUBMIT, Capability.EXAM_TAKE_JOINED,
+                Capability.ACTIVITY_LIST_PUBLIC);
         return switch (role) {
             case USER -> common;
             case TEACHER -> union(common, Set.of(
@@ -48,7 +49,9 @@ public enum Role {
                     Capability.PROBLEM_TESTCASE_MANAGE_OWN,
                     Capability.CONTEST_CREATE_OWN, Capability.CONTEST_UPDATE_OWN,
                     Capability.CONTEST_DELETE_OWN, Capability.CONTEST_FREEZE_OWN,
-                    Capability.CONTEST_EXPORT_OWN));
+                    Capability.CONTEST_EXPORT_OWN,
+                    // 活动报名管理(超管+管理员共管;SUPER 经 union(defaultCapabilities(ADMIN)) 自动继承)
+                    Capability.ACTIVITY_MANAGE_ALL));
             case SUPER -> union(defaultCapabilities(ADMIN), Set.of(
                     Capability.PROBLEM_REVIEW_PUBLIC, Capability.PROBLEM_MANAGE_ALL,
                     Capability.CONTEST_MANAGE_ALL, Capability.COURSE_MANAGE_ALL,

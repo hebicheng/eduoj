@@ -22,6 +22,7 @@
     <module>eduoj-module-course</module>
     <module>eduoj-module-favorite</module>
     <module>eduoj-module-system</module>
+    <module>eduoj-module-activity</module>
     <module>eduoj-app</module>
   </modules>
 
@@ -97,6 +98,7 @@
       <dependency><groupId>com.eduoj</groupId><artifactId>eduoj-module-course</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.eduoj</groupId><artifactId>eduoj-module-favorite</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>com.eduoj</groupId><artifactId>eduoj-module-system</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>com.eduoj</groupId><artifactId>eduoj-module-activity</artifactId><version>${project.version}</version></dependency>
     </dependencies>
   </dependencyManagement>
 

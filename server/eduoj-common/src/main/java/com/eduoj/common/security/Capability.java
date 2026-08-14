@@ -82,4 +82,8 @@ public final class Capability {
     public static final String JUDGE_NODE_MANAGE = "judge.node.manage";
     public static final String AUDIT_READ_ALL = "audit.read.all";
     public static final String BACKUP_MANAGE = "backup.manage";
+
+    // activity / 报名(活动报名管理,独立业务,与比赛参赛解耦)
+    public static final String ACTIVITY_LIST_PUBLIC = "activity.list.public";
+    public static final String ACTIVITY_MANAGE_ALL = "activity.manage.all";
 }
