@@ -286,12 +286,15 @@ public class CourseService {
                 memberCounts.put(n.longValue(), c.longValue());
             }
         }
-        // owner 姓名（批量）
+        // owner 姓名（批量；姓名空回退用户名，与单条 findUserName 兜底口径一致）
         List<Long> ownerIds = courses.stream().map(CourseEntity::getOwnerId)
                 .filter(Objects::nonNull).distinct().toList();
         Map<Long, String> ownerNames = ownerIds.isEmpty() ? Map.of()
                 : userMapper.selectBatchIds(ownerIds).stream()
-                .collect(Collectors.toMap(UserEntity::getId, UserEntity::getRealName, (a, b) -> a));
+                .collect(Collectors.toMap(UserEntity::getId, u -> {
+                    String name = u.getRealName();
+                    return name == null || name.isBlank() ? u.getUsername() : name;
+                }, (a, b) -> a));
         Set<String> favIds = me == null ? Set.of() : favoriteService.favoritedIds(me.userId(), "course",
                 ids.stream().map(String::valueOf).toList());
         return courses.stream().map(c -> assembleView(me, c,
