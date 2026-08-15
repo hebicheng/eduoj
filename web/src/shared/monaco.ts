@@ -1,37 +1,19 @@
 import { loader } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor/esm/vs/editor/editor.api.js';
 import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
-import cssWorker from 'monaco-editor/esm/vs/language/css/css.worker?worker';
-import htmlWorker from 'monaco-editor/esm/vs/language/html/html.worker?worker';
-import jsonWorker from 'monaco-editor/esm/vs/language/json/json.worker?worker';
-import tsWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker';
 import 'monaco-editor/esm/vs/basic-languages/cpp/cpp.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/go/go.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/java/java.contribution.js';
 import 'monaco-editor/esm/vs/basic-languages/python/python.contribution.js';
 
-type MonacoWorkerLabel =
-  | 'css'
-  | 'scss'
-  | 'less'
-  | 'html'
-  | 'handlebars'
-  | 'razor'
-  | 'json'
-  | 'typescript'
-  | 'javascript'
-  | string;
-
+// OJ 代码编辑器只用 cpp/java/python/go（basic-languages，靠基础 editor.worker 做语法高亮），
+// 不需要 ts/css/html/json 等语言 worker。只保留基础 worker，避免打包出数 MB 的冗余 worker 文件。
 (self as unknown as {
   MonacoEnvironment: {
-    getWorker: (_moduleId: string, label: MonacoWorkerLabel) => Worker;
+    getWorker: (_moduleId: string, _label: string) => Worker;
   };
 }).MonacoEnvironment = {
-  getWorker(_moduleId, label) {
-    if (label === 'json') return new jsonWorker();
-    if (label === 'css' || label === 'scss' || label === 'less') return new cssWorker();
-    if (label === 'html' || label === 'handlebars' || label === 'razor') return new htmlWorker();
-    if (label === 'typescript' || label === 'javascript') return new tsWorker();
+  getWorker(_moduleId, _label) {
     return new editorWorker();
   },
 };

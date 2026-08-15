@@ -1,4 +1,3 @@
-import Editor from '@monaco-editor/react';
 import {
   CheckCircle2,
   Circle,

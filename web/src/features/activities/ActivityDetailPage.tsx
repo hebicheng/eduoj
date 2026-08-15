@@ -274,7 +274,7 @@ function RegistrationPanel({ activity, user, toast, onChanged }: { activity: Act
         <div className="lbl mb-12">报名</div>
         <EmptyState
           title={phase === 'upcoming' ? '报名未开始' : '报名已结束'}
-          detail={phase === 'upcoming' ? `报名将于 ${formatActivityPeriod(activity.startAt, activity.startAt)} 开放。` : '该活动已不在报名期内。'}
+          detail={phase === 'upcoming' ? `报名将于 ${formatActivityPeriod(activity.startAt, activity.endAt)} 开放。` : '该活动已不在报名期内。'}
           icon={<Clock />}
         />
       </Card>
