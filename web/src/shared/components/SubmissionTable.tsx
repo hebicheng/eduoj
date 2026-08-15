@@ -39,9 +39,12 @@ export function SubmissionTable(props: {
   serverPage?: { pageNo: number; pageSize: number; total: number; onChange: (page: number) => void };
   /** 筛选变化回调(用于服务端筛选) */
   onFilterChange?: (filters: { problemId?: string; verdict?: string; keyword?: string }) => void;
+  /** 隐藏组件内空状态(由外层自行渲染，避免与提交中心外层 EmptyState 重叠) */
+  hideEmptyState?: boolean;
 }) {
   const { submissions, problems, users, probLabels, problemLink, showUser, showFilters = true, onRowClick,
-    currentUser, showRejudge, onRejudge, pageSize = 20, showProblemFilter = true, serverPage, onFilterChange } = props;
+    currentUser, showRejudge, onRejudge, pageSize = 20, showProblemFilter = true, serverPage, onFilterChange,
+    hideEmptyState = false } = props;
 
   const [keywordInput, setKeywordInput] = useState('');
   const [keyword, setKeyword] = useState('');
@@ -53,7 +56,10 @@ export function SubmissionTable(props: {
   const didNotifyInitialFilters = useRef(false);
   const getProblemLabel = (problemId: string | number | null | undefined) => {
     const normalized = normalizeProblemIdLike(problemId);
-    return probLabels?.[normalized] ?? String(problemId ?? '');
+    // 有题号标签(比赛 A/B/C 等)用标签；否则统一 P{id} 前缀（带不带 P 的 id 都能命中）
+    if (probLabels && probLabels[normalized]) return probLabels[normalized];
+    if (normalized) return `P${normalized}`;
+    return String(problemId ?? '');
   };
 
   /** 题目标题/难度优先读 submission 自身 JOIN 字段;回退用 problems prop(兼容比赛/作业等场景) */
@@ -75,7 +81,6 @@ export function SubmissionTable(props: {
           submissionTitle(s),
           getProblemLabel(s.problemId),
           user?.realName ?? '',
-          user?.studentNo ?? '',
           s.verdict,
           s.language,
         ].join(' ').toLowerCase();
@@ -188,7 +193,7 @@ export function SubmissionTable(props: {
               onChange={setKeywordInput}
               onSearch={(next) => setKeyword(next.trim())}
               live
-              placeholder={showUser ? '搜索题目 / 提交者 / 学号' : '搜索题目 / 语言 / 结果'}
+              placeholder={showUser ? '搜索题目 / 提交者' : '搜索题目 / 语言 / 结果'}
             />
           </div>
 
@@ -279,10 +284,18 @@ export function SubmissionTable(props: {
                   ) : null}
                 </tr>
               );
-            }) : (
+            }) : hideEmptyState ? (
+              <tr>
+                <td colSpan={9 + (showUser ? 1 : 0) + (showRejudge ? 1 : 0)} style={{ padding: 0 }} />
+              </tr>
+            ) : (
               <tr>
                 <td colSpan={9 + (showUser ? 1 : 0) + (showRejudge ? 1 : 0)} style={{ padding: 0 }}>
-                  <EmptyState title={submissions.length ? '没有符合条件的提交' : '暂无提交'} detail={submissions.length ? '试试调整筛选条件或搜索关键词。' : '运行或提交代码后会出现在这里。'} icon={<SearchX />} />
+                  <EmptyState
+                    title={submissions.length ? '没有符合条件的提交' : '暂无提交记录'}
+                    detail={submissions.length ? '试试调整筛选条件或搜索关键词。' : '还没有人在这里提交过代码。'}
+                    icon={submissions.length ? <SearchX /> : undefined}
+                  />
                 </td>
               </tr>
             )}

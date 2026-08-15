@@ -112,6 +112,7 @@ export function SubmissionsPage({ user }: { user: User | null }) {
           onRowClick={setSelected}
           onRejudge={handleRejudge}
           showProblemFilter={false}
+          hideEmptyState
           serverPage={{ pageNo, pageSize, total, onChange: setPageNo }}
           onFilterChange={(filters) => { setFilter(filters); setPageNo(1); }}
         />

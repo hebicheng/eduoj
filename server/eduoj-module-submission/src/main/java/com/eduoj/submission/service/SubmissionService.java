@@ -1,5 +1,6 @@
 package com.eduoj.submission.service;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.eduoj.common.event.SubmissionJudgedEvent;
 import org.springframework.context.ApplicationEventPublisher;
 
@@ -48,6 +49,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
@@ -911,6 +913,7 @@ public class SubmissionService {
                 // 匿名仅可见公开刷题上下文提交；未显式指定 contextType（或指定 homework/exam/contest 等）
                 // 一律强制收窄为 public，防课程/作业/私有比赛提交的元数据（谁在哪个上下文提交了什么）外泄。
                 // 显式非 public contextType 会与此条件叠加成空结果，不会回退为全量。
+                // 注意：提交中心（公开提交记录，可带题目/userId 筛选）仍应可见，故此处不做"返回空"。
                 w.eq(SubmissionEntity::getContextType, "public");
             } else {
                 w.eq(SubmissionEntity::getUserId, userId);
@@ -930,13 +933,8 @@ public class SubmissionService {
         }
         // verdict 过滤
         if (verdict != null && !verdict.isEmpty()) w.eq(SubmissionEntity::getVerdict, verdict);
-        // keyword 模糊搜索(提交 ID / 语言 / 用户名 handle)
-        if (keyword != null && !keyword.isEmpty()) {
-            String kw = "%" + keyword.toLowerCase() + "%";
-            w.and(x -> x.apply("LOWER(id) LIKE {0}", kw)
-                    .or().apply("LOWER(language) LIKE {0}", kw)
-                    .or().apply("LOWER(user_id::text) LIKE {0}", kw));
-        }
+        // keyword 模糊搜索(提交 ID / 语言 / 题目题号或标题 / 提交者姓名·昵称·用户名，不含学号)
+        applySubmissionKeyword(w, keyword);
 
         // 1. 总数(count 不需要 order by)
         long total = submissionMapper.selectCount(w);
@@ -962,6 +960,44 @@ public class SubmissionService {
         );
     }
 
+    /**
+     * 提交列表统一关键字过滤：提交 ID / 语言 / 提交者(realName·handle·username，不含学号) /
+     * 题目(题号带不带 P 均可 + 标题)。供提交中心(list)与比赛/活动提交列表(listContestReadable/listActivityReadable)共用，
+     * 一处修改全站生效。
+     */
+    private void applySubmissionKeyword(LambdaQueryWrapper<SubmissionEntity> query, String keyword) {
+        if (keyword == null || keyword.isBlank()) return;
+        String trimmed = keyword.trim();
+        String match = "%" + trimmed.toLowerCase(Locale.ROOT) + "%";
+        // 题号：支持 "P123" / "123"
+        String problemNo = trimmed.toUpperCase(Locale.ROOT).startsWith("P") ? trimmed.substring(1) : trimmed;
+        LinkedHashSet<Integer> problemIds = new LinkedHashSet<>();
+        try {
+            problemIds.add(Integer.parseInt(problemNo));
+        } catch (NumberFormatException ignored) {
+            // 非数字：仅按题目名匹配
+        }
+        problemMapper.selectList(Wrappers.lambdaQuery(ProblemEntity.class)
+                        .apply("LOWER(title) LIKE {0}", match)
+                        .select(ProblemEntity::getId))
+                .forEach(p -> {
+                    if (p.getId() != null) problemIds.add(p.getId());
+                });
+        // 提交者：姓名/昵称/用户名（不含学号）
+        List<Long> userIds = userMapper.selectList(Wrappers.lambdaQuery(UserEntity.class)
+                        .and(w -> w.apply("LOWER(real_name) LIKE {0}", match)
+                                .or().apply("LOWER(handle) LIKE {0}", match)
+                                .or().apply("LOWER(username) LIKE {0}", match))
+                        .select(UserEntity::getId))
+                .stream().map(UserEntity::getId).filter(Objects::nonNull).toList();
+        query.and(w -> {
+            w.apply("LOWER(id) LIKE {0}", match)
+                    .or().apply("LOWER(language) LIKE {0}", match)
+                    .or().in(SubmissionEntity::getProblemId, problemIds.isEmpty() ? List.of(-1) : problemIds)
+                    .or().in(SubmissionEntity::getUserId, userIds.isEmpty() ? List.of(-1L) : userIds);
+        });
+    }
+
     public java.util.Map<String, Object> listContestReadable(Long userId, String contestId, int pageNo, int pageSize,
                                                               String verdict, Integer problemId, String keyword, String contestRunKind,
                                                               OffsetDateTime submittedBefore, Long onlyMine) {
@@ -984,10 +1020,7 @@ public class SubmissionService {
         if (onlyMine != null) query.eq(SubmissionEntity::getUserId, onlyMine);
         if (verdict != null && !verdict.isBlank()) query.eq(SubmissionEntity::getVerdict, verdict);
         if (problemId != null) query.eq(SubmissionEntity::getProblemId, problemId);
-        if (keyword != null && !keyword.isBlank()) {
-            String match = "%" + keyword.trim().toLowerCase() + "%";
-            query.and(w -> w.apply("LOWER(id) LIKE {0}", match).or().apply("LOWER(language) LIKE {0}", match));
-        }
+        applySubmissionKeyword(query, keyword);
         long total = submissionMapper.selectCount(query);
         query.orderByDesc(SubmissionEntity::getSubmittedAt)
                 .last("LIMIT " + safePageSize + " OFFSET " + ((safePageNo - 1L) * safePageSize));
@@ -1024,10 +1057,7 @@ public class SubmissionService {
         if (onlyMine != null) query.eq(SubmissionEntity::getUserId, onlyMine);
         if (verdict != null && !verdict.isBlank()) query.eq(SubmissionEntity::getVerdict, verdict);
         if (problemId != null) query.eq(SubmissionEntity::getProblemId, problemId);
-        if (keyword != null && !keyword.isBlank()) {
-            String match = "%" + keyword.trim().toLowerCase() + "%";
-            query.and(w -> w.apply("LOWER(id) LIKE {0}", match).or().apply("LOWER(language) LIKE {0}", match));
-        }
+        applySubmissionKeyword(query, keyword);
         long total = submissionMapper.selectCount(query);
         query.orderByDesc(SubmissionEntity::getSubmittedAt)
                 .last("LIMIT " + safePageSize + " OFFSET " + ((safePageNo - 1L) * safePageSize));

@@ -15,6 +15,12 @@ export function useSubmissionList(problemId: string, user: { id: string }, mode:
     const sig = `${problemId}|${mode}|${contextId ?? ''}|${user.id}`;
     if (sig === lastLoadSig.current) return;
     lastLoadSig.current = sig;
+    // 匿名用户没有自己的提交记录：不发请求，直接置空
+    // （若请求，后端会按 public 上下文返回该题其他用户的公开提交，导致解题页状态误判；提交中心不受影响）
+    if (user.id === '__guest__') {
+      setSubmissions([]);
+      return;
+    }
     api.listSubmissions({ problemId, contextType: mode, contextId, userId: user.id, pageSize: 100 }).then((res) => {
       setSubmissions(res.data ?? []);
     });

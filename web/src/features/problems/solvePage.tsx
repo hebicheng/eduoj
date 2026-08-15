@@ -907,10 +907,12 @@ export function ProblemSolvePage({
   const usesContextStatus = solveMode !== 'public' && Boolean(envelope?.context);
   const solved = usesContextStatus
     ? contextStatus === 'ac'
-    : Boolean(problem?.solved || envelope?.myState?.practiceStatus === 'ac' || submissionList.submissions.some((item) => item.verdict === 'AC'));
+    : Boolean(problem?.solved || envelope?.myState?.practiceStatus === 'ac'
+      || (!anonymousViewer && submissionList.submissions.some((item) => item.verdict === 'AC')));
   const tried = usesContextStatus
     ? !solved && ['tried', 'partial', 'submitted', 'hidden'].includes(contextStatus ?? 'none')
-    : !solved && Boolean(problem?.tried || envelope?.myState?.practiceStatus === 'tried' || submissionList.submissions.length > 0);
+    : !solved && Boolean(problem?.tried || envelope?.myState?.practiceStatus === 'tried'
+      || (!anonymousViewer && submissionList.submissions.length > 0));
   const latestSubmission = submissionList.submissions[0];
   // 最佳得分用后端聚合值（全量提交口径），不用本地列表 max——列表分页时本地 max 会偏小
   const bestScore = typeof envelope?.myState?.bestScore === 'number' ? envelope.myState.bestScore : null;
@@ -1039,9 +1041,11 @@ export function ProblemSolvePage({
                 <MessagesSquare />讨论{discussions.length > 0 && <span className="cnt">{discussions.length}</span>}
               </button>
             ) : null}
-            <button className={`ptab ${tab === 'submissions' ? 'active' : ''}`} onClick={() => setTab('submissions')}>
-              <History />提交记录
-            </button>
+            {!anonymousViewer ? (
+              <button className={`ptab ${tab === 'submissions' ? 'active' : ''}`} onClick={() => setTab('submissions')}>
+                <History />提交记录
+              </button>
+            ) : null}
             {(streaming.lastSubmission || streaming.submitting || streaming.placeholderSubmission) ? (
               <button className={`ptab ${tab === 'submissionDetail' ? 'active' : ''} ${submissionTabFlash ? 'pulse' : ''}`} onClick={() => setTab('submissionDetail')}>
                 <CircleCheck />提交详情
@@ -1088,7 +1092,7 @@ export function ProblemSolvePage({
                 />
               ) : null}
 
-              {tab === 'submissions' ? (
+              {!anonymousViewer && tab === 'submissions' ? (
                 <SubmissionListPanel
                   problemNo={problemNo}
                   solved={solved}
