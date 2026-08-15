@@ -52,10 +52,14 @@ public class ContestSubmissionService {
         if ("admin_test".equals(runKind) && !decision.manager()) {
             throw com.eduoj.common.error.ApiException.forbidden("仅比赛管理员可查看验题提交");
         }
-        // 虚拟提交仅本人可见（虚拟赛是个人化刷题，他人虚拟成绩无展示意义）
+        // 虚拟提交仅本人可见（虚拟赛是个人化刷题，他人虚拟成绩无展示意义）；
+        // 虚拟参赛只能赛后发起，virtual scope 仅比赛结束后可用
         Long onlyMine = null;
         if ("virtual".equals(runKind)) {
             if (userId == null) throw com.eduoj.common.error.ApiException.unauthorized();
+            if (!"ended".equals(decision.phase())) {
+                throw com.eduoj.common.error.ApiException.forbidden("仅比赛结束后可查看虚拟提交");
+            }
             onlyMine = userId;
         }
         if (!decision.manager() && "waiting".equals(decision.phase())) {

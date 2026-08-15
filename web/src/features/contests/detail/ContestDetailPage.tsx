@@ -756,7 +756,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
               scope={submissionQuery.scope ?? 'official'}
               canManage={Boolean(effectiveAccess?.canManage)}
               frozen={contest.frozen}
-              showVirtual={status === 'ended'}
+              showVirtual={status === 'ended' && contest.allowVirtual !== false}
               onPageChange={(pageNo) => {
                 const next = { ...submissionQueryRef.current, pageNo };
                 setSubmissionQuery(next);
