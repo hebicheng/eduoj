@@ -26,11 +26,17 @@ export function ContestMineCard({
   effectiveAccess?: Contest['access'];
 }) {
   const [pwdOpen, setPwdOpen] = useState(false);
+  const [virtualConfirmOpen, setVirtualConfirmOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const registered = Boolean(effectiveAccess?.canSubmit ?? contest.access?.canSubmit);
-  const isVirtual = Boolean(effectiveAccess?.canJoinVirtual ?? contest.access?.canJoinVirtual);
-  const canJoinVirtual = contest.access?.canJoinVirtual ?? (contest.status === 'ended' && contest.allowVirtual && !isVirtual);
+  const registered = Boolean(
+    effectiveAccess?.hasEntered ?? contest.access?.hasEntered
+    ?? effectiveAccess?.canSubmit ?? contest.access?.canSubmit);
+  // 虚拟参赛状态以后端 virtualParticipant 为准（canJoinVirtual 对已虚拟用户同样为 true，不能用于区分）
+  const isVirtual = Boolean(effectiveAccess?.virtualParticipant ?? contest.access?.virtualParticipant);
+  const canJoinVirtual = Boolean(effectiveAccess?.canJoinVirtual ?? contest.access?.canJoinVirtual);
+  const virtualDurationMin = Math.max(1, Math.round(
+    (new Date(contest.endAt).getTime() - new Date(contest.startAt).getTime()) / 60000));
 
   const joinVirtual = async (pwd?: string) => {
     setBusy(true);
@@ -39,6 +45,7 @@ export function ContestMineCard({
       onContestChange?.(saved);
       toast('success', '已创建虚拟参赛');
       setPwdOpen(false);
+      setVirtualConfirmOpen(false);
       setPassword('');
     } catch (e) {
       toast('error', e instanceof Error ? e.message : String(e));
@@ -92,14 +99,35 @@ export function ContestMineCard({
             icon={<History />}
             disabled={busy}
             onClick={() => {
+              // 已虚拟过：先确认覆盖，再走口令验证
+              if (isVirtual) { setVirtualConfirmOpen(true); return; }
               if (contest.visibility === 'password' || contest.passwordRequired) setPwdOpen(true);
               else void joinVirtual();
             }}
           >
-            虚拟参赛
+            {isVirtual ? '重新虚拟参赛' : '虚拟参赛'}
           </Button>
         )
         : null}
+
+      <Modal
+        title="重新虚拟参赛"
+        open={virtualConfirmOpen}
+        onClose={() => { if (!busy) setVirtualConfirmOpen(false); }}
+        footer={(
+          <>
+            <Button className="btn-ghost btn-sm" disabled={busy} onClick={() => setVirtualConfirmOpen(false)}>取消</Button>
+            <Button className="btn-primary btn-sm" disabled={busy} onClick={() => {
+              setVirtualConfirmOpen(false);
+              if (contest.visibility === 'password' || contest.passwordRequired) setPwdOpen(true);
+              else void joinVirtual();
+            }}>重新开始</Button>
+          </>
+        )}
+      >
+        <p className="mb-8">将重新开始虚拟参赛，总时长 <b>{virtualDurationMin} 分钟</b>；期间离开页面计时不暂停。</p>
+        <p className="muted">重新开始将覆盖上一次虚拟成绩（历史提交保留），确定吗？</p>
+      </Modal>
 
       <Modal
         title="输入比赛口令"

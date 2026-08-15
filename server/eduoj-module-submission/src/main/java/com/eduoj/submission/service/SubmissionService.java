@@ -964,7 +964,7 @@ public class SubmissionService {
 
     public java.util.Map<String, Object> listContestReadable(Long userId, String contestId, int pageNo, int pageSize,
                                                               String verdict, Integer problemId, String keyword, String contestRunKind,
-                                                              OffsetDateTime submittedBefore) {
+                                                              OffsetDateTime submittedBefore, Long onlyMine) {
         int safePageNo = Math.max(1, pageNo);
         int safePageSize = Math.max(1, Math.min(100, pageSize));
         LambdaQueryWrapper<SubmissionEntity> query = new LambdaQueryWrapper<SubmissionEntity>()
@@ -972,7 +972,16 @@ public class SubmissionService {
                 .eq(SubmissionEntity::getContextId, contestId)
                 .eq(SubmissionEntity::getContestRunKind, contestRunKind);
         if ("official".equals(contestRunKind)) query.eq(SubmissionEntity::getContestScoreEligible, true);
-        if (submittedBefore != null) query.lt(SubmissionEntity::getSubmittedAt, submittedBefore);
+        if (submittedBefore != null) {
+            // 封榜防抄榜语义：隐藏"他人的封榜后提交"；本人提交始终可见（封榜后结果按 policy 脱敏）
+            if (userId != null) {
+                query.and(w -> w.lt(SubmissionEntity::getSubmittedAt, submittedBefore)
+                        .or().eq(SubmissionEntity::getUserId, userId));
+            } else {
+                query.lt(SubmissionEntity::getSubmittedAt, submittedBefore);
+            }
+        }
+        if (onlyMine != null) query.eq(SubmissionEntity::getUserId, onlyMine);
         if (verdict != null && !verdict.isBlank()) query.eq(SubmissionEntity::getVerdict, verdict);
         if (problemId != null) query.eq(SubmissionEntity::getProblemId, problemId);
         if (keyword != null && !keyword.isBlank()) {
@@ -995,7 +1004,7 @@ public class SubmissionService {
      */
     public java.util.Map<String, Object> listActivityReadable(Long userId, List<String> contextIds, int pageNo, int pageSize,
                                                               String verdict, Integer problemId, String keyword, String contestRunKind,
-                                                              OffsetDateTime submittedBefore) {
+                                                              OffsetDateTime submittedBefore, Long onlyMine) {
         int safePageNo = Math.max(1, pageNo);
         int safePageSize = Math.max(1, Math.min(100, pageSize));
         LambdaQueryWrapper<SubmissionEntity> query = new LambdaQueryWrapper<SubmissionEntity>()
@@ -1003,7 +1012,16 @@ public class SubmissionService {
                 .in(SubmissionEntity::getContextId, contextIds)
                 .eq(SubmissionEntity::getContestRunKind, contestRunKind);
         if ("official".equals(contestRunKind)) query.eq(SubmissionEntity::getContestScoreEligible, true);
-        if (submittedBefore != null) query.lt(SubmissionEntity::getSubmittedAt, submittedBefore);
+        if (submittedBefore != null) {
+            // 封榜防抄榜语义：隐藏"他人的封榜后提交"；本人提交始终可见（封榜后结果按 policy 脱敏）
+            if (userId != null) {
+                query.and(w -> w.lt(SubmissionEntity::getSubmittedAt, submittedBefore)
+                        .or().eq(SubmissionEntity::getUserId, userId));
+            } else {
+                query.lt(SubmissionEntity::getSubmittedAt, submittedBefore);
+            }
+        }
+        if (onlyMine != null) query.eq(SubmissionEntity::getUserId, onlyMine);
         if (verdict != null && !verdict.isBlank()) query.eq(SubmissionEntity::getVerdict, verdict);
         if (problemId != null) query.eq(SubmissionEntity::getProblemId, problemId);
         if (keyword != null && !keyword.isBlank()) {

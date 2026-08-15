@@ -138,6 +138,12 @@ public class ContestView {
         private boolean canJoinVirtual;
         private boolean canManage;
         private boolean hasEntered;
+        /** 当前用户是否已发起虚拟参赛（虚拟会话进行中/已结束均 true） */
+        private boolean virtualParticipant;
+        /** 当前虚拟会话窗口起点（ISO；未发起虚拟为 null） */
+        private String virtualStartAt;
+        /** 当前虚拟会话窗口终点（ISO；未发起虚拟为 null） */
+        private String virtualEndAt;
         private String reason;
     }
 

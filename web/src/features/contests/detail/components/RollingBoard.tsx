@@ -327,7 +327,6 @@ function RollRowView({
               <b>{row.name}</b>
             )}
             {row.virtual ? ' · 虚拟' : ''}
-            <small>{row.cls || '—'}</small>
           </div>
         </div>
       </td>

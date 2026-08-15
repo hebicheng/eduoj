@@ -1,5 +1,5 @@
 import { Expand, Info, Lock, Medal, RefreshCw, Trophy, UserRound } from 'lucide-react';
-import { Avatar, Button, Card, CardHeader, EmptyState, Switch } from '../../../../shared/ui';
+import { Avatar, Button, Card, CardHeader, EmptyState } from '../../../../shared/ui';
 import type { Contest } from '../../../../shared/types';
 import { profileHref } from '../../../../shared/lib/router';
 import { BalloonIcon } from '../../components/BalloonIcon';
@@ -8,7 +8,7 @@ import type { StandingRow } from '../../utils/standings';
 
 export function StandingTab({
   contest, probLabels, standings, frozen, firstBy, solveCount, pageFull, onToggleFull, onRefresh, loading, updatedAt, format,
-  includeVirtual = false, onIncludeVirtualChange,
+  view = 'all', onViewChange,
   canRoll = false, onRoll,
   balloonColors, showOnBoard, probIdByLabel,
 }: {
@@ -24,8 +24,9 @@ export function StandingTab({
   loading?: boolean;
   updatedAt?: string | null;
   format?: string;
-  includeVirtual?: boolean;
-  onIncludeVirtualChange?: (value: boolean) => void;
+  /** 榜单视角：all 全部 / official 正式 / virtual 虚拟（仅展示隔离，不影响成绩） */
+  view?: 'all' | 'official' | 'virtual';
+  onViewChange?: (value: 'all' | 'official' | 'virtual') => void;
   /** 是否可滚榜（管理员 + 比赛已结束 + ACM 已封榜） */
   canRoll?: boolean;
   onRoll?: () => void;
@@ -53,15 +54,13 @@ export function StandingTab({
           icon={<Trophy style={{ color: 'var(--brand)' }} />}
           action={(
             <div className="flex items-center gap-8">
-              {/* 含虚拟仅对允许虚拟参赛且已结束的比赛有意义（虚拟参赛只能在赛后发起） */}
+              {/* 虚拟行与正式行分开物化/排名，视角切换只是展示隔离；虚拟参赛只能赛后发起 */}
               {contest.allowVirtual && contest.status === 'ended' ? (
-                <label className="flex items-center gap-6 muted t-xs" style={{ cursor: 'pointer', userSelect: 'none' }}>
-                  <Switch
-                    checked={includeVirtual}
-                    onChange={(checked) => onIncludeVirtualChange?.(checked)}
-                  />
-                  含虚拟
-                </label>
+                <div className="segmented" style={{ margin: 0 }}>
+                  {([['all', '全部'], ['official', '正式'], ['virtual', '虚拟']] as const).map(([key, label]) => (
+                    <button key={key} className={view === key ? 'active' : ''} onClick={() => onViewChange?.(key)}>{label}</button>
+                  ))}
+                </div>
               ) : null}
               {updatedAt ? <span className="muted t-xs">更新于 {new Date(updatedAt).toLocaleTimeString('zh-CN')}</span> : null}
               {onRefresh ? (
@@ -100,6 +99,11 @@ export function StandingTab({
           {frozen ? <span className="lg"><span className="sw" style={{ background: 'var(--tle-soft)', border: '1px solid #f3dcae' }} />封榜待定</span> : null}
           <span className="lg"><span className="sw empty" />未提交</span>
         </div>
+        {view === 'all' && contest.allowVirtual && contest.status === 'ended' ? (
+          <div className="muted t-xs" style={{ padding: '8px 14px 0' }}>
+            <Info style={{ width: 13, height: 13, verticalAlign: -2 }} /> 全部视角为正式与虚拟统一混排；虚拟成绩按各自虚拟窗口计分（相对正式比赛起点），带「· 虚拟」标记。
+          </div>
+        ) : null}
         {standings.length === 0 ? (
           <div className="card-pad">
             <EmptyState title={loading ? '正在加载榜单' : '暂无榜单数据'} detail={loading ? '正在从服务器拉取权威榜单。' : '尚无参赛提交，或榜单尚未生成。提交通过后会自动更新。'} />
@@ -148,7 +152,6 @@ export function StandingTab({
                             <b>{r.name}</b>
                           )}
                           {r.virtual ? ' · 虚拟' : ''}
-                          <small>{r.cls || '—'}</small>
                         </div>
                         {r.me ? <span className="tag-me" style={{ marginLeft: 4 }}><UserRound style={{ width: 12, height: 12 }} />我</span> : null}
                       </div>

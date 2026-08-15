@@ -506,6 +506,12 @@ export interface ContestAccessFlags {
   canJoinVirtual: boolean;
   canManage?: boolean;
   hasEntered?: boolean;
+  /** 当前用户是否已发起虚拟参赛（虚拟会话进行中/已结束均 true） */
+  virtualParticipant?: boolean;
+  /** 当前虚拟会话窗口起点（ISO；未发起虚拟为 null） */
+  virtualStartAt?: string | null;
+  /** 当前虚拟会话窗口终点（ISO；未发起虚拟为 null） */
+  virtualEndAt?: string | null;
   reason?: string | null;
 }
 

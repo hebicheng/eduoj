@@ -35,7 +35,8 @@ import java.util.Set;
 @Slf4j
 public class ContestStandingCache {
 
-    private static final String KEY_PREFIX = "standings:v2:";
+    // v3：正式+虚拟统一混排（旧 v2 缓存是"正式在前、虚拟偏移"的分组排名格式，必须换 key 强制失效）
+    private static final String KEY_PREFIX = "standings:v3:";
     /** TTL 与前端轮询周期对齐(30s);极端情况下最多滞后一个周期 */
     private static final Duration TTL = Duration.ofSeconds(30);
     /** frozen 快照可由 freeze_at + 提交记录重建，30 天用于控制 Redis 长期堆积 */
@@ -113,6 +114,16 @@ public class ContestStandingCache {
             ));
         } catch (Exception e) {
             log.warn("frozen standings cache evict failed contestId={}: {}", contestId, e.getMessage());
+        }
+    }
+
+    /** 仅失效某个冻结快照变体（如含虚拟版）——虚拟参赛在封榜后发生，其行数据变化不应波及 noV 正式快照 */
+    public void evictFrozenVariant(String contestId, OffsetDateTime freezeAt, boolean includeVirtual) {
+        if (freezeAt == null) return;
+        try {
+            redis.delete(frozenKey(contestId, includeVirtual, freezeAt));
+        } catch (Exception e) {
+            log.warn("frozen standings cache evict variant failed contestId={}: {}", contestId, e.getMessage());
         }
     }
 

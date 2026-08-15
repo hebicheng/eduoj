@@ -5,6 +5,7 @@ import com.eduoj.common.error.ApiException;
 import com.eduoj.contest.dto.ContestProblemListItemView;
 import com.eduoj.contest.engine.CourseActivityAccess;
 import com.eduoj.contest.entity.ContestEntity;
+import com.eduoj.contest.entity.ContestRegistrationEntity;
 import com.eduoj.contest.entity.ContextProblemEntity;
 import com.eduoj.contest.mapper.ContestMapper;
 import com.eduoj.contest.mapper.ContestStandingMetaMapper;
@@ -73,11 +74,23 @@ public class ContestProblemListService {
         List<SubmissionEntity> publicRows = freezeAt == null ? submissions : submissions.stream()
                 .filter(row -> isBefore(row, freezeAt))
                 .toList();
+        // 虚拟参赛者个人状态按虚拟提交统计（虚拟赛个人刷题，独立于正式成绩）；
+        // 并按当前虚拟窗口过滤——重复虚拟（窗口重置）后旧窗口的 virtual 提交不残留。
+        // 非虚拟参赛者保持 official 口径；考试/课程考试禁止虚拟（virtualParticipant 恒 false）→ 不受影响。
+        String personalRunKind = decision.virtualParticipant() ? "virtual" : "official";
+        boolean manager = decision.manager();
+        ContestRegistrationEntity virtualReg = decision.virtualRegistration();
+        OffsetDateTime virtualStart = virtualReg == null ? null : virtualReg.getVirtualStartAt();
+        OffsetDateTime virtualEnd = virtualReg == null ? null : virtualReg.getVirtualEndAt();
         List<SubmissionEntity> personalSubmissions = userId == null ? List.of() : submissionMapper.selectList(
                 Wrappers.lambdaQuery(SubmissionEntity.class)
                         .eq(SubmissionEntity::getUserId, userId)
-                        .eq(!decision.manager(), SubmissionEntity::getContestRunKind, "official")
-                        .eq(!decision.manager(), SubmissionEntity::getContestScoreEligible, true)
+                        .eq(!manager, SubmissionEntity::getContestRunKind, personalRunKind)
+                        .eq(!manager, SubmissionEntity::getContestScoreEligible, true)
+                        // 虚拟窗口过滤用带 condition 的链式方法（condition=false 时不生成 SQL）；
+                        // 不能放空 and 块，否则 virtualReg==null（非虚拟参赛者）时生成 AND () 语法错误 → 题单 500
+                        .ge(virtualStart != null, SubmissionEntity::getSubmittedAt, virtualStart)
+                        .lt(virtualEnd != null, SubmissionEntity::getSubmittedAt, virtualEnd)
                         .and(query -> query.eq(SubmissionEntity::getRejudgeRunKind, "submit")
                                 .or().isNull(SubmissionEntity::getRejudgeRunKind))
                         .and(query -> {

@@ -544,12 +544,17 @@ public class ContestService {
         ensurePasswordIfNeeded(contest, password, false);
 
         ContestRegistrationEntity existed = findRegistration(contestId, userId, true);
-        if (existed == null) {
-            long durationMinutes = 180;
-            if (contest.getStartAt() != null && contest.getEndAt() != null) {
-                durationMinutes = Math.max(1, java.time.Duration.between(contest.getStartAt(), contest.getEndAt()).toMinutes());
-            }
-            OffsetDateTime start = OffsetDateTime.now();
+        long durationMinutes = 180;
+        if (contest.getStartAt() != null && contest.getEndAt() != null) {
+            durationMinutes = Math.max(1, java.time.Duration.between(contest.getStartAt(), contest.getEndAt()).toMinutes());
+        }
+        OffsetDateTime start = OffsetDateTime.now();
+        if (existed != null) {
+            // 重复虚拟参赛：重置窗口覆盖上次虚拟成绩（业界标准：重新开始，提交历史保留）
+            existed.setVirtualStartAt(start);
+            existed.setVirtualEndAt(start.plusMinutes(durationMinutes));
+            contestRegistrationMapper.updateById(existed);
+        } else {
             ContestRegistrationEntity reg = new ContestRegistrationEntity();
             reg.setContestId(contestId);
             reg.setUserId(userId);
@@ -557,8 +562,15 @@ public class ContestService {
             reg.setRegisteredAt(start);
             reg.setVirtualStartAt(start);
             reg.setVirtualEndAt(start.plusMinutes(durationMinutes));
-            contestRegistrationMapper.insert(reg);
+            try {
+                contestRegistrationMapper.insert(reg);
+            } catch (org.springframework.dao.DuplicateKeyException ignored) {
+                // 并发双击「开始虚拟赛」：唯一索引 uq_contest_registrations_contest_user_virtual 兜底，
+                // 另一请求已插入同一条记录，此处忽略；refreshVirtualTrack 自行重查权威记录。
+            }
         }
+        // 新窗口下旧虚拟提交会被过滤，立即刷新该用户虚拟榜行，避免榜上残留上一次虚拟成绩
+        contestStandingService.refreshVirtualTrack(contestId, userId);
         return toView(contest, userId, false, false);
     }
 
@@ -595,9 +607,14 @@ public class ContestService {
             reg.setUserId(userId);
             reg.setVirtual(false);
             reg.setRegisteredAt(OffsetDateTime.now());
-            contestRegistrationMapper.insert(reg);
-            contest.setParticipants(countOfficialParticipants(contestId));
-            contestMapper.updateById(contest);
+            try {
+                contestRegistrationMapper.insert(reg);
+                contest.setParticipants(countOfficialParticipants(contestId));
+                contestMapper.updateById(contest);
+            } catch (org.springframework.dao.DuplicateKeyException ignored) {
+                // 并发进入：唯一索引 uq_contest_registrations_contest_user_virtual 兜底，
+                // 另一请求已插入 official 记录，忽略本次（participants 由对方更新）。
+            }
         }
         return toView(contest, userId, false, false);
     }
@@ -1118,10 +1135,11 @@ public class ContestService {
             canViewProblems = true;
             canSubmit = "running".equals(phase) || virtualActive;
             canEnter = !"archived".equals(phase);
-            canJoinVirtual = Boolean.TRUE.equals(contest.getAllowVirtual()) && "ended".equals(phase) && !registeredVirtual;
+            // 管理员不能虚拟参赛（register 会拒绝"管理员无需参加虚拟赛"），不提供入口
+            canJoinVirtual = false;
         } else {
             canEnter = canAttemptEnter(contest, registeredOfficial);
-            canJoinVirtual = canAttemptVirtual(contest, registeredVirtual);
+            canJoinVirtual = canAttemptVirtual(contest);
             if (registeredVirtual) {
                 // 虚拟参赛：按个人时间窗决定是否可提交
                 canSubmit = canViewProblems && virtualActive;
@@ -1158,6 +1176,11 @@ public class ContestService {
                 .canJoinVirtual(canJoinVirtual)
                 .canManage(isManager)
                 .hasEntered(hasEntered)
+                .virtualParticipant(registeredVirtual)
+                .virtualStartAt(virtualReg != null && virtualReg.getVirtualStartAt() != null
+                        ? virtualReg.getVirtualStartAt().toString() : null)
+                .virtualEndAt(virtualReg != null && virtualReg.getVirtualEndAt() != null
+                        ? virtualReg.getVirtualEndAt().toString() : null)
                 .reason(reason)
                 .build();
     }
@@ -1206,8 +1229,8 @@ public class ContestService {
         return "waiting".equals(phase) || "running".equals(phase);
     }
 
-    private boolean canAttemptVirtual(ContestEntity contest, boolean alreadyVirtual) {
-        if (alreadyVirtual) return false;
+    private boolean canAttemptVirtual(ContestEntity contest) {
+        // 业界标准（Codeforces）：赛后可重复虚拟参赛，每次重新计时覆盖上次虚拟成绩
         if (!Boolean.TRUE.equals(contest.getAllowVirtual())) return false;
         return "ended".equals(derivePhase(contest));
     }
@@ -1228,9 +1251,7 @@ public class ContestService {
                 && !Objects.equals(contest.getCreatorId(), userId)) {
             throw ApiException.forbidden("无权参加该比赛");
         }
-        if (findRegistration(contest.getId(), userId, true) != null) {
-            throw new ApiException(ErrorCode.CONFLICT, "已发起过虚拟参赛");
-        }
+        // 允许重复虚拟参赛：已发起过则重置窗口覆盖上次成绩（业界标准）
     }
 
     private void ensurePasswordIfNeeded(ContestEntity contest, String password, boolean isManager) {

@@ -46,16 +46,24 @@ public class ContestSubmissionService {
         ContestAccessDecision decision = contestPermissionService.decide(userId, canManageAll, contest);
         contestPermissionService.requireContentRead(decision);
         String runKind = scope == null || scope.isBlank() ? "official" : scope;
-        if (!"official".equals(runKind) && !"admin_test".equals(runKind)) {
+        if (!"official".equals(runKind) && !"admin_test".equals(runKind) && !"virtual".equals(runKind)) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "不支持的比赛提交范围");
         }
         if ("admin_test".equals(runKind) && !decision.manager()) {
             throw com.eduoj.common.error.ApiException.forbidden("仅比赛管理员可查看验题提交");
         }
+        // 虚拟提交仅本人可见（虚拟赛是个人化刷题，他人虚拟成绩无展示意义）
+        Long onlyMine = null;
+        if ("virtual".equals(runKind)) {
+            if (userId == null) throw com.eduoj.common.error.ApiException.unauthorized();
+            onlyMine = userId;
+        }
         if (!decision.manager() && "waiting".equals(decision.phase())) {
             return Map.of("items", List.of(), "total", 0L, "pageNo", Math.max(1, pageNo), "pageSize", Math.max(1, Math.min(100, pageSize)));
         }
         OffsetDateTime submittedBefore = null;
+        // 封榜过滤仅对正式提交生效：隐藏他人封榜后提交（本人可见由查询层处理）；
+        // 虚拟提交在赛后发起，天然在 freezeAt 之后，不受封榜限制
         if (!decision.manager() && "official".equals(runKind) && ContestAccess.freezeActive(contest)) {
             ContestStandingMetaEntity meta = standingMetaMapper.selectById(contestId);
             if (meta == null || meta.getFreezeAt() == null) {
@@ -74,10 +82,10 @@ public class ContestSubmissionService {
                 if (assignmentId != null) contextIds.add(String.valueOf(assignmentId));
             }
             page = submissionService.listActivityReadable(userId, contextIds, pageNo, pageSize,
-                    verdict, problemId, keyword, runKind, submittedBefore);
+                    verdict, problemId, keyword, runKind, submittedBefore, onlyMine);
         } else {
             page = submissionService.listContestReadable(userId, contestId, pageNo, pageSize,
-                    verdict, problemId, keyword, runKind, submittedBefore);
+                    verdict, problemId, keyword, runKind, submittedBefore, onlyMine);
         }
         @SuppressWarnings("unchecked")
         List<SubmissionView> submissions = (List<SubmissionView>) page.get("items");

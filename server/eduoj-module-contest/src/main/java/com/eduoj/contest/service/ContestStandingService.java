@@ -127,31 +127,22 @@ public class ContestStandingService {
 
     private StandingView buildLiveBoard(ContestEntity contest, boolean includeVirtual) {
         String contestId = contest.getId();
-        // P1-3: includeVirtual=true 时正式/虚拟独立分区——正式行在前（rank 1..N），
-        // 虚拟行拼接在后（rank 偏移 N + 本地排名），虚拟选手不干扰正式排名展示。
+        // includeVirtual=true：正式+虚拟统一混排——按赛制 comparator 统一排序、统一 rank 1..N；
+        // includeVirtual=false：仅正式行。正式/虚拟成绩各自独立（物化/排名互不影响），混排只是展示视图。
         LambdaQueryWrapper<ContestStandingRowEntity> baseQuery = Wrappers.lambdaQuery(ContestStandingRowEntity.class)
-                .eq(ContestStandingRowEntity::getContestId, contestId)
-                .orderByAsc(ContestStandingRowEntity::getRankNo)
-                .orderByDesc(ContestStandingRowEntity::getSolved)
-                .orderByAsc(ContestStandingRowEntity::getPenalty)
-                .orderByDesc(ContestStandingRowEntity::getTotalScore);
-        List<ContestStandingRowEntity> rows = standingRowMapper.selectList(
-                baseQuery.clone().eq(ContestStandingRowEntity::getVirtual, false));
-        int officialCount = rows.size();
-        if (includeVirtual) {
-            List<ContestStandingRowEntity> virtualRows = standingRowMapper.selectList(
-                    baseQuery.clone().eq(ContestStandingRowEntity::getVirtual, true));
-            for (ContestStandingRowEntity v : virtualRows) {
-                if (v.getRankNo() != null) {
-                    v.setRankNo(v.getRankNo() + officialCount);
-                }
-            }
-            rows.addAll(virtualRows);
+                .eq(ContestStandingRowEntity::getContestId, contestId);
+        List<ContestStandingRowEntity> rows = includeVirtual
+                ? standingRowMapper.selectList(baseQuery)
+                : standingRowMapper.selectList(baseQuery.clone().eq(ContestStandingRowEntity::getVirtual, false));
+        boolean acm = isAcmFormat(contest.getFormat());
+        rows.sort(acm ? acmComparator() : oiComparator());
+        // 混排后统一 rank 1..N（覆盖物化行的分组 rank_no，仅展示层）
+        for (int i = 0; i < rows.size(); i++) {
+            rows.get(i).setRankNo(i + 1);
         }
-        // P1-3（docs/19）：live 榜一血标记——物化表 first 恒 false 且 rerank 的 markFirstBlood 不落库，
-        // 此处读库后按正式/虚拟分组内存标记（与冻结榜 rankSnapshotRows 行为一致），修复 live 榜一血不显示
+        // 一血只在正式行间标记（虚拟行不参与一血）；物化表 first 恒 false 且 rerank 的 markFirstBlood 不落库，
+        // 此处读库后按正式行内存标记（与冻结榜 rankSnapshotRows 行为一致）
         markFirstBlood(rows.stream().filter(r -> !Boolean.TRUE.equals(r.getVirtual())).toList());
-        markFirstBlood(rows.stream().filter(r -> Boolean.TRUE.equals(r.getVirtual())).toList());
         Map<Long, UserEntity> users = loadUsers(rows.stream().map(ContestStandingRowEntity::getUserId).toList());
         List<ContextProblemEntity> problems = listProblems(contestId);
 
@@ -283,8 +274,13 @@ public class ContestStandingService {
         // T13: 缓存失效移出 DB 事务：缓存失败不影响 DB 提交(缓存滞后由下次失效/兜底自愈)。
         // 已封榜时只失效 manager 视图(管理员看实时新榜)；冻结快照(frozen key)保持封榜瞬间
         // 状态不变——该提交必然属于封榜期(附 B.1 pend 语义)，快照无需更新，用户冻结视图不动。
+        // 例外：虚拟提交发生在封榜后的赛后虚拟赛，需额外失效含虚拟的冻结快照变体，否则封榜下
+        // 点「含虚拟」会命中无虚拟行的旧快照（正式 noV 快照保持不动）。
         try {
             contestStandingCache.evictForSubmission(contextId);
+            if (submission != null && "virtual".equals(submission.getContestRunKind())) {
+                evictFrozenIncV(contextId);
+            }
         } catch (Exception ex) {
             log.warn("cache evict failed contestId={}: {}", contextId, ex.getMessage());
         }
@@ -352,6 +348,35 @@ public class ContestStandingService {
         contestStandingCache.evictAll(contestId);
         if (standingMeta != null && Boolean.TRUE.equals(standingMeta.getFrozen()) && standingMeta.getFreezeAt() != null) {
             contestStandingCache.evictFrozen(contestId, standingMeta.getFreezeAt());
+        }
+    }
+
+    /**
+     * 重新发起虚拟参赛后刷新该用户的虚拟榜行：
+     * 新虚拟窗口会按 filterSubsForStanding 过滤掉上一轮窗口内的旧虚拟提交，若不刷新，榜上会残留上一次虚拟成绩。
+     */
+    @Transactional
+    public void refreshVirtualTrack(String contestId, Long userId) {
+        ContestEntity contest = contestMapper.selectById(contestId);
+        if (contest == null || userId == null) return;
+        ContestRegistrationEntity virtualReg = findRegistration(contestId, userId, true);
+        if (virtualReg == null) return;
+        recomputeUserTrack(contest, userId, true, virtualReg);
+        rerank(contestId);
+        contestStandingCache.markDirty(contestId);
+        // 虚拟行变化不影响正式快照，仅失效含虚拟的冻结快照变体，保证封榜下也能看到最新虚拟行
+        evictFrozenIncV(contestId);
+    }
+
+    /** 虚拟行变化（虚拟提交/重新虚拟）时失效含虚拟的冻结快照；正式快照（noV）保持封榜瞬间状态不动 */
+    private void evictFrozenIncV(String contestId) {
+        try {
+            ContestStandingMetaEntity meta = standingMetaMapper.selectById(contestId);
+            if (meta != null && Boolean.TRUE.equals(meta.getFrozen()) && meta.getFreezeAt() != null) {
+                contestStandingCache.evictFrozenVariant(contestId, meta.getFreezeAt(), true);
+            }
+        } catch (Exception ex) {
+            log.warn("evict frozen incV failed contestId={}: {}", contestId, ex.getMessage());
         }
     }
 
@@ -640,17 +665,16 @@ public class ContestStandingService {
     }
 
     private void rankSnapshotRows(List<ContestStandingRowEntity> rows, ContestEntity contest) {
+        // 快照混排：正式+虚拟统一排序（与 live 榜 buildLiveBoard 一致），统一 rank 1..N
         boolean acm = isAcmFormat(contest.getFormat());
-        for (boolean virtual : List.of(false, true)) {
-            List<ContestStandingRowEntity> group = rows.stream()
-                    .filter(row -> Boolean.TRUE.equals(row.getVirtual()) == virtual)
-                    .sorted(acm ? acmComparator() : oiComparator())
-                    .toList();
-            if (acm) markFirstBlood(group);
-            int rank = 1;
-            for (ContestStandingRowEntity row : group) {
-                row.setRankNo(rank++);
-            }
+        rows.sort(acm ? acmComparator() : oiComparator());
+        // 一血只在正式行间标记（虚拟行不参与一血）
+        if (acm) {
+            markFirstBlood(rows.stream().filter(r -> !Boolean.TRUE.equals(r.getVirtual())).toList());
+        }
+        int rank = 1;
+        for (ContestStandingRowEntity row : rows) {
+            row.setRankNo(rank++);
         }
     }
 

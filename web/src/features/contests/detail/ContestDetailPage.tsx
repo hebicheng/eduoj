@@ -37,7 +37,7 @@ import { SubmissionsTab } from './components/SubmissionsTab';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
 type Tab = 'overview' | 'problems' | 'standing' | 'submissions' | 'announcements' | 'clarifications' | 'proctor' | 'tools';
-type SubmissionQuery = { pageNo: number; pageSize: number; problemId?: string; verdict?: string; keyword?: string; scope?: 'official' | 'admin_test' };
+type SubmissionQuery = { pageNo: number; pageSize: number; problemId?: string; verdict?: string; keyword?: string; scope?: 'official' | 'admin_test' | 'virtual' };
 
 const EXAM_EVENT_COPY: Record<string, { title: string; description: string; risk?: boolean }> = {
   entered: { title: '进入考试', description: '考生确认进入考试工作台。' },
@@ -128,6 +128,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
   const [balloonConfig, setBalloonConfig] = useState<ContestBalloonConfig | null>(null);
   const [pwdOpen, setPwdOpen] = useState(false);
   const [password, setPassword] = useState('');
+  const [virtualConfirmOpen, setVirtualConfirmOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pendingEnter, setPendingEnter] = useState(false);
   const [examEntryProblemId, setExamEntryProblemId] = useState<string | null>(null);
@@ -135,7 +136,8 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
   const [standingLoading, setStandingLoading] = useState(false);
   // P1-5（docs/19）：榜单加载失败与"真无榜"区分，避免失败被伪装成"暂无榜单"
   const [standingError, setStandingError] = useState(false);
-  const [includeVirtual, setIncludeVirtual] = useState(false);
+  /** 榜单视角：all 全部（正式+虚拟）/ official 正式 / virtual 虚拟（虚拟行默认排正式后，筛选只是展示隔离） */
+  const [standingView, setStandingView] = useState<'all' | 'official' | 'virtual'>('all');
   const [rollboardOpen, setRollboardOpen] = useState(false);
   const [rollboardData, setRollboardData] = useState<ContestRollboard | null>(null);
   const [rollboardLoading, setRollboardLoading] = useState(false);
@@ -144,6 +146,13 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
   const [proctorCandidateId, setProctorCandidateId] = useState<string | null>(null);
   const [proctorEvents, setProctorEvents] = useState<Array<{ id: string; type: string; problemId?: string | null; problemLabel?: string | null; receivedAt?: string; detail?: Record<string, unknown> }>>([]);
   const effectiveAccessRef = useRef<Contest['access'] | undefined>(undefined);
+
+  // 已发起虚拟参赛的用户进入详情页，默认切到虚拟视角（虚拟参赛者看自己的虚拟成绩）。
+  // 注意：必须放在组件顶部 hooks 区（`if (!contest) return` 提前返回之前），否则 hook 数量随
+  // 加载状态变化触发 "Rendered more hooks than during the previous render"。
+  useEffect(() => {
+    if (contest?.access?.virtualParticipant) setStandingView('virtual');
+  }, [contest?.access?.virtualParticipant]);
 
   // 刷新提交记录(供轮询调用)
   const refreshSubmissions = useCallback((query = submissionQueryRef.current) => {
@@ -203,7 +212,8 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
       return;
     }
     setStandingLoading(true);
-    api.getContestStandings(contestId, { includeVirtual })
+    // 正式视角不拉虚拟行；全部/虚拟视角都拉（虚拟行数据来自同一物化表）
+    api.getContestStandings(contestId, { includeVirtual: standingView !== 'official' })
       .then((board) => {
         setStandingBoard(board);
         setStandingError(false);
@@ -214,7 +224,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
         setStandingBoard(null);
       })
       .finally(() => setStandingLoading(false));
-  }, [contestId, includeVirtual]);
+  }, [contestId, standingView]);
 
   // 打开全屏滚榜：拉取滚榜数据（封榜时刻榜单 + 封榜后提交聚合）
   const openRollboard = useCallback(() => {
@@ -250,7 +260,8 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
   useEffect(() => {
     api.getContest(contestId).then((target) => {
       setContest(target);
-      if (target.access?.canJoinVirtual) setIncludeVirtual(false);
+      // 比赛不可虚拟参赛时，视角不应停留在虚拟 tab（无数据可看），重置为正式视角；可虚拟时保留用户选择
+      if (!target.access?.canJoinVirtual) setStandingView('official');
     }).catch((e) => {
       if (isNotFoundError(e)) {
         // 资源不存在：置 404 视图，不再 toast 风暴；轮询经 notFoundRef 短路
@@ -406,9 +417,10 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
   const probLabels = probs.map((item) => item.label);
   const probLabelMap = Object.fromEntries(probs.map((item) => [normalizeProblemIdLike(item.problemId), item.label]));
   const probIdByLabel = Object.fromEntries(probs.map((item) => [item.label, normalizeProblemIdLike(item.problemId)]));
-  // v2: 虚拟参赛状态待后端返回,暂为 false
-  const isVirtualSession = false;
-  const virtualEndMs = 0;
+  // 虚拟会话：由后端 access 返回的虚拟窗口判定（virtualParticipant + 起止时间）
+  const virtualStartMs = effectiveAccess?.virtualStartAt ? new Date(effectiveAccess.virtualStartAt).getTime() : 0;
+  const virtualEndMs = effectiveAccess?.virtualEndAt ? new Date(effectiveAccess.virtualEndAt).getTime() : 0;
+  const isVirtualSession = Boolean(effectiveAccess?.virtualParticipant && virtualStartMs && virtualEndMs && now >= virtualStartMs);
   const countdownTarget = isVirtualSession && virtualEndMs
     ? virtualEndMs
     : status === 'waiting'
@@ -439,8 +451,11 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
     && status === 'ended'
     && (contest.format === 'ACM' || standingBoard?.format === 'ACM')
     && frozen;
-  // 后端 standings.me 恒为 null（me 由前端按行标记识别），从 rows 里找自己的行
-  const boardMe = standingBoard?.rows?.find((row) => row.me) ?? null;
+  // 后端 standings.me 恒为 null（me 由前端按行标记识别），从 rows 里找自己的行；
+  // 已发起虚拟参赛时优先匹配虚拟行（正式+虚拟双行并存时，展示虚拟成绩）
+  const boardMe = standingBoard?.rows?.find((row) => row.me && row.virtual)
+    ?? standingBoard?.rows?.find((row) => row.me)
+    ?? null;
   const myRank = boardMe?.rank ?? null;
   const mySolved = boardMe?.solved ?? 0;
   const myPenalty = contest.format === 'OI' ? (boardMe?.totalScore ?? 0) : (boardMe?.penalty ?? 0);
@@ -456,7 +471,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
       const body = pwd ? { password: pwd } : {};
       const saved = await api.joinVirtualContest(contest.id, body);
       setContest(saved);
-      setIncludeVirtual(true);
+      setStandingView('virtual');
       toast('success', '已创建虚拟参赛');
       setPwdOpen(false);
       setPassword('');
@@ -467,15 +482,24 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
     }
   };
 
+  // 已发起虚拟参赛的用户进入详情页，默认开启「含虚拟」榜单视角（虚拟参赛者看自己的虚拟成绩）
+  // effect 已移至组件顶部 hooks 区（避免提前 return 导致的 hook 数量不一致）
+
   const startVirtualAction = () => {
     if (needsPassword) {
       setPwdOpen(true);
       return;
     }
-    void runVirtualAction();
+    setVirtualConfirmOpen(true);
   };
 
   const standings = mapStandingBoard(standingBoard, probs.map((item) => ({ label: item.label, problemId: item.problemId })));
+  // 榜单视角过滤：official 只显示正式行、virtual 只显示虚拟行、all 全部。数据本身正式/虚拟隔离，筛选不影响成绩。
+  const displayedStandings = standingView === 'official'
+    ? standings.filter((row) => !row.virtual)
+    : standingView === 'virtual'
+      ? standings.filter((row) => row.virtual)
+      : standings;
   // 一血/AC 人数复用后端 problemStats，避免前端 O(rows×problems) 重算
   const problemStats = mapProblemStats(standingBoard, probs.map((item) => ({ label: item.label, problemId: item.problemId })));
   const firstBy = problemStats.map((s) => s.firstRowIndex);
@@ -494,7 +518,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
           <span className="cd-pill cd-pill-inline">
             <Timer style={{ width: 13, height: 13, verticalAlign: -2 }} />
             {' '}
-            {status === 'waiting' || status === 'running' ? cd : '已结束'}
+            {status === 'waiting' || status === 'running' || isVirtualSession ? cd : '已结束'}
           </span>
           <span className="grow" />
           <button className="btn btn-ghost btn-sm btn-icon" onClick={() => setPageFull(false)} title="退出全屏">
@@ -536,14 +560,14 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
               ) : null}
               <div>
                 <div className="lbl"><Timer style={{ width: 13, height: 13, verticalAlign: -1 }} /> {countdownLabel}</div>
-                <div className="cd">{status === 'waiting' || status === 'running' ? cd : '已结束'}</div>
+                <div className="cd">{status === 'waiting' || status === 'running' || isVirtualSession ? cd : '已结束'}</div>
               </div>
             </div>
           </div>
           <div className="flex items-center gap-8 wrap mt-12">
             {!courseMode && contest.access?.canJoinVirtual ? (
               <Button className="btn-ghost btn-sm" icon={<History />} disabled={busy} onClick={startVirtualAction}>
-                虚拟参赛
+                {contest.access?.virtualParticipant ? '重新虚拟参赛' : '虚拟参赛'}
               </Button>
             ) : null}
             {effectiveAccess?.reason && !effectiveAccess?.canViewProblems ? <span className="muted t-sm">{effectiveAccess.reason}</span> : null}
@@ -696,7 +720,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
             <StandingTab
               contest={contest}
               probLabels={probLabels}
-              standings={standings}
+              standings={displayedStandings}
               frozen={frozen || Boolean(standingBoard?.frozen)}
               firstBy={firstBy}
               solveCount={solveCount}
@@ -706,8 +730,8 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
               loading={standingLoading}
               updatedAt={standingBoard?.updatedAt}
               format={standingBoard?.format || contest.format}
-              includeVirtual={includeVirtual}
-              onIncludeVirtualChange={setIncludeVirtual}
+              view={standingView}
+              onViewChange={setStandingView}
               canRoll={canRoll}
               onRoll={openRollboard}
               balloonColors={balloonColors}
@@ -732,6 +756,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
               scope={submissionQuery.scope ?? 'official'}
               canManage={Boolean(effectiveAccess?.canManage)}
               frozen={contest.frozen}
+              showVirtual={status === 'ended'}
               onPageChange={(pageNo) => {
                 const next = { ...submissionQueryRef.current, pageNo };
                 setSubmissionQuery(next);
@@ -796,6 +821,25 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
         }}>确认进入考试</Button></>}
       >
         <p className="muted">进入后将进入考试工作台；页面切换、失焦、粘贴和异常退出会被记录。比赛结束前不提供返回比赛外壳的正常入口。</p>
+      </Modal>
+
+      <Modal
+        title={effectiveAccess?.virtualParticipant ? '重新虚拟参赛' : '开始虚拟参赛'}
+        open={virtualConfirmOpen}
+        onClose={() => { if (!busy) setVirtualConfirmOpen(false); }}
+        footer={(
+          <>
+            <Button className="btn-ghost btn-sm" disabled={busy} onClick={() => setVirtualConfirmOpen(false)}>取消</Button>
+            <Button className="btn-primary btn-sm" disabled={busy} onClick={() => { setVirtualConfirmOpen(false); void runVirtualAction(); }}>{busy ? '提交中' : '开始'}</Button>
+          </>
+        )}
+      >
+        <p className="mb-8">开始后将立即进入虚拟参赛计时，总时长 <b>{Math.round(contestDurationMs / 60000)} 分钟</b>；期间离开页面计时不暂停。</p>
+        {effectiveAccess?.virtualParticipant ? (
+          <p className="muted">重新开始将覆盖上一次虚拟成绩（历史提交保留）。</p>
+        ) : (
+          <p className="muted">虚拟参赛可反复进行，成绩不计入 Rating，也不影响正式参赛记录。</p>
+        )}
       </Modal>
 
       <Modal

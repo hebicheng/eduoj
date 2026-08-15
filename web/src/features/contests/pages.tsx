@@ -295,7 +295,7 @@ function ContestCard({ contest, fmtLabel, toast }: { contest: ContestListItem; f
           ? <a className="btn btn-sm btn-primary" href={`/contests/${contest.id}`}><Play />进入详情</a>
           : <a className="btn btn-sm btn-ghost" href={`/contests/${contest.id}`}><Eye />详情</a>}
         {contest.status === 'ended' ? <a className="btn btn-sm btn-soft" href={`/contests/${contest.id}`}><BarChart3 />查看榜单</a> : null}
-        {contest.status === 'ended' && contest.allowVirtual ? <a className="btn btn-sm btn-ghost" href={`/contests/${contest.id}`}><History />虚拟参赛</a> : null}
+        {contest.access?.canJoinVirtual ? <a className="btn btn-sm btn-ghost" href={`/contests/${contest.id}`}><History />虚拟参赛</a> : null}
         <span className="sp" />
         <FavoriteButton type="contest" targetId={contest.id} favorited={contest.favorited} toast={toast} />
       </div>

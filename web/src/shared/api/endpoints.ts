@@ -308,7 +308,7 @@ export const api = {
   copyContest: (id: string) => http.post<Contest>(`/api/contests/${id}/copy`),
   listContestAudits: (id: string, query: { limit?: number } = {}) => http.get<import('../types').ContestAuditLog[]>(`/api/contests/${id}/audits`, query),
   listContestAnnouncements: (id: string) => http.get<import('../types').ContestAnnouncement[]>(`/api/contests/${id}/announcements`),
-  listContestSubmissions: (id: string, query: { pageNo?: number; pageSize?: number; verdict?: string; problemId?: string; keyword?: string; scope?: 'official' | 'admin_test' } = {}) =>
+  listContestSubmissions: (id: string, query: { pageNo?: number; pageSize?: number; verdict?: string; problemId?: string; keyword?: string; scope?: 'official' | 'admin_test' | 'virtual' } = {}) =>
     http.get<{ items: import('../types').Submission[]; total: number; pageNo: number; pageSize: number }>(`/api/contests/${id}/submissions`, query),
   createContestAnnouncement: (id: string, body: { title: string; contentMd: string; pinned?: boolean }) => http.post<import('../types').ContestAnnouncement>(`/api/contests/${id}/announcements`, body),
   updateContestAnnouncement: (id: string, announcementId: string, body: Partial<{ title: string; contentMd: string; pinned: boolean; hidden: boolean }>) => http.patch<import('../types').ContestAnnouncement>(`/api/contests/${id}/announcements/${announcementId}`, body),
