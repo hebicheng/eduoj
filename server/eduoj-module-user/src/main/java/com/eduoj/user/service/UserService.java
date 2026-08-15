@@ -296,7 +296,7 @@ public class UserService {
         u.setRoles(roles);
         u.setPasswordHash(passwordEncoder.encode(rawPwd.trim()));
         u.setStatus("active");
-        u.setRating(0);
+        u.setRating(1500);
         u.setSolved(0);
         u.setSubmissions(0);
         u.setRegisteredAt(OffsetDateTime.now());
