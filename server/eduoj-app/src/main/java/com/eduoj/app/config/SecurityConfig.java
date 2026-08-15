@@ -84,6 +84,8 @@ public class SecurityConfig {
                                 // 匿名可浏览：课程列表/搜索建议、排行榜（课程详情与作业/考试接口保持需登录）
                                 "/api/courses", "/api/courses/suggest",
                                 "/api/ranking", "/api/ranking/*",
+                                // 活动中心（列表/详情/横幅）匿名可浏览，报名/取消报名（POST/DELETE）仍须登录
+                                "/api/activities", "/api/activities/*",
                                 // 全局搜索（题目/比赛/课程均只搜公开内容，后端已按用户过滤）
                                 "/api/search",
                                 // 他人公开主页（KPI/提交/题解均为公开数据，无邮箱/学号等敏感字段）

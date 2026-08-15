@@ -4,8 +4,6 @@ import com.eduoj.activity.dto.ActivityRegistrationView;
 import com.eduoj.activity.dto.ActivityView;
 import com.eduoj.activity.service.ActivityService;
 import com.eduoj.common.api.ApiResponse;
-import com.eduoj.common.error.ApiException;
-import com.eduoj.common.error.ErrorCode;
 import com.eduoj.common.security.AuthPrincipal;
 import com.eduoj.common.security.Capability;
 import com.eduoj.common.security.SecurityChecks;
@@ -34,10 +32,9 @@ public class ActivityController {
 
     private final ActivityService activityService;
 
-    /** 工作台横幅数据源(已发布+开启横幅+在报名窗内) */
+    /** 工作台横幅数据源(已发布+开启横幅+在报名窗内);匿名可浏览 */
     @GetMapping("/banners")
     public ApiResponse<List<com.eduoj.activity.dto.ActivityListItemView>> banners(@AuthenticationPrincipal AuthPrincipal me) {
-        SecurityChecks.requireCapability(me, Capability.ACTIVITY_LIST_PUBLIC);
         return ApiResponse.ok(activityService.listBanners());
     }
 
@@ -48,30 +45,26 @@ public class ActivityController {
                                                                 @RequestParam(required = false) Boolean mine,
                                                                 @RequestParam(required = false) Integer pageNo,
                                                                 @RequestParam(required = false) Integer pageSize) {
-        SecurityChecks.requireCapability(me, Capability.ACTIVITY_LIST_PUBLIC);
         return ApiResponse.ok(activityService.listUser(me == null ? null : me.userId(), phase, keyword,
                 Boolean.TRUE.equals(mine), pageNo, pageSize));
     }
 
     @GetMapping("/{id}")
     public ApiResponse<ActivityView> get(@AuthenticationPrincipal AuthPrincipal me, @PathVariable String id) {
-        SecurityChecks.requireCapability(me, Capability.ACTIVITY_LIST_PUBLIC);
-        if (me == null) throw ApiException.unauthorized();
-        return ApiResponse.ok(activityService.getActivity(id, me.userId()));
+        return ApiResponse.ok(activityService.getActivity(id, me == null ? null : me.userId()));
     }
 
     @PostMapping("/{id}/register")
     public ApiResponse<ActivityRegistrationView> register(@AuthenticationPrincipal AuthPrincipal me, @PathVariable String id,
                                                           @RequestBody(required = false) Map<String, Object> payload) {
+        // requireCapability: me 为 null 时抛 401（报名必须登录）
         SecurityChecks.requireCapability(me, Capability.ACTIVITY_LIST_PUBLIC);
-        if (me == null) throw ApiException.unauthorized();
         return ApiResponse.ok(activityService.register(me.userId(), id, payload == null ? new java.util.HashMap<>() : payload));
     }
 
     @DeleteMapping("/{id}/register")
     public ApiResponse<Boolean> cancel(@AuthenticationPrincipal AuthPrincipal me, @PathVariable String id) {
         SecurityChecks.requireCapability(me, Capability.ACTIVITY_LIST_PUBLIC);
-        if (me == null) throw ApiException.unauthorized();
         return ApiResponse.ok(activityService.cancelRegistration(me.userId(), id));
     }
 }

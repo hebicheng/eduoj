@@ -907,7 +907,14 @@ public class SubmissionService {
         //  - 查看他人（含游客按 userId 查询）：仅公开刷题上下文（contextType=public），防泄露课程作业/私有比赛提交
         boolean viewingOthers = userIdFilterLong != null && (userId == null || !userIdFilterLong.equals(userId));
         if (!isPublicGlobal && !canManageAll && !viewingOthers) {
-            w.eq(SubmissionEntity::getUserId, userId);
+            if (userId == null) {
+                // 匿名仅可见公开刷题上下文提交；未显式指定 contextType（或指定 homework/exam/contest 等）
+                // 一律强制收窄为 public，防课程/作业/私有比赛提交的元数据（谁在哪个上下文提交了什么）外泄。
+                // 显式非 public contextType 会与此条件叠加成空结果，不会回退为全量。
+                w.eq(SubmissionEntity::getContextType, "public");
+            } else {
+                w.eq(SubmissionEntity::getUserId, userId);
+            }
         }
         if (userIdFilterLong != null) {
             w.eq(SubmissionEntity::getUserId, userIdFilterLong);

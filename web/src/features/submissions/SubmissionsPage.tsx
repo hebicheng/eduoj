@@ -67,7 +67,7 @@ export function SubmissionsPage({ user }: { user: User | null }) {
         </div>
         <div className="sub-mode-segment">
           <button className={mode === 'all' ? 'active' : ''} onClick={() => setMode('all')}>全部</button>
-          <button className={mode === 'mine' ? 'active' : ''} onClick={() => setMode('mine')} disabled={!user}>我的</button>
+          {user ? <button className={mode === 'mine' ? 'active' : ''} onClick={() => setMode('mine')}>我的</button> : null}
         </div>
       </div>
 

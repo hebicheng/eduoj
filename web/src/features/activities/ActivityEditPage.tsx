@@ -355,7 +355,8 @@ export function ActivityEditPage({ activityId, user, toast }: { activityId: stri
                           <input className="input" value={f.placeholder ?? ''} onChange={(e) => updateTeamField(i, { placeholder: e.target.value })} placeholder="占位提示（可选）" />
                         )}
                         <label className="ff-req">
-                          <input type="checkbox" checked={!!f.required} onChange={(e) => updateTeamField(i, { required: e.target.checked })} /> 必填
+                          <Switch checked={!!f.required} onChange={(v) => updateTeamField(i, { required: v })} label="必填" />
+                          <span className="ff-req-label" onClick={() => updateTeamField(i, { required: !f.required })}>必填</span>
                         </label>
                       </div>
                     </div>
@@ -396,7 +397,8 @@ export function ActivityEditPage({ activityId, user, toast }: { activityId: stri
                         <input className="input" value={f.placeholder ?? ''} onChange={(e) => updateField(i, { placeholder: e.target.value })} placeholder="占位提示（可选）" />
                       )}
                       <label className="ff-req">
-                        <input type="checkbox" checked={!!f.required} onChange={(e) => updateField(i, { required: e.target.checked })} /> 必填
+                        <Switch checked={!!f.required} onChange={(v) => updateField(i, { required: v })} label="必填" />
+                        <span className="ff-req-label" onClick={() => updateField(i, { required: !f.required })}>必填</span>
                       </label>
                     </div>
                   </div>

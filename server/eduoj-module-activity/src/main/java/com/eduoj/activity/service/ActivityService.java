@@ -13,6 +13,8 @@ import com.eduoj.activity.mapper.ActivityRegistrationMemberMapper;
 import com.eduoj.common.error.ApiException;
 import com.eduoj.common.error.ErrorCode;
 import com.eduoj.infra.notification.service.NotificationService;
+import com.eduoj.user.entity.UserEntity;
+import com.eduoj.user.mapper.UserMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -41,6 +43,7 @@ public class ActivityService {
     private final ActivityRegistrationMapper registrationMapper;
     private final ActivityRegistrationMemberMapper memberMapper;
     private final NotificationService notificationService;
+    private final UserMapper userMapper;
 
     /** 管理端分页结果 */
     public record ActivityPageResult(List<ActivityListItemView> items, long total, int pageNo, int pageSize,
@@ -53,8 +56,12 @@ public class ActivityService {
 
     // ───────── 管理端 ─────────
 
-    public ActivityPageResult listAdmin(String status, String keyword, Integer pageNo, Integer pageSize) {
+    public ActivityPageResult listAdmin(Long userId, boolean canManageAll, String status, String keyword, Integer pageNo, Integer pageSize) {
         LambdaQueryWrapper<ActivityEntity> q = new LambdaQueryWrapper<>();
+        // 归属隔离：管理员仅见自己创建的活动；super（canManageAll）见全站
+        if (!canManageAll) {
+            q.eq(ActivityEntity::getCreatedBy, userId);
+        }
         if (status != null && STATUSES.contains(status)) {
             q.eq(ActivityEntity::getStatus, status);
         }
@@ -67,17 +74,27 @@ public class ActivityService {
         q.orderByDesc(ActivityEntity::getUpdatedAt);
         q.last("LIMIT " + size + " OFFSET " + Math.max(0, (page - 1) * size));
         List<ActivityEntity> entities = activityMapper.selectList(q);
+        // tab 计数与列表同口径：非全站管理员同样按归属过滤，避免计数泄露他人活动量
+        LambdaQueryWrapper<ActivityEntity> base = canManageAll
+                ? new LambdaQueryWrapper<>()
+                : new LambdaQueryWrapper<ActivityEntity>().eq(ActivityEntity::getCreatedBy, userId);
         Map<String, Long> counts = new HashMap<>();
         counts.put("all", total);
-        counts.put("draft", activityMapper.selectCount(new LambdaQueryWrapper<ActivityEntity>().eq(ActivityEntity::getStatus, "draft")));
-        counts.put("published", activityMapper.selectCount(new LambdaQueryWrapper<ActivityEntity>().eq(ActivityEntity::getStatus, "published")));
-        counts.put("closed", activityMapper.selectCount(new LambdaQueryWrapper<ActivityEntity>().eq(ActivityEntity::getStatus, "closed")));
-        return new ActivityPageResult(entities.stream().map(e -> ActivityListItemView.from(e, countRegistrations(e.getId()), null)).toList(),
-                total, page, size, counts);
+        counts.put("draft", activityMapper.selectCount(base.clone().eq(ActivityEntity::getStatus, "draft")));
+        counts.put("published", activityMapper.selectCount(base.clone().eq(ActivityEntity::getStatus, "published")));
+        counts.put("closed", activityMapper.selectCount(base.clone().eq(ActivityEntity::getStatus, "closed")));
+        // 批量填充创建者姓名（realName/handle/username 兜底），供管理端归属展示
+        Map<Long, String> creatorNames = loadCreatorNames(entities);
+        List<ActivityListItemView> items = entities.stream()
+                .map(e -> ActivityListItemView.from(e, countRegistrations(e.getId()), null,
+                        e.getCreatedBy() == null ? null : creatorNames.get(e.getCreatedBy())))
+                .toList();
+        return new ActivityPageResult(items, total, page, size, counts);
     }
 
-    public ActivityView getAdmin(String id) {
+    public ActivityView getAdmin(Long userId, boolean canManageAll, String id) {
         ActivityEntity e = requireActivity(id);
+        requireManage(userId, canManageAll, e);
         return ActivityView.from(e, countRegistrations(id), null, null, true);
     }
 
@@ -95,8 +112,9 @@ public class ActivityService {
     }
 
     @Transactional
-    public ActivityView update(Long userId, String id, Map<String, Object> payload) {
+    public ActivityView update(Long userId, boolean canManageAll, String id, Map<String, Object> payload) {
         ActivityEntity e = requireActivity(id);
+        requireManage(userId, canManageAll, e);
         applyEditableFields(e, payload, false);
         validateWindow(e);
         activityMapper.updateById(e);
@@ -104,29 +122,32 @@ public class ActivityService {
     }
 
     @Transactional
-    public void delete(String id) {
-        requireActivity(id);
+    public void delete(Long userId, boolean canManageAll, String id) {
+        ActivityEntity e = requireActivity(id);
+        requireManage(userId, canManageAll, e);
         activityMapper.deleteById(id);
     }
 
     @Transactional
-    public ActivityView publish(String id) {
+    public ActivityView publish(Long userId, boolean canManageAll, String id) {
         ActivityEntity e = requireActivity(id);
+        requireManage(userId, canManageAll, e);
         e.setStatus("published");
         activityMapper.updateById(e);
         return ActivityView.from(e, countRegistrations(id), null, null, true);
     }
 
     @Transactional
-    public ActivityView close(String id) {
+    public ActivityView close(Long userId, boolean canManageAll, String id) {
         ActivityEntity e = requireActivity(id);
+        requireManage(userId, canManageAll, e);
         e.setStatus("closed");
         activityMapper.updateById(e);
         return ActivityView.from(e, countRegistrations(id), null, null, true);
     }
 
-    public RegistrationPageResult listRegistrations(String activityId, String status, String keyword, Integer pageNo, Integer pageSize) {
-        requireActivity(activityId);
+    public RegistrationPageResult listRegistrations(Long userId, boolean canManageAll, String activityId, String status, String keyword, Integer pageNo, Integer pageSize) {
+        requireManage(userId, canManageAll, requireActivity(activityId));
         LambdaQueryWrapper<ActivityRegistrationEntity> q = new LambdaQueryWrapper<>();
         q.eq(ActivityRegistrationEntity::getActivityId, activityId);
         if (status != null && REG_STATUSES.contains(status)) {
@@ -147,27 +168,30 @@ public class ActivityService {
     }
 
     @Transactional
-    public ActivityRegistrationView review(String regId, String status, Long reviewerId) {
+    public ActivityRegistrationView review(Long userId, boolean canManageAll, String regId, String status) {
         if (!REG_STATUSES.contains(status) || "pending".equals(status)) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "非法的审核状态");
         }
         ActivityRegistrationEntity r = registrationMapper.selectById(regId);
         if (r == null) throw ApiException.notFound("报名记录不存在");
+        // 审核归属校验：管理员只能审核自己创建的活动下的报名
+        ActivityEntity act = activityMapper.selectById(r.getActivityId());
+        if (act == null) throw ApiException.notFound("活动不存在");
+        requireManage(userId, canManageAll, act);
         r.setStatus(status);
-        r.setReviewedBy(reviewerId);
+        r.setReviewedBy(userId);
         r.setReviewedAt(OffsetDateTime.now());
         registrationMapper.updateById(r);
         // 报名审核结果通知报名人（best-effort，不阻断审核主流程）
         try {
-            ActivityEntity act = activityMapper.selectById(r.getActivityId());
-            String actTitle = act != null && act.getTitle() != null ? act.getTitle() : "";
+            String actTitle = act.getTitle() != null ? act.getTitle() : "";
             boolean pass = "approved".equals(status);
             String title = "《" + actTitle + "》报名" + (pass ? "已通过" : "未通过");
             String body = pass
                     ? "你的活动报名已通过审核，请关注活动时间准时参加。"
                     : "你的活动报名未通过审核，可联系主办方了解原因。";
             notificationService.notify(r.getUserId(), "activity", title, body,
-                    "/activities/" + r.getActivityId(), "activity", r.getActivityId(), reviewerId);
+                    "/activities/" + r.getActivityId(), "activity", r.getActivityId(), userId);
         } catch (Exception ex) {
             log.warn("activity review notify failed regId={} userId={}: {}", regId, r.getUserId(), ex.getMessage());
         }
@@ -195,6 +219,10 @@ public class ActivityService {
         OffsetDateTime now = OffsetDateTime.now();
         LambdaQueryWrapper<ActivityEntity> q = new LambdaQueryWrapper<>();
         q.eq(ActivityEntity::getStatus, "published");
+        // 匿名用户仅可见公开/口令活动,私有活动不外泄
+        if (userId == null) {
+            q.in(ActivityEntity::getVisibility, "public", "password");
+        }
         if (phase != null && !"all".equals(phase)) {
             applyPhaseCondition(q, phase, now);
         }
@@ -241,6 +269,10 @@ public class ActivityService {
         ActivityEntity e = requireActivity(id);
         if (!"published".equals(e.getStatus())) {
             throw new ApiException(ErrorCode.FORBIDDEN, "活动未发布");
+        }
+        // 私有活动对匿名用户不可见(复用详情页 ResourceNotFound)
+        if (userId == null && "private".equals(e.getVisibility())) {
+            throw new ApiException(ErrorCode.NOT_FOUND, "活动不存在");
         }
         String myStatus = null;
         if (userId != null) {
@@ -374,6 +406,35 @@ public class ActivityService {
         ActivityEntity e = activityMapper.selectById(id);
         if (e == null) throw ApiException.notFound("活动不存在");
         return e;
+    }
+
+    /** 管理端归属校验：全站管理（super）放行；否则仅活动创建者本人可管理（admin own 域） */
+    private void requireManage(Long userId, boolean canManageAll, ActivityEntity e) {
+        if (userId == null) throw ApiException.unauthorized();
+        if (canManageAll) return;
+        if (e.getCreatedBy() == null || !e.getCreatedBy().equals(userId)) {
+            throw ApiException.forbidden("只能管理自己创建的活动");
+        }
+    }
+
+    /** 批量加载创建者显示名（单次 IN 查避免 N+1）；realName → handle → username → 用户ID 兜底 */
+    private Map<Long, String> loadCreatorNames(List<ActivityEntity> entities) {
+        if (entities.isEmpty()) return Map.of();
+        List<Long> ids = entities.stream().map(ActivityEntity::getCreatedBy)
+                .filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) return Map.of();
+        Map<Long, UserEntity> users = userMapper.selectBatchIds(ids).stream()
+                .collect(java.util.stream.Collectors.toMap(UserEntity::getId, u -> u, (a, b) -> a));
+        Map<Long, String> names = new HashMap<>();
+        for (Long id : ids) {
+            UserEntity u = users.get(id);
+            if (u == null) continue;
+            String name = u.getRealName();
+            if (name == null || name.isBlank()) name = u.getHandle();
+            if (name == null || name.isBlank()) name = u.getUsername();
+            names.put(id, name == null || name.isBlank() ? "用户" + id : name);
+        }
+        return names;
     }
 
     private int countRegistrations(String activityId) {

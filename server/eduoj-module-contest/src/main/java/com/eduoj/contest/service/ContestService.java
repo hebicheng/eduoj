@@ -157,9 +157,21 @@ public class ContestService {
     /** 在状态计数基础上补充"我参赛/进入过"的比赛数（my tab 统计） */
     private Map<String, Long> withMyCount(Map<String, Long> counts, Long userId) {
         if (userId == null) return counts;
-        Long my = contestRegistrationMapper.selectCount(Wrappers.lambdaQuery(ContestRegistrationEntity.class)
-                .eq(ContestRegistrationEntity::getUserId, userId));
-        counts.put("my", my == null ? 0L : my);
+        // 与 participated 列表完全同口径：按 contestId 去重（正式+虚拟对同一比赛最多 2 条记录），
+        // 且排除课程活动（origin 非空）与归档比赛——否则"已参赛 N 场"会用记录数导致虚高（如 11 场 vs 10 条）。
+        List<String> mineIds = contestRegistrationMapper.selectList(
+                        Wrappers.lambdaQuery(ContestRegistrationEntity.class)
+                                .eq(ContestRegistrationEntity::getUserId, userId))
+                .stream().map(ContestRegistrationEntity::getContestId).distinct().toList();
+        long my = 0;
+        if (!mineIds.isEmpty()) {
+            Long cnt = contestMapper.selectCount(Wrappers.lambdaQuery(ContestEntity.class)
+                    .isNull(ContestEntity::getOrigin)
+                    .ne(ContestEntity::getLifecycleStatus, "archived")
+                    .in(ContestEntity::getId, mineIds));
+            my = cnt == null ? 0 : cnt;
+        }
+        counts.put("my", my);
         return counts;
     }
 

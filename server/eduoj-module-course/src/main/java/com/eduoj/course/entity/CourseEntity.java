@@ -1,6 +1,8 @@
 package com.eduoj.course.entity;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
@@ -26,6 +28,7 @@ public class CourseEntity {
     /** draft | published | archived */
     private String status;
     /** 课程封面图 URL（COS course-cover 目录；可复用封面池中其他封面上传记录） */
+    @TableField(updateStrategy = FieldStrategy.IGNORED)
     private String coverUrl;
     /** 对学生隐藏（hidden=true 时学生端列表/详情不可见，管理端仍可见；与 archived 只读可见独立） */
     private Boolean hidden;

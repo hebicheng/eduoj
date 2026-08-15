@@ -331,7 +331,7 @@ const superNav: NavItem[] = [
 ];
 
 const activitySuperNav: NavItem[] = [
-  { label: '报名管理', path: '/super/activities', icon: CalendarCheck, capability: 'activity.manage.all' },
+  { label: '报名管理', path: '/super/activities', icon: CalendarCheck, capability: 'activity.manage.own' },
 ];
 
 function NavGroup({ label, items, user, route, allowAnonymous = false, roles }: { label: string; items: NavItem[]; user: User; route: string; allowAnonymous?: boolean; roles?: Role[] }) {
@@ -540,7 +540,7 @@ export function AppShell({
     if (diffDays < 7) return `${diffDays} 天前`;
     return d.toLocaleDateString('zh-CN');
   };
-  const anonymousStudentNav = studentNav.filter((item) => ['/problems', '/contests', '/ranking', '/submissions'].includes(item.path));
+  const anonymousStudentNav = studentNav.filter((item) => ['/problems', '/contests', '/ranking', '/submissions', '/activities'].includes(item.path));
   // 游客菜单补「课程」→ 全部课程浏览页（studentNav 课程项带 capability 被过滤；游客无 capability 概念）
   anonymousStudentNav.splice(2, 0, { label: '课程', path: '/courses/browse', icon: GraduationCap });
   return (

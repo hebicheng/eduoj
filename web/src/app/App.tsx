@@ -223,8 +223,14 @@ export function App() {
             : route.startsWith('/courses/browse')
               ? <CourseBrowsePage user={GUEST_USER} toast={toast} />
               : route.startsWith('/profile')
-                ? <ProfilePage user={GUEST_USER} toast={toast} />
-                : renderPage(route, GUEST_USER, toast);
+              ? <ProfilePage user={GUEST_USER} toast={toast} />
+              : route.startsWith('/activities/')
+                ? <ActivityDetailPage user={null} activityId={route.split('/')[2] ?? ''} toast={toast} />
+                : route.startsWith('/activities')
+                  ? <ActivitiesPage user={null} toast={toast} />
+                  : route.startsWith('/contests') && !route.startsWith('/contests/')
+                    ? <ContestsPage user={null} toast={toast} />
+                    : renderPage(route, GUEST_USER, toast);
       return (
         <>
           <AppShell
@@ -327,6 +333,7 @@ function canAccessAnonymously(route: string) {
   if (route.startsWith('/ranking')) return true;
   if (route.startsWith('/submissions')) return true;
   if (route.startsWith('/courses/browse')) return true; // 课程浏览列表（详情页保持需登录）
+  if (route.startsWith('/activities')) return true; // 活动中心(列表+详情)匿名可浏览,报名需登录
   if (route.startsWith('/profile')) return true; // 他人公开主页（KPI/提交/题解均为公开数据）
   return false;
 }
@@ -337,6 +344,7 @@ function anonymousPageMeta(route: string): PageMeta {
   if (route.startsWith('/ranking')) return { title: '排行榜', crumb: '学习' };
   if (route.startsWith('/submissions')) return { title: '提交中心', crumb: '学习' };
   if (route.startsWith('/courses/browse')) return { title: '课程', crumb: '学习' };
+  if (route.startsWith('/activities')) return { title: '活动报名', crumb: '学习' };
   if (route.startsWith('/profile')) return { title: '个人主页', crumb: '个人' };
   return { title: 'EduOJ', crumb: '学习' };
 }
@@ -463,7 +471,7 @@ function pageMeta(route: string): PageMeta {
   if (path.startsWith('/super/courses/') && path.split('/').length > 3) return { title: '课程管理', crumb: '超级管理员', capability: 'course.manage.all' };
   if (path.startsWith('/super/courses')) return { title: '全站课程', crumb: '超级管理员', capability: 'course.manage.all' };
   if (path.startsWith('/super/system')) return { title: '系统设置', crumb: '超级管理员', capability: 'system.config.manage' };
-  if (path.startsWith('/super/activities')) return { title: '活动管理', crumb: '超级管理员', capability: 'activity.manage.all' };
+  if (path.startsWith('/super/activities')) return { title: '活动管理', crumb: '超级管理员', capability: 'activity.manage.own' };
   if (path.startsWith('/activities')) return { title: '活动报名', crumb: '学习', capability: 'activity.list.public' };
   return { title: '工作台', crumb: '学习' };
 }

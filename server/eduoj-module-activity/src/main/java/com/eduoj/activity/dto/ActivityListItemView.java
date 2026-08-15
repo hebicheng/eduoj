@@ -31,8 +31,16 @@ public class ActivityListItemView {
     private Integer bannerWeight;
     private Boolean bannerEnabled;
     private String createdAt;
+    /** 创建者 id(管理端归属展示) */
+    private Long createdBy;
+    /** 创建者姓名(管理端归属展示;realName/handle/username 兜底) */
+    private String createdByName;
 
     public static ActivityListItemView from(ActivityEntity e, int registrationCount, String phase) {
+        return from(e, registrationCount, phase, null);
+    }
+
+    public static ActivityListItemView from(ActivityEntity e, int registrationCount, String phase, String createdByName) {
         return ActivityListItemView.builder()
                 .id(e.getId())
                 .slug(e.getSlug())
@@ -54,6 +62,8 @@ public class ActivityListItemView {
                 .bannerWeight(e.getBannerWeight())
                 .bannerEnabled(Boolean.TRUE.equals(e.getBannerEnabled()))
                 .createdAt(ActivityView.toIso(e.getCreatedAt()))
+                .createdBy(e.getCreatedBy())
+                .createdByName(createdByName)
                 .build();
     }
 

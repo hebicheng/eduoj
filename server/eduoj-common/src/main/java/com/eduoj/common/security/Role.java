@@ -50,12 +50,13 @@ public enum Role {
                     Capability.CONTEST_CREATE_OWN, Capability.CONTEST_UPDATE_OWN,
                     Capability.CONTEST_DELETE_OWN, Capability.CONTEST_FREEZE_OWN,
                     Capability.CONTEST_EXPORT_OWN,
-                    // 活动报名管理(超管+管理员共管;SUPER 经 union(defaultCapabilities(ADMIN)) 自动继承)
-                    Capability.ACTIVITY_MANAGE_ALL));
+                    // 活动报名管理:管理员仅管理自己创建的活动(own);全站管理权 manage.all 仅在 SUPER
+                    Capability.ACTIVITY_MANAGE_OWN));
             case SUPER -> union(defaultCapabilities(ADMIN), Set.of(
                     Capability.PROBLEM_REVIEW_PUBLIC, Capability.PROBLEM_MANAGE_ALL,
                     Capability.CONTEST_MANAGE_ALL, Capability.COURSE_MANAGE_ALL,
                     Capability.EXAM_MANAGE_ALL,
+                    Capability.ACTIVITY_MANAGE_ALL,
                     // 用户管理权仅在超级管理员（USER_LIST_ALL 等），管理员无（与前端 policy.ts 一致）
                     Capability.USER_LIST_ALL, Capability.USER_CREATE_ALL,
                     Capability.USER_UPDATE_ALL, Capability.USER_DISABLE_ALL,

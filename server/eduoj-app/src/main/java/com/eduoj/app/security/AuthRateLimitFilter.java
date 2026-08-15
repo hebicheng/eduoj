@@ -1,5 +1,6 @@
 package com.eduoj.app.security;
 
+import com.eduoj.contest.service.TrustedClientIpResolver;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -16,7 +17,6 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * 认证类接口的 IP 维度限流（暴力破解 / 批量注册 / 重置邮件轰炸防护）。
@@ -34,6 +34,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
 
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
+    private final TrustedClientIpResolver clientIpResolver;
 
     private static final int WINDOW_SECONDS = 60;
     private static final Map<String, Integer> LIMITS = Map.of(
@@ -77,13 +78,13 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
     }
 
+    /**
+     * 客户端 IP：经 TrustedClientIpResolver 恢复真实 IP——
+     * 仅当 TCP 对端在 eduoj.security.trusted-proxy-cidrs 中时才信任 Forwarded/XFF，
+     * 否则直接使用 remoteAddr，防止攻击者伪造 X-Forwarded-For 逐个换 IP 绕过限流。
+     */
     private String clientIp(HttpServletRequest request) {
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            int comma = xff.indexOf(',');
-            return (comma > 0 ? xff.substring(0, comma) : xff).trim();
-        }
-        String ip = request.getRemoteAddr();
+        String ip = clientIpResolver.resolve(request);
         return (ip == null || ip.isBlank()) ? "unknown" : ip;
     }
 }

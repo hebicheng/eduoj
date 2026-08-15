@@ -1,5 +1,6 @@
 package com.eduoj.activity.entity;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
@@ -19,8 +20,10 @@ public class ActivityEntity {
     private String tagline;
     private String description;
     /** 活动图/封面(COS url 或 key;v1 复用 course-cover 上传通道) */
+    @TableField(updateStrategy = FieldStrategy.IGNORED)
     private String coverKey;
     /** 轮播大图(可选) */
+    @TableField(updateStrategy = FieldStrategy.IGNORED)
     private String posterKey;
     private String category;
     private String visibility;

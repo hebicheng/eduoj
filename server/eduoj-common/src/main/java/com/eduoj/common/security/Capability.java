@@ -85,5 +85,8 @@ public final class Capability {
 
     // activity / 报名(活动报名管理,独立业务,与比赛参赛解耦)
     public static final String ACTIVITY_LIST_PUBLIC = "activity.list.public";
+    /** 管理自己创建的活动(admin;super 经 manage.all 兜底) */
+    public static final String ACTIVITY_MANAGE_OWN = "activity.manage.own";
+    /** 管理全站活动(仅 super) */
     public static final String ACTIVITY_MANAGE_ALL = "activity.manage.all";
 }

@@ -1,5 +1,5 @@
 import type { User } from '../types';
-import { http } from '../api/http';
+import { ApiError, http } from '../api/http';
 import { clearToken, getToken, setToken } from './token';
 
 interface LoginResponse {
@@ -23,13 +23,27 @@ async function logout(): Promise<void> {
   }
 }
 
-/** GET /api/auth/me —— 刷新页面后用本地 token 换取当前登录用户，没有 token 或 token 失效时返回 null */
-async function me(): Promise<User | null> {
+/**
+ * GET /api/auth/me —— 刷新页面后用本地 token 换取当前登录用户。
+ * - 无 token：返回 null（未登录）。
+ * - 后端明确 401（token 失效）：清本地 token，返回 null。
+ * - 网络错误 / 超时等瞬时失败：保留 token，仅返回 null，避免硬刷新时 MSW Service Worker
+ *   重注册等瞬态异常误杀会话；并自动重试一次以在 SW 就绪后恢复。
+ */
+async function me(retry = true): Promise<User | null> {
   if (!getToken()) return null;
   try {
     return await http.get<User>('/api/auth/me');
-  } catch {
-    clearToken();
+  } catch (error) {
+    // 仅"token 确实失效"才清本地登录态；瞬时失败一律保留 token 以便重试恢复。
+    if (error instanceof ApiError && error.status === 401) {
+      clearToken();
+      return null;
+    }
+    if (retry) {
+      await new Promise((resolve) => window.setTimeout(resolve, 400));
+      return me(false);
+    }
     return null;
   }
 }

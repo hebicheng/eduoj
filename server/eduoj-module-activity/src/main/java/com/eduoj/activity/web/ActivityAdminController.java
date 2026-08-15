@@ -22,8 +22,9 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.Map;
 
 /**
- * 活动报名管理端(超管+管理员共管,requireCapability activity.manage.all)。
+ * 活动报名管理端(管理员仅管理自己创建的活动,超管管理全站)。
  * 独立成类挂 /api/admin/activities,避免与用户端 /api/activities 路由错位(见 docs/18 T1)。
+ * 归属隔离在 Service 层 requireManage(userId, canManageAll, activity) 统一裁决。
  */
 @RestController
 @RequiredArgsConstructor
@@ -38,47 +39,48 @@ public class ActivityAdminController {
                                                                 @RequestParam(required = false) String keyword,
                                                                 @RequestParam(required = false) Integer pageNo,
                                                                 @RequestParam(required = false) Integer pageSize) {
-        SecurityChecks.requireCapability(me, Capability.ACTIVITY_MANAGE_ALL);
-        return ApiResponse.ok(activityService.listAdmin(status, keyword, pageNo, pageSize));
+        requireManage(me);
+        return ApiResponse.ok(activityService.listAdmin(me.userId(), canManageAll(me), status, keyword, pageNo, pageSize));
     }
 
     @PostMapping
     public ApiResponse<ActivityView> create(@AuthenticationPrincipal AuthPrincipal me,
                                             @RequestBody(required = false) Map<String, Object> payload) {
-        SecurityChecks.requireCapability(me, Capability.ACTIVITY_MANAGE_ALL);
+        requireManage(me);
         return ApiResponse.ok(activityService.create(me.userId(), payload == null ? new java.util.HashMap<>() : payload));
     }
 
     @GetMapping("/{id}")
     public ApiResponse<ActivityView> get(@AuthenticationPrincipal AuthPrincipal me, @PathVariable String id) {
-        SecurityChecks.requireCapability(me, Capability.ACTIVITY_MANAGE_ALL);
-        return ApiResponse.ok(activityService.getAdmin(id));
+        requireManage(me);
+        return ApiResponse.ok(activityService.getAdmin(me.userId(), canManageAll(me), id));
     }
 
     @PatchMapping("/{id}")
     public ApiResponse<ActivityView> update(@AuthenticationPrincipal AuthPrincipal me, @PathVariable String id,
                                             @RequestBody(required = false) Map<String, Object> payload) {
-        SecurityChecks.requireCapability(me, Capability.ACTIVITY_MANAGE_ALL);
-        return ApiResponse.ok(activityService.update(me.userId(), id, payload == null ? new java.util.HashMap<>() : payload));
+        requireManage(me);
+        return ApiResponse.ok(activityService.update(me.userId(), canManageAll(me), id,
+                payload == null ? new java.util.HashMap<>() : payload));
     }
 
     @DeleteMapping("/{id}")
     public ApiResponse<Boolean> delete(@AuthenticationPrincipal AuthPrincipal me, @PathVariable String id) {
-        SecurityChecks.requireCapability(me, Capability.ACTIVITY_MANAGE_ALL);
-        activityService.delete(id);
+        requireManage(me);
+        activityService.delete(me.userId(), canManageAll(me), id);
         return ApiResponse.okTrue();
     }
 
     @PostMapping("/{id}/publish")
     public ApiResponse<ActivityView> publish(@AuthenticationPrincipal AuthPrincipal me, @PathVariable String id) {
-        SecurityChecks.requireCapability(me, Capability.ACTIVITY_MANAGE_ALL);
-        return ApiResponse.ok(activityService.publish(id));
+        requireManage(me);
+        return ApiResponse.ok(activityService.publish(me.userId(), canManageAll(me), id));
     }
 
     @PostMapping("/{id}/close")
     public ApiResponse<ActivityView> close(@AuthenticationPrincipal AuthPrincipal me, @PathVariable String id) {
-        SecurityChecks.requireCapability(me, Capability.ACTIVITY_MANAGE_ALL);
-        return ApiResponse.ok(activityService.close(id));
+        requireManage(me);
+        return ApiResponse.ok(activityService.close(me.userId(), canManageAll(me), id));
     }
 
     @GetMapping("/{id}/registrations")
@@ -88,17 +90,26 @@ public class ActivityAdminController {
                                                                             @RequestParam(required = false) String keyword,
                                                                             @RequestParam(required = false) Integer pageNo,
                                                                             @RequestParam(required = false) Integer pageSize) {
-        SecurityChecks.requireCapability(me, Capability.ACTIVITY_MANAGE_ALL);
-        return ApiResponse.ok(activityService.listRegistrations(id, status, keyword, pageNo, pageSize));
+        requireManage(me);
+        return ApiResponse.ok(activityService.listRegistrations(me.userId(), canManageAll(me), id, status, keyword, pageNo, pageSize));
     }
 
     @PostMapping("/registrations/{rid}/review")
     public ApiResponse<ActivityRegistrationView> review(@AuthenticationPrincipal AuthPrincipal me,
                                                         @PathVariable String rid,
                                                         @RequestBody Map<String, Object> payload) {
-        SecurityChecks.requireCapability(me, Capability.ACTIVITY_MANAGE_ALL);
+        requireManage(me);
         Object statusObj = payload == null ? null : payload.get("status");
         if (statusObj == null) throw new com.eduoj.common.error.ApiException(com.eduoj.common.error.ErrorCode.VALIDATION_FAILED, "缺少 status");
-        return ApiResponse.ok(activityService.review(rid, String.valueOf(statusObj), me.userId()));
+        return ApiResponse.ok(activityService.review(me.userId(), canManageAll(me), rid, String.valueOf(statusObj)));
+    }
+
+    /** 管理入口能力门槛：至少 activity.manage.own（admin 与 super 均可）；全站权由 canManageAll 决定 */
+    private static void requireManage(AuthPrincipal me) {
+        SecurityChecks.requireCapability(me, Capability.ACTIVITY_MANAGE_OWN);
+    }
+
+    private static boolean canManageAll(AuthPrincipal me) {
+        return me != null && me.can(Capability.ACTIVITY_MANAGE_ALL);
     }
 }

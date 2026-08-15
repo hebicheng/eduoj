@@ -4,6 +4,7 @@ import {
   Clock,
   Loader2,
   Lock,
+  LogIn,
   MapPin,
   Users,
   XCircle,
@@ -12,6 +13,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ApiError, api, isNotFoundError } from '../../shared/api';
 import { Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, RichText, Select } from '../../shared/ui';
 import { ResourceNotFound } from '../../shared/components/ResourceNotFound';
+import { navigate } from '../../shared/lib/router';
 import type { Activity, ActivityFormField, ActivityRegStatus, User } from '../../shared/types';
 import {
   activityModeMeta,
@@ -122,6 +124,21 @@ function RegistrationPanel({ activity, user, toast, onChanged }: { activity: Act
 
   const phase = activity.phase;
   const open = phase === 'open';
+
+  // 未登录：渲染登录门,不展示报名表单(报名需登录)
+  if (!user) {
+    return (
+      <Card className="card-pad">
+        <div className="lbl mb-12">报名</div>
+        <EmptyState
+          icon={<Lock />}
+          title="登录后即可报名"
+          detail="该活动报名需要登录账号，登录后填写信息并提交。"
+        />
+        <Button className="btn-primary btn-block btn-lg mt-16" icon={<LogIn />} onClick={() => navigate('/login', { replace: true })}>前往登录</Button>
+      </Card>
+    );
+  }
 
   const canCancel = myStatus === 'pending' || myStatus === 'approved';
 

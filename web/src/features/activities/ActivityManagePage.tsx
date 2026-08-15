@@ -106,14 +106,15 @@ export function ActivityManagePage({ user, toast }: { user: User | null; toast: 
               <th>报名窗</th>
               <th>报名 / 名额</th>
               <th className="col-center">可见性</th>
+              <th>创建者</th>
               <th className="row-actions">操作</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={6}><div className="py-24 center muted t-sm">加载中…</div></td></tr>
+              <tr><td colSpan={7}><div className="py-24 center muted t-sm">加载中…</div></td></tr>
             ) : items.length === 0 ? (
-              <tr><td colSpan={6}><div className="py-24"><EmptyNoActivity onNew={() => { location.href = '/super/activities/new'; }} /></div></td></tr>
+              <tr><td colSpan={7}><div className="py-24"><EmptyNoActivity onNew={() => { location.href = '/super/activities/new'; }} /></div></td></tr>
             ) : items.map((a) => (
               <ActivityRow
                 key={a.id}
@@ -170,6 +171,7 @@ function ActivityRow({ activity, onPublish, onClose, onDelete }: {
       <td className="mono t-sm">{formatActivityPeriod(activity.startAt, activity.endAt)}</td>
       <td className="mono t-sm">{activity.registrationCount ?? 0}{activity.capacity != null ? ` / ${activity.capacity}` : ' / ∞'}</td>
       <td className="col-center"><span className={`badge ${visMeta.tone}`}>{activity.visibility === 'public' ? <Globe /> : <Lock />}{visMeta.label || activity.visibility || '—'}</span></td>
+      <td className="t-sm">{activity.createdByName || (activity.createdBy ? `用户${activity.createdBy}` : '—')}</td>
       <td className="row-actions">
         <a className="btn btn-sm btn-ghost" href={`/super/activities/${activity.id}/edit`}>编辑</a>
         <a className="btn btn-sm btn-ghost" href={`/super/activities/${activity.id}/registrations`}><Users />报名</a>

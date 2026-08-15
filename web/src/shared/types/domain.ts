@@ -77,6 +77,7 @@ export type Capability =
   | 'audit.read.all'
   | 'backup.manage'
   | 'activity.list.public'
+  | 'activity.manage.own'
   | 'activity.manage.all';
 
 export interface User {
@@ -632,6 +633,10 @@ export interface ActivityListItem {
   bannerWeight?: number;
   bannerEnabled?: boolean;
   createdAt?: string;
+  /** 创建者 id(管理端归属展示) */
+  createdBy?: string;
+  /** 创建者姓名(管理端归属展示) */
+  createdByName?: string;
 }
 
 export interface ActivityMember {

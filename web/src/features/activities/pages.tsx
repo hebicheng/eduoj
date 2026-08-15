@@ -50,7 +50,9 @@ export function ActivitiesPage({ user, toast }: { user: User | null; toast: Toas
         </div>
         <div className="sp" />
         <div className="segmented tab-hscroll">
-          {(['all', 'open', 'upcoming', 'ended', 'mine'] as const).map((key) => {
+          {(['all', 'open', 'upcoming', 'ended', 'mine'] as const)
+            .filter((key) => key !== 'mine' || user)
+            .map((key) => {
             const label = { all: '全部', open: '报名中', upcoming: '即将开始', ended: '已结束', mine: '我的' }[key];
             return <button key={key} className={filter === key ? 'active' : ''} onClick={() => setFilter(key)}>{label}</button>;
           })}
@@ -92,7 +94,7 @@ function ActivityCard({ activity }: { activity: ActivityListItem }) {
     <a className="act-card" href={`/activities/${activity.id}`}>
       <div className="act-card-cover">
         <ActivityThumb activity={activity} className="act-card-cover-img" />
-        <span className={`act-card-chip ${phaseMeta.tone}`}>{phaseMeta.label}</span>
+        <span className={`act-card-chip tone-${phaseMeta.tone}`}>{phaseMeta.label}</span>
         <span className="act-card-mode"><Users size={12} />{modeMeta.label}</span>
       </div>
       <div className="act-card-body">

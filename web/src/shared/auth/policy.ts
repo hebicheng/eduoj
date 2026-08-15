@@ -25,7 +25,7 @@ const roleCapabilities: Record<Role, Capability[]> = {
     'problem.list.public', 'problem.read.public', 'problem.submit', 'problem.run', 'problem.create.own', 'problem.update.own', 'problem.delete.own', 'problem.publish.own', 'problem.testcase.manage.own',
     'contest.list.public', 'contest.register', 'contest.enter', 'contest.submit', 'contest.standing.read', 'contest.virtual.join',
     'contest.create.own', 'contest.update.own', 'contest.delete.own', 'contest.freeze.own', 'contest.export.own',
-    'activity.list.public', 'activity.manage.all',
+    'activity.list.public', 'activity.manage.own',
   ],
   super: [
     'auth.login', 'auth.logout', 'profile.read.own', 'profile.update.own', 'notification.read', 'search.global',
@@ -34,7 +34,7 @@ const roleCapabilities: Record<Role, Capability[]> = {
     'course.read.joined', 'course.create.own', 'course.update.own', 'course.student.list.own', 'course.student.import.own', 'course.student.remove.own', 'course.analytics.read.own', 'course.manage.all',
     'homework.read.joined', 'homework.submit', 'homework.create.own', 'homework.update.own', 'homework.publish.own', 'homework.grade.own', 'homework.export.own', 'plagiarism.run.own', 'plagiarism.resolve.own',
     'user.list.course', 'user.create.course', 'user.reset.course', 'user.list.all', 'user.create.all', 'user.update.all', 'user.disable.all', 'role.assign', 'system.config.manage', 'judge.node.manage', 'audit.read.all', 'backup.manage',
-    'activity.list.public', 'activity.manage.all',
+    'activity.list.public', 'activity.manage.own', 'activity.manage.all',
   ],
 };
 
