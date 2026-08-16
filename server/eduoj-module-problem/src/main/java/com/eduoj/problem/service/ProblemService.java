@@ -30,15 +30,7 @@ import java.io.IOException;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.stream.Collectors;
 
 /**
@@ -73,7 +65,8 @@ public class ProblemService {
                           ContestProblemScoreSyncService contestProblemScoreSyncService,
                           TagService tagService,
                           com.eduoj.infra.notification.service.NotificationService notificationService,
-                          com.eduoj.favorite.service.FavoriteService favoriteService) {
+                          com.eduoj.favorite.service.FavoriteService favoriteService,
+                          org.springframework.jdbc.core.JdbcTemplate jdbcTemplate) {
         this.problemMapper = problemMapper;
         this.testcaseBinder = testcaseBinder;
         this.judgerClient = judgerClient;
@@ -85,7 +78,10 @@ public class ProblemService {
         this.tagService = tagService;
         this.notificationService = notificationService;
         this.favoriteService = favoriteService;
+        this.jdbcTemplate = jdbcTemplate;
     }
+
+    private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     /** 题库列表。query 参数对齐前端 ProblemQuery:owner/status/type/difficulty/tag/source/search/assetScope/ownerType/reviewStatus/pageNo/pageSize。
      *  管理端路径（无 solved/tried/todo 内存状态过滤）走 DB 层分页（业界最佳：LIMIT/OFFSET + total），
@@ -94,17 +90,28 @@ public class ProblemService {
         LambdaQueryWrapper<ProblemEntity> w = new LambdaQueryWrapper<>();
         String owner = query.get("owner");
         String manageScope = normalizeManageScope(query.get("manageScope"));
+        // 管理端「比赛题目/课程题目」tab：contextType=contest(比赛) | course(课程=homework/exam)，null 表示常规题库(asset)
+        String contextType = normalizeContextScope(query.get("contextType"));
+        boolean contextScope = contextType != null;
         if ("mine".equals(owner)) {
             w.eq(ProblemEntity::getOwnerId, userId);
-            if (manageScope != null) {
-                w.eq(ProblemEntity::getOwnerType, manageScope);
+            if (contextScope) {
+                applyContextTypeFilter(w, contextType);
+            } else {
+                w.eq(ProblemEntity::getKind, "asset");
+                if (manageScope != null) {
+                    w.eq(ProblemEntity::getOwnerType, manageScope);
+                }
             }
-            w.eq(ProblemEntity::getKind, "asset");
         } else if ("all".equals(owner)) {
             if (!canManageAll) throw ApiException.forbidden();
-            w.eq(ProblemEntity::getKind, "asset");
-            if (manageScope != null) {
-                w.eq(ProblemEntity::getOwnerType, manageScope);
+            if (contextScope) {
+                applyContextTypeFilter(w, contextType);
+            } else {
+                w.eq(ProblemEntity::getKind, "asset");
+                if (manageScope != null) {
+                    w.eq(ProblemEntity::getOwnerType, manageScope);
+                }
             }
         } else {
             // 学生端题库:只看已发布的公开题
@@ -165,6 +172,7 @@ public class ProblemService {
             filtered = views;
         }
         enrichOwnerDisplay(filtered);
+        enrichContextSource(filtered);
         decorateReferenceCounts(filtered);
         if (userId != null && !filtered.isEmpty()) {
             Set<String> favIds = favoriteService.favoritedIds(userId, "problem",
@@ -259,6 +267,20 @@ public class ProblemService {
         counts.putIfAbsent("readyForReview", 0L);
         counts.putIfAbsent("ref.high", 0L);
         counts.put("total", (long) rows.size());
+        // 管理端「比赛题目/课程题目」tab 计数（kind=context，比赛/课程靠 contests.origin 区分）
+        if ("mine".equals(owner) || "all".equals(owner)) {
+            LambdaQueryWrapper<ProblemEntity> cw = new LambdaQueryWrapper<>();
+            if ("mine".equals(owner) && userId != null) cw.eq(ProblemEntity::getOwnerId, userId);
+            cw.eq(ProblemEntity::getKind, "context").select(ProblemEntity::getSourceContextId);
+            Set<String> courseIds = courseActivityIds();
+            long contest = 0, course = 0;
+            for (ProblemEntity row : problemMapper.selectList(cw)) {
+                if (courseIds.contains(row.getSourceContextId())) course++;
+                else contest++;
+            }
+            counts.put("context.contest", contest);
+            counts.put("context.course", course);
+        }
         return counts;
     }
 
@@ -353,6 +375,45 @@ public class ProblemService {
                         .build())
                 .byKnowledge(byKnowledgeList)
                 .build();
+    }
+
+    /** 管理端 context tab 归一：contest(比赛) | course(课程=homework/exam) | null(常规题库) */
+    private String normalizeContextScope(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String v = raw.trim().toLowerCase(Locale.ROOT);
+        return "contest".equals(v) || "course".equals(v) ? v : null;
+    }
+
+    /** 课程活动（作业/考试）的活动 id：context 题 sourceContextType 恒为 "contest"（课程建题复用比赛引擎），
+     *  比赛题与课程题只能靠 contests.origin='course' 区分。 */
+    private Set<String> courseActivityIds() {
+        try {
+            List<String> ids = jdbcTemplate.queryForList(
+                    "SELECT id::text FROM contests WHERE origin = 'course'", String.class);
+            return ids.isEmpty() ? Set.of() : new HashSet<>(ids);
+        } catch (Exception ex) {
+            return Set.of();
+        }
+    }
+
+    /** context 题过滤：kind=context + 按比赛/课程区分（sourceContextType 恒为 contest，靠 contests.origin 区分） */
+    private void applyContextTypeFilter(LambdaQueryWrapper<ProblemEntity> w, String contextType) {
+        w.eq(ProblemEntity::getKind, "context");
+        Set<String> courseIds = courseActivityIds();
+        if ("course".equals(contextType)) {
+            // 课程题：sourceContextId 属于课程活动（作业/考试）
+            if (courseIds.isEmpty()) {
+                w.apply("1 = 0");
+            } else {
+                w.in(ProblemEntity::getSourceContextId, courseIds);
+            }
+        } else {
+            // 比赛题：sourceContextType='contest' 且非课程活动
+            w.eq(ProblemEntity::getSourceContextType, "contest");
+            if (!courseIds.isEmpty()) {
+                w.notIn(ProblemEntity::getSourceContextId, courseIds);
+            }
+        }
     }
 
     private void applyFilters(LambdaQueryWrapper<ProblemEntity> w, java.util.Map<String, String> q) {
@@ -645,6 +706,65 @@ public class ProblemService {
         ProblemView view = ProblemView.from(p);
         decorateTags(view, p, userId, canManageAll);
         enrichOwnerDisplay(view);
+        return view;
+    }
+
+    /**
+     * 比赛/课程题（kind=context）复制到我的题库（kind=asset）。
+     * 仅题目作者本人或管理员可操作；复制后归属当前用户、归属域由 manageScope 决定，
+     * 清空 context 关联字段（sourceContextType/sourceContextId），成为独立题库题（originProblemId 溯源）。
+     */
+    public ProblemView copyContextToAsset(Long userId, List<String> roles, boolean canManageAll,
+                                          Integer problemId, String manageScope) {
+        ProblemEntity src = problemMapper.selectById(problemId);
+        if (src == null || !"context".equals(src.getKind())) {
+            throw ApiException.notFound("题目不存在");
+        }
+        boolean own = src.getOwnerId() != null && src.getOwnerId().equals(userId);
+        if (!own && !canManageAll) {
+            throw ApiException.forbidden("仅题目作者可复制到我的题库");
+        }
+        String ownerType = resolveOwnerTypeForCreate(roles, manageScope);
+        ProblemEntity clone = new ProblemEntity();
+        clone.setTitle(src.getTitle());
+        clone.setType(src.getType());
+        clone.setDifficulty(src.getDifficulty());
+        clone.setKind("asset");
+        clone.setOwnerType(ownerType);
+        clone.setOwnerId(userId);
+        clone.setAssetScope("personal");
+        clone.setStatus("draft");
+        clone.setReviewStatus("none");
+        clone.setVisibility(resolveVisibility("asset", ownerType, "personal", null, null));
+        clone.setCreatorId(userId);
+        clone.setOriginProblemId(src.getId());
+        clone.setSourceContextType(null);
+        clone.setSourceContextId(null);
+        clone.setTagIds(src.getTagIds() == null ? List.of() : new ArrayList<>(src.getTagIds()));
+        clone.setKnowledgeTag(src.getKnowledgeTag());
+        clone.setSource(src.getSource());
+        clone.setPracticeMode(src.getPracticeMode());
+        clone.setStatement(src.getStatement());
+        clone.setInputDescription(src.getInputDescription());
+        clone.setOutputDescription(src.getOutputDescription());
+        clone.setSampleInput(src.getSampleInput());
+        clone.setSampleOutput(src.getSampleOutput());
+        clone.setSamples(src.getSamples() == null ? List.of() : new ArrayList<>(src.getSamples()));
+        clone.setConstraints(src.getConstraints());
+        clone.setTimeLimitMs(src.getTimeLimitMs());
+        clone.setMemoryLimitMb(src.getMemoryLimitMb());
+        clone.setTestcaseVersion(src.getTestcaseVersion());
+        clone.setJudgeConfig(src.getJudgeConfig() == null ? new HashMap<>() : new HashMap<>(src.getJudgeConfig()));
+        clone.setHints(src.getHints() == null ? List.of() : new ArrayList<>(src.getHints()));
+        clone.setBlankScore(src.getBlankScore());
+        clone.setTestcaseId(src.getTestcaseId());
+        clone.setSubmissionCount(0);
+        clone.setAcceptedCount(0);
+        clone.setReferenceCount(0);
+        clone.setRejudgeVersion(0);
+        problemMapper.insert(clone);
+        ProblemView view = ProblemView.from(clone);
+        decorateTags(view, clone, userId, canManageAll);
         return view;
     }
 
@@ -1388,6 +1508,55 @@ public class ProblemService {
     private void enrichOwnerDisplay(ProblemView view) {
         if (view == null) return;
         enrichOwnerDisplay(List.of(view));
+    }
+
+    /**
+     * 管理端 context 题补充来源信息：原比赛/课程活动标题（sourceTitle），
+     * 课程题额外补跳转所需 courseId/assignmentId（assignments.activity_id 关联课程活动）。
+     */
+    private void enrichContextSource(List<ProblemView> views) {
+        if (views == null || views.isEmpty()) return;
+        List<ProblemView> ctx = views.stream().filter(v -> "context".equals(v.getKind())).toList();
+        if (ctx.isEmpty()) return;
+        List<String> contextIds = ctx.stream().map(ProblemView::getSourceContextId)
+                .filter(Objects::nonNull).distinct().toList();
+        if (contextIds.isEmpty()) return;
+        Map<String, String[]> byId = new HashMap<>(); // id -> [title, origin]
+        try {
+            jdbcTemplate.query("SELECT id::text, title, origin FROM contests WHERE id IN ("
+                            + String.join(",", Collections.nCopies(contextIds.size(), "?")) + ")",
+                    (org.springframework.jdbc.core.RowCallbackHandler) rs ->
+                            byId.put(rs.getString(1), new String[]{rs.getString(2), rs.getString(3)}),
+                    contextIds.toArray());
+        } catch (Exception ignored) {
+            // 来源表不可达时仅缺标题，不影响列表
+        }
+        Set<String> courseActivityIds = byId.entrySet().stream()
+                .filter(e -> "course".equals(e.getValue()[1]))
+                .map(Map.Entry::getKey)
+                .collect(Collectors.toSet());
+        Map<String, String[]> assignByActivity = new HashMap<>(); // activityId -> [assignmentId, courseId]
+        if (!courseActivityIds.isEmpty()) {
+            try {
+                jdbcTemplate.query("SELECT id::text, course_id::text, activity_id FROM assignments WHERE activity_id IN ("
+                                + String.join(",", Collections.nCopies(courseActivityIds.size(), "?")) + ")",
+                        (org.springframework.jdbc.core.RowCallbackHandler) rs ->
+                                assignByActivity.put(rs.getString(3), new String[]{rs.getString(1), rs.getString(2)}),
+                        courseActivityIds.toArray());
+            } catch (Exception ignored) {
+            }
+        }
+        for (ProblemView v : ctx) {
+            String cid = v.getSourceContextId();
+            if (cid == null) continue;
+            String[] src = byId.get(cid);
+            if (src != null && src[0] != null) v.setSourceTitle(src[0]);
+            String[] a = assignByActivity.get(cid);
+            if (a != null) {
+                v.setSourceAssignmentId(a[0]);
+                v.setSourceCourseId(a[1]);
+            }
+        }
     }
 
     private Long parseLong(String raw) {

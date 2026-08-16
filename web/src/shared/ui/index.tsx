@@ -312,12 +312,12 @@ const studentNav: NavItem[] = [
 ];
 
 const teacherNav: NavItem[] = [
-  { label: '我的题目', path: '/teacher/problems', icon: FileText, capability: 'problem.course.create' },
+  { label: '教师题目', path: '/teacher/problems', icon: FileText, capability: 'problem.course.create' },
   { label: '我的课程', path: '/teacher/courses', icon: GraduationCap, capability: 'course.create.own' },
 ];
 
 const adminNav: NavItem[] = [
-  { label: '我的题目', path: '/admin/problems', icon: FileText, capability: 'problem.create.own' },
+  { label: '管理员题目', path: '/admin/problems', icon: FileText, capability: 'problem.create.own' },
   { label: '我的比赛', path: '/admin/contests', icon: Trophy, capability: 'contest.create.own' },
 ];
 

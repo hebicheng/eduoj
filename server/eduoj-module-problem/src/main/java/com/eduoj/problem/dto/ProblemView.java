@@ -40,6 +40,10 @@ public class ProblemView {
     private Integer originProblemId;
     private String sourceContextType;
     private String sourceContextId;
+    /** context 题来源展示：原比赛/课程活动标题；课程题附带跳转所需 courseId/assignmentId（由列表接口批量补充） */
+    private String sourceTitle;
+    private String sourceCourseId;
+    private String sourceAssignmentId;
     private Integer referenceCount;
     private List<String> tags;
     private String source;

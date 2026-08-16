@@ -117,6 +117,21 @@ public class ProblemController {
                 payload == null ? new HashMap<>() : payload));
     }
 
+    /**
+     * 比赛/课程题复制到我的题库（context → asset）。需登录；仅题目作者或管理员可操作。
+     * body 可选 manageScope（teacher/admin，决定复制归属域）。
+     */
+    @PostMapping("/{id}/copy-to-asset")
+    public ApiResponse<ProblemView> copyToAsset(@AuthenticationPrincipal AuthPrincipal me,
+                                                @PathVariable("id") String idRaw,
+                                                @RequestBody(required = false) Map<String, Object> body) {
+        if (me == null) throw ApiException.unauthorized();
+        String manageScope = body != null && body.get("manageScope") instanceof String s ? s : null;
+        return ApiResponse.ok(problemService.copyContextToAsset(
+                me.userId(), me.roles(), me.can(Capability.PROBLEM_MANAGE_ALL),
+                ProblemIds.require(idRaw), manageScope));
+    }
+
     @PatchMapping("/{id}")
     public ApiResponse<ProblemView> update(@AuthenticationPrincipal AuthPrincipal me, @PathVariable("id") String idRaw,
                                            @RequestBody Map<String, Object> patch) {

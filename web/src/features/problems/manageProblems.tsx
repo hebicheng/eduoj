@@ -1,4 +1,4 @@
-import { Eye, EyeOff, FileText, Layers, Link2, Plus, Send, ShieldCheck, Pencil, Tags, TrendingUp, Upload, CheckCircle2, XCircle } from 'lucide-react';
+import { Eye, EyeOff, FileText, FolderOpen, Info, Layers, Link2, Plus, Send, ShieldCheck, Pencil, Tags, TrendingUp, Upload, CheckCircle2, XCircle, UserRound, Copy } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
@@ -32,13 +32,21 @@ interface Props {
  */
 
 /** URL ?tab= 初始化（通知深链跳转：/admin/problems?tab=public 等）；tab 切换回写 URL */
-type SuperTab = 'all' | 'public' | 'teacher' | 'admin' | 'review';
-type PortfolioTab = 'all' | 'personal' | 'public' | 'review';
-const SUPER_TABS = ['all', 'public', 'teacher', 'admin', 'review'];
-const PORTFOLIO_TABS = ['all', 'personal', 'public', 'review'];
+type SuperTab = 'all' | 'public' | 'teacher' | 'admin' | 'review' | 'contest' | 'course';
+type PortfolioTab = 'all' | 'personal' | 'public' | 'review' | 'contest' | 'course';
+const SUPER_TABS = ['all', 'public', 'teacher', 'admin', 'review', 'contest', 'course'];
+const PORTFOLIO_TABS = ['all', 'personal', 'public', 'review', 'contest', 'course'];
 function tabFromUrl<T extends string>(valid: readonly string[], fallback: T): T {
   const t = new URLSearchParams(window.location.search).get('tab');
   return t && valid.includes(t) ? t as T : fallback;
+}
+
+/** context 题来源跳转：课程题（有 sourceCourseId/sourceAssignmentId）→ 作业编辑路由；比赛题 → 比赛详情 */
+function contextSourceHref(problem: Problem): string {
+  if (problem.sourceCourseId && problem.sourceAssignmentId) {
+    return `/teacher/courses/${problem.sourceCourseId}/assignments/${problem.sourceAssignmentId}`;
+  }
+  return `/contests/${problem.sourceContextId ?? ''}`;
 }
 
 export function ManageProblems({ config, user, toast }: Props) {
@@ -77,12 +85,16 @@ export function ManageProblems({ config, user, toast }: Props) {
       teacher: '当前没有教师域题目',
       admin: '当前没有管理员域题目',
       review: '当前没有待审核的公开申请',
+      contest: '当前没有比赛题目',
+      course: '当前没有课程题目',
       all: '当前还没有全站题目',
     } as const)[superTab]
     : ({
       personal: '当前没有个人题目',
       public: '当前没有已公开到公共题库的题目',
       review: '当前没有待审核的公开申请',
+      contest: '当前没有比赛题目',
+      course: '当前没有课程题目',
       all: '当前还没有题目',
     } as const)[portfolioTab];
   const emptyStateDetail = config.scope === 'super'
@@ -91,12 +103,16 @@ export function ManageProblems({ config, user, toast }: Props) {
       teacher: '教师域创建的题目会出现在这里。',
       admin: '管理员域创建的题目会出现在这里。',
       review: '教师或管理员提交公开申请后会出现在这里。',
+      contest: '全站比赛/活动中新建的题目会出现在这里。',
+      course: '全站课程作业/考试中新建的题目会出现在这里。',
       all: '全站任意域创建的题目都会汇总在这里。',
     } as const)[superTab]
     : ({
       personal: '在当前角色菜单下新建的私有题目会出现在这里。',
       public: '公开审核通过或被设为公开后的题目会出现在这里。',
       review: '提交公开申请后，等待审核的题目会出现在这里。',
+      contest: '你在比赛/活动中新建的题目会出现在这里。',
+      course: '你在课程作业/考试中新建的题目会出现在这里。',
       all: '当前角色域下的全部题目都会汇总在这里。',
     } as const)[portfolioTab];
 
@@ -161,6 +177,14 @@ export function ManageProblems({ config, user, toast }: Props) {
               待审核申请
               <span className={`cnt ${logic.pendingCount > 0 ? 'cnt-danger' : ''}`}>{logic.pendingCount}</span>
             </button>
+            <button className={superTab === 'contest' ? 'active' : ''} onClick={() => changeTab('contest')}>
+              比赛题目
+              <span className="cnt">{logic.contextContestCount}</span>
+            </button>
+            <button className={superTab === 'course' ? 'active' : ''} onClick={() => changeTab('course')}>
+              课程题目
+              <span className="cnt">{logic.contextCourseCount}</span>
+            </button>
           </div>
         ) : config.scope === 'teacher' || config.scope === 'admin' ? (
           <div className="tabs problem-manage-tabs tab-wrap">
@@ -180,6 +204,18 @@ export function ManageProblems({ config, user, toast }: Props) {
               待审核申请
               <span className={`cnt ${logic.pendingCount > 0 ? 'cnt-danger' : ''}`}>{logic.pendingCount}</span>
             </button>
+            {config.scope === 'admin' ? (
+              <button className={portfolioTab === 'contest' ? 'active' : ''} onClick={() => changeTab('contest')}>
+                比赛题目
+                <span className="cnt">{logic.contextContestCount}</span>
+              </button>
+            ) : null}
+            {config.scope === 'teacher' ? (
+              <button className={portfolioTab === 'course' ? 'active' : ''} onClick={() => changeTab('course')}>
+                课程题目
+                <span className="cnt">{logic.contextCourseCount}</span>
+              </button>
+            ) : null}
           </div>
         ) : null}
         <div className="toolbar-right">
@@ -203,7 +239,15 @@ export function ManageProblems({ config, user, toast }: Props) {
       {/* ── Split / Table ── */}
       <div>
         <Card className="card-list-card">
-          <CardHeader title="题目列表" icon={<Layers style={{ color: 'var(--brand)' }} />} />
+          <CardHeader
+            title="题目列表"
+            icon={<Layers style={{ color: 'var(--brand)' }} />}
+            action={activeTab === 'all' ? (
+              <span className="muted t-sm" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <Info size={13} />不含比赛/课程中新建的题目
+              </span>
+            ) : undefined}
+          />
           <div className="problem-manage-table-wrap">
             {logic.items.length > 0 ? (
               <div className="card-row-list">
@@ -211,21 +255,37 @@ export function ManageProblems({ config, user, toast }: Props) {
                   <div key={problem.id} className="card-row">
                     <div className="card-row-main">
                     <div className="card-row-title">
-                      <a className="title" href={`/problems/${problemCanonicalId(problem)}`}>{problem.title}</a>
+                      {problem.kind === 'context' ? (
+                        <span className="title">{problem.title}</span>
+                      ) : (
+                        <a className="title" href={`/problems/${problemCanonicalId(problem)}`}>{problem.title}</a>
+                      )}
                       <span className={`diff ${problem.difficulty}`}>{diffName(problem.difficulty)}</span>
-                      <span className="title-status"><ProblemStatus problem={problem} /></span>
+                      {problem.kind !== 'context' ? (
+                        <span className="title-status"><ProblemStatus problem={problem} /></span>
+                      ) : null}
                     </div>
                     <div className="card-row-meta">
                       <span className="mono muted">{problemPublicCode(problem)}</span>
-                      {config.renderDomainCell(problem)}
+                      {problem.kind !== 'context' ? config.renderDomainCell(problem) : null}
+                      {problem.kind === 'context' && problem.sourceTitle ? (
+                        <a className="card-meta-item" style={{ color: 'var(--brand)' }}
+                          href={contextSourceHref(problem)}
+                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); navigate(contextSourceHref(problem)); }}>
+                          <FolderOpen size={13} />{problem.sourceCourseId ? '课程' : '比赛'} · {problem.sourceTitle}
+                        </a>
+                      ) : null}
                       {problem.tags?.length ? <TagList tags={problem.tags} /> : null}
                       <span className="card-meta-item"><Send size={13} />{problem.submissions} 提交</span>
                       <span className="card-meta-item"><TrendingUp size={13} />{problem.acceptance.toFixed(1)}% 通过率</span>
                       <span className="card-meta-item"><Link2 size={13} />{problem.referenceCount ?? 0} 引用</span>
+                      {problem.ownerRealName || problem.ownerUsername ? <span className="card-meta-item"><UserRound size={13} />{problem.ownerRealName || problem.ownerUsername}</span> : null}
                     </div>
                   </div>
                   <div className="card-row-side">
-                    <span className="side-status"><ProblemStatus problem={problem} /></span>
+                    {problem.kind !== 'context' ? (
+                      <span className="side-status"><ProblemStatus problem={problem} /></span>
+                    ) : null}
                     <ProblemActions problem={problem} config={config} toast={toast} refresh={logic.refresh} />
                   </div>
                   </div>
@@ -266,7 +326,17 @@ function ProblemActions({
   return (
     <>
       <div className="row-actions">
-        {capabilities.canPublish && problem.status === 'draft' ? (
+        {problem.kind === 'context' && config.manageScope ? (
+          <Button className="btn-sm btn-ghost" icon={<Copy />}
+            onClick={() => runAction(
+              '复制到我的题库',
+              `将「${problem.title}」复制为独立题库题（归属${config.manageScope === 'teacher' ? '教师域' : '管理员域'}），原比赛/课程题不受影响。`,
+              '确认复制',
+              undefined,
+              async () => { await api.copyProblemToAsset(problem.id, config.manageScope); toast('success', '已复制到我的题库'); refresh(); },
+            )}>复制到题库</Button>
+        ) : null}
+        {capabilities.canPublish && problem.status === 'draft' && problem.kind !== 'context' ? (
           <Button className="btn-sm btn-ac" icon={<FileText />}
             onClick={() => runAction(
               '发布题目',
@@ -277,7 +347,7 @@ function ProblemActions({
             )}>发布</Button>
         ) : null}
 
-        {capabilities.canSubmitForReview && canSubmitPublicReview(problem) ? (
+        {capabilities.canSubmitForReview && problem.kind !== 'context' && canSubmitPublicReview(problem) ? (
           <Button className="btn-sm btn-ghost" icon={<ShieldCheck />}
             onClick={async () => {
               try { await api.submitProblemForReview(problem.id); toast('success', '已提交公共题库审核'); refresh(); }
@@ -325,8 +395,10 @@ function ProblemActions({
           </Button>
         ) : null}
 
-        <Button className="btn-sm btn-ghost" icon={<Eye />} onClick={() => { navigate(`/problems/${problemCanonicalId(problem)}`); }}>查看</Button>
-        {capabilities.canEdit(problem) ? (
+        {problem.kind !== 'context' ? (
+          <Button className="btn-sm btn-ghost" icon={<Eye />} onClick={() => { navigate(`/problems/${problemCanonicalId(problem)}`); }}>查看</Button>
+        ) : null}
+        {capabilities.canEdit(problem) && problem.kind !== 'context' ? (
           <Button className="btn-sm btn-ghost" icon={<Pencil />}
             onClick={() => navigate(buildProblemEditPath(config.scope, problem.id))}>编辑</Button>
         ) : null}

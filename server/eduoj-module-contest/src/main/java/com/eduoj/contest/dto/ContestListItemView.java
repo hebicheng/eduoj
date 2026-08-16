@@ -33,6 +33,9 @@ public class ContestListItemView {
     private Boolean ratingSettled;
     /** 当前用户是否已收藏 */
     private Boolean favorited;
+    /** 创建者信息（管理端列表展示作者；由调用方批量填充 creatorName） */
+    private String creatorId;
+    private String creatorName;
     private ContestView.AccessFlags access;
     private String createdAt;
     private String updatedAt;
@@ -66,6 +69,7 @@ public class ContestListItemView {
                 .pinned(Boolean.TRUE.equals(entity.getPinned()))
                 .ratingSettled(entity.getCompetitiveConfig() != null
                         && Boolean.TRUE.equals(entity.getCompetitiveConfig().get("ratingSettled")))
+                .creatorId(entity.getCreatorId() == null ? null : String.valueOf(entity.getCreatorId()))
                 .access(access)
                 .createdAt(toIso(entity.getCreatedAt()))
                 .updatedAt(toIso(entity.getUpdatedAt()))

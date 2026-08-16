@@ -42,6 +42,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.function.Function;
 
 @Service
 @RequiredArgsConstructor
@@ -935,6 +936,10 @@ public class ContestService {
         Map<String, ContestRegistrationEntity[]> myRegPairs = listMyRegistrationPairs(contests.stream().map(ContestEntity::getId).toList(), userId);
         Set<String> favIds = userId == null ? Set.of() : favoriteService.favoritedIds(userId, "contest",
                 contests.stream().map(ContestEntity::getId).toList());
+        // 批量取创建者信息（管理端列表展示作者）
+        List<Long> creatorIds = contests.stream().map(ContestEntity::getCreatorId).filter(Objects::nonNull).distinct().toList();
+        Map<Long, UserEntity> creators = creatorIds.isEmpty() ? Map.of() : userMapper.selectBatchIds(creatorIds).stream()
+                .collect(Collectors.toMap(UserEntity::getId, Function.identity()));
         List<ContestListItemView> views = new ArrayList<>(contests.size());
         for (ContestEntity contest : contests) {
             ContestAccessDecision decision = contestPermissionService.decide(userId, canManageAll, contest);
@@ -945,9 +950,21 @@ public class ContestService {
                     officialReg != null, virtualReg != null, virtualReg, decision.canReadContent(), decision.courseMember());
             ContestListItemView item = ContestListItemView.from(contest, access, problemCounts.getOrDefault(contest.getId(), 0));
             item.setFavorited(favIds.contains(contest.getId()));
+            if (contest.getCreatorId() != null) {
+                UserEntity creator = creators.get(contest.getCreatorId());
+                item.setCreatorName(creator == null ? null : userDisplayName(creator));
+            }
             views.add(item);
         }
         return views;
+    }
+
+    /** 用户显示名：realName → handle → username */
+    private String userDisplayName(UserEntity user) {
+        if (user == null) return null;
+        if (user.getRealName() != null && !user.getRealName().isBlank()) return user.getRealName();
+        if (user.getHandle() != null && !user.getHandle().isBlank()) return user.getHandle();
+        return user.getUsername();
     }
 
     private List<ContestView> toViews(List<ContestEntity> contests, Long userId, boolean canManageAll, boolean includeHiddenProblems) {

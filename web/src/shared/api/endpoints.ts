@@ -21,7 +21,7 @@ type ProblemPatch = Partial<Pick<Problem,
   blankConfig?: { answer: string; caseSensitive: boolean; trimWhitespace: boolean };
   hints?: { title: string; body: string }[];
 };
-type ProblemQuery = { owner?: 'mine' | 'all'; manageScope?: 'teacher' | 'admin'; status?: string; type?: string; search?: string; difficulty?: string; tag?: string; source?: string; assetScope?: 'personal' | 'public'; practiceMode?: 'acm' | 'oi' };
+type ProblemQuery = { owner?: 'mine' | 'all'; manageScope?: 'teacher' | 'admin'; status?: string; type?: string; search?: string; difficulty?: string; tag?: string; source?: string; assetScope?: 'personal' | 'public'; practiceMode?: 'acm' | 'oi'; contextType?: 'contest' | 'course' };
 type ProblemPageQuery = ProblemQuery & { pageNo?: number; pageSize?: number };
 type ProblemCreatePayload = Partial<Problem> & { manageScope?: 'teacher' | 'admin' };
 type SubmissionFilter = { contextType?: Submission['contextType']; contextId?: string; problemId?: string; verdict?: string; userId?: string; pageNo?: number; pageSize?: number };
@@ -179,6 +179,8 @@ export const api = {
     http.patch<void>(`/api/problems/${normalizeProblemIdLike(id)}/draft`, body),
   createProblem: (payload: ProblemCreatePayload) => http.post<Problem>('/api/problems', payload),
   updateProblem: (id: string, patch: ProblemPatch) => http.patch<Problem>(`/api/problems/${normalizeProblemIdLike(id)}`, patch),
+  /** 比赛/课程题复制到我的题库（context → asset）；manageScope 决定归属域 */
+  copyProblemToAsset: (id: string, manageScope?: string) => http.post<Problem>(`/api/problems/${normalizeProblemIdLike(id)}/copy-to-asset`, manageScope ? { manageScope } : {}),
   /**
    * 编译测试 SPJ 源码。
    * body 传入当前编辑器里的 source + language，后端直接编译（无需先保存）。

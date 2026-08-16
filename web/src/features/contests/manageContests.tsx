@@ -1,4 +1,4 @@
-import { Archive, BarChart3, Calendar, Copy, Download, Eye, FileText, Flag, History, MoreHorizontal, Pin, Plus, Timer, Trash2, Trophy, Users } from 'lucide-react';
+import { Archive, BarChart3, Calendar, Copy, Download, Eye, FileText, Flag, History, MoreHorizontal, Pin, Plus, Timer, Trash2, Trophy, UserRound, Users } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../../shared/api';
@@ -28,7 +28,12 @@ export function ManageContests({ config, user, toast }: { config: ContestManageC
   const [tab, setTab] = useState<ContestTab>('all');
   const { inputValue: keywordInput, keyword, setInputValue: setKeywordInput, commitKeyword } = useSearchKeywordState();
   const refresh = () => {
-    api.listContests({ scope: 'manage', status: tab === 'all' ? 'all' : tab, keyword: keyword || undefined, pageNo: page, pageSize })
+    // 「我的比赛」（routeOwner=mine）只查自己创建的（creatorId==userId），超管同样受限；
+    // 「全站比赛」（super 入口）用 scope=manage，超管可治理全站。
+    const ownerParam = config.routeOwner === 'mine'
+      ? ({ owner: 'mine' } as const)
+      : ({ scope: 'manage' } as const);
+    api.listContests({ ...ownerParam, status: tab === 'all' ? 'all' : tab, keyword: keyword || undefined, pageNo: page, pageSize })
       .then((result) => {
         setContests(result.items);
         setTotal(result.total);
@@ -130,6 +135,7 @@ function ContestCard({ contest, config, toast, refresh }: {
           <span className="card-meta-item"><Users size={13} />{contest.participants} 人</span>
           <span className="card-meta-item"><Calendar size={13} />{formatContestPeriod(contest.startAt, contest.endAt)}</span>
           <span className="card-meta-item"><Timer size={13} />{contestDuration(contest.startAt, contest.endAt)}</span>
+          {contest.creatorName ? <span className="card-meta-item"><UserRound size={13} />{contest.creatorName}</span> : null}
         </div>
       </div>
       <div className="card-row-side">

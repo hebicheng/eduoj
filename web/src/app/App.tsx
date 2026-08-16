@@ -455,11 +455,11 @@ function pageMeta(route: string): PageMeta {
   if (path.startsWith('/teacher/courses/') && path.includes('/assignments/')) return { title: '编辑作业', crumb: '教师', capability: 'homework.update.own' };
   if (path.startsWith('/teacher/courses/') && path.split('/').length > 3) return { title: '课程管理', crumb: '教师', capability: 'course.update.own' };
   if (path.startsWith('/teacher/courses')) return { title: '我的课程', crumb: '教师', capability: 'course.create.own' };
-  if (path.startsWith('/teacher/problems')) return { title: '我的题目', crumb: '教师', capability: 'problem.course.create' };
+  if (path.startsWith('/teacher/problems')) return { title: '教师题目', crumb: '教师', capability: 'problem.course.create' };
   if (path.startsWith('/admin/contests/') && path.includes('/problems/')) return { title: '编辑比赛题', crumb: '出题管理', capability: 'contest.create.own' };
   if (path.startsWith('/admin/problems/') && path.endsWith('/edit')) return { title: '编辑题目', crumb: '出题管理', capability: 'problem.create.own' };
   if (path === '/admin/problems/new') return { title: '新建题目', crumb: '出题管理', capability: 'problem.create.own' };
-  if (path.startsWith('/admin/problems')) return { title: '我的题目', crumb: '出题管理', capability: 'problem.create.own' };
+  if (path.startsWith('/admin/problems')) return { title: '管理员题目', crumb: '出题管理', capability: 'problem.create.own' };
   if (path.startsWith('/admin/contests')) return { title: '我的比赛', crumb: '出题管理', capability: 'contest.create.own' };
   if (path.startsWith('/super/users')) return { title: '用户管理', crumb: '超级管理员', capability: 'user.list.all' };
   if (path.startsWith('/super/contests/') && path.includes('/problems/')) return { title: '编辑比赛题', crumb: '超级管理员', capability: 'contest.manage.all' };

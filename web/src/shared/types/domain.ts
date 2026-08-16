@@ -164,6 +164,10 @@ export interface Problem {
   originProblemId?: number;
   sourceContextType?: 'contest' | 'homework' | 'exam' | 'course';
   sourceContextId?: string;
+  /** context 题来源展示：原比赛/课程活动标题；课程题附带跳转所需 courseId/assignmentId */
+  sourceTitle?: string;
+  sourceCourseId?: string;
+  sourceAssignmentId?: string;
   referenceCount?: number;
   tags: string[];
   blankScore?: number;                          // 填空题满分（仅 type='blank' 使用，默认 100）
@@ -541,6 +545,9 @@ export interface ContestListItem {
   ratingSettled?: boolean;
   /** 当前用户是否已收藏 */
   favorited?: boolean;
+  /** 创建者信息（管理端列表展示作者） */
+  creatorId?: string;
+  creatorName?: string;
   access?: ContestAccessFlags;
   createdAt?: string;
   updatedAt?: string;
