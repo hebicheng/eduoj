@@ -1,4 +1,4 @@
-import { CheckCheck, FileText, Megaphone } from 'lucide-react';
+import { Bell, CheckCheck, FileText, Megaphone } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type AppNotification } from '../../shared/api';
 import { AnnouncementDetailModal, type AnnouncementListItem } from '../../shared/components/AnnouncementList';
@@ -155,7 +155,7 @@ export function NotificationsPage({ user, toast }: { user: User; toast: ToastFn 
         {loading && !items.length ? (
           <div className="py-24 center muted t-sm">加载中…</div>
         ) : !items.length ? (
-          <EmptyState title="暂无通知" detail={filter === 'unread' ? '没有未读通知。' : '通知会显示在这里：审核结果、作业考试发布、成绩发布、互动消息等。'} />
+          <EmptyState title="暂无通知" detail={filter === 'unread' ? '没有未读通知。' : '通知会显示在这里：审核结果、作业考试发布、成绩发布、互动消息等。'} icon={<Bell />} />
         ) : (
           <div className="notif-page">
             {sections.map(([label, list]) => list.length ? (

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Loader2, Search, X } from 'lucide-react';
+import { Loader2, Search, SearchX, X } from 'lucide-react';
 
 /**
  * 搜索框（docs/19，业界最佳实践——Linear/Notion 风格）。
@@ -167,7 +167,7 @@ export function SearchBox({
       {open && (
         <ul className="sb-menu" role="listbox">
           {options.length === 0 ? (
-            <li className="sb-empty">无匹配结果</li>
+            <li className="sb-empty"><SearchX width={14} height={14} /> 无匹配结果</li>
           ) : options.map((option, index) => (
             <li
               key={option.id}

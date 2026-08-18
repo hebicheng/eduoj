@@ -92,6 +92,7 @@ export function FavoritesPage({ user, toast }: { user: User; toast: ToastFn }) {
           <EmptyState
             title="暂无收藏"
             detail={tab === 'problem' ? '在解题页点击收藏图标，把想做的题目收进来。' : tab === 'course' ? '在课程详情页或课程广场点击收藏图标。' : '在比赛列表点击收藏图标，关注感兴趣的比赛。'}
+            icon={<Bookmark />}
           />
         </Card>
       ) : tab === 'problem' ? (

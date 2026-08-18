@@ -15,13 +15,14 @@ import {
   Users,
   GraduationCap,
   UserCheck,
+  SearchX,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../shared/api';
 import { profileHref } from '../../shared/lib/router';
 import { displayName } from '../../shared/lib/userIdentity';
 import { FilterSelect } from '../../shared/components/FilterSelect';
-import { Badge, Button, Card, CardHeader, ConfirmDialog, Modal, Pagination, SearchBox } from '../../shared/ui';
+import { Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Modal, Pagination, SearchBox } from '../../shared/ui';
 import type { Role, User, UserImportItem } from '../../shared/types';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
@@ -386,7 +387,11 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
           </tr></thead>
           <tbody>
             {users.length === 0 ? (
-              <tr><td colSpan={9}><span className="muted t-sm" style={{ display: 'block', padding: '18px 0', textAlign: 'center' }}>{loading ? '加载中…' : '没有匹配的用户'}</span></td></tr>
+              loading ? (
+                <tr><td colSpan={9}><span className="muted t-sm" style={{ display: 'block', padding: '18px 0', textAlign: 'center' }}>加载中…</span></td></tr>
+              ) : (
+                <tr><td colSpan={9}><div style={{ padding: '8px 0' }}><EmptyState title={statusFilter !== 'all' || keyword ? '没有匹配的用户' : '暂无用户'} detail={statusFilter !== 'all' || keyword ? '调整筛选条件或清空搜索。' : '系统还没有注册用户。'} icon={statusFilter !== 'all' || keyword ? <SearchX /> : <Users />} /></div></td></tr>
+              )
             ) : users.map((target) => (
               <tr key={target.id}>
                 <td>

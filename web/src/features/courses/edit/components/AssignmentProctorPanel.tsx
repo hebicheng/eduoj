@@ -102,7 +102,7 @@ export function AssignmentProctorPanel({ assignmentId }: { assignmentId: string 
           action={<span className="muted t-xs">更新于 {fmtTime(data.updatedAt)}</span>}
         />
         {!rows.length ? (
-          <EmptyState title="还没有考生入场" detail="学生进入考试后会在此实时显示。" />
+          <EmptyState title="还没有考生入场" detail="学生进入考试后会在此实时显示。" icon={<MonitorCheck />} />
         ) : (
           <div className="table-scroll">
             <table className="table">

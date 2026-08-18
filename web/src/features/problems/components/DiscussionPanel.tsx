@@ -1,7 +1,7 @@
-import { Lock, MessageSquare, Pencil, Send } from 'lucide-react';
+import { Lock, MessageSquare, Send } from 'lucide-react';
 import { useState } from 'react';
 import type { Discussion, User } from '../../../shared/types';
-import { Badge, Button, MarkdownToolbarEditor } from '../../../shared/ui';
+import { Badge, Button, EmptyState, MarkdownToolbarEditor } from '../../../shared/ui';
 import { navigate } from '../../../shared/lib/router';
 import { DiscussionCard } from './DiscussionCard';
 
@@ -38,7 +38,7 @@ export function DiscussionPanel(props: {
   };
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
-  const [expandComposer, setExpandComposer] = useState(discussions.length === 0);
+  const [expandComposer, setExpandComposer] = useState(false);
 
   const post = () => {
     const t = title.trim(); const body = text.trim();
@@ -58,7 +58,7 @@ export function DiscussionPanel(props: {
         <span className="badge gray"><MessageSquare width={12} height={12} />{discussions.length}</span>
       </div>
 
-      {/* Composer:游客不可评论（显示登录提示）；登录用户有讨论时折叠、无讨论直接显示 */}
+      {/* Composer:游客不可评论（显示登录提示）；登录用户默认折叠为「发表评论…」条,点击后展开；无讨论时显示空状态 */}
       {user.id === '__guest__' ? (
         <div className="discussion-guest-tip">
           <Lock size={14} style={{ color: 'var(--ink-3)' }} />
@@ -75,7 +75,7 @@ export function DiscussionPanel(props: {
             <div className="composer-footer">
               <span className="composer-hint">支持 Markdown + KaTeX 公式</span>
               <div className="flex gap-6">
-                <button className="btn btn-sm btn-ghost" onClick={() => discussions.length > 0 && setExpandComposer(false)}>取消</button>
+                <button className="btn btn-sm btn-ghost" onClick={() => setExpandComposer(false)}>取消</button>
                 <Button className="btn-primary btn-sm" icon={<Send />} disabled={!text.trim()} onClick={post}>发布讨论</Button>
               </div>
             </div>
@@ -93,11 +93,7 @@ export function DiscussionPanel(props: {
       {/* 讨论流 */}
       <div className="discussion-feed">
         {discussions.length === 0 && !expandComposer && (
-          <div className="discussion-empty">
-            <div className="empty-icon"><Pencil /></div>
-            <h3>还没有讨论</h3>
-            <p>分享你的解题思路、边界条件或值得注意的错例。</p>
-          </div>
+          <EmptyState title="还没有讨论" detail="分享你的解题思路、边界条件或值得注意的错例。" icon={<MessageSquare />} />
         )}
         {discussions.filter(Boolean).map((d, i) => (
           <DiscussionCard

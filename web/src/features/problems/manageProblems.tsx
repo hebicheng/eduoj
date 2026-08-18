@@ -1,4 +1,4 @@
-import { Eye, EyeOff, FileText, FolderOpen, Info, Layers, Link2, Plus, Send, ShieldCheck, Pencil, Tags, TrendingUp, Upload, CheckCircle2, XCircle, UserRound, Copy } from 'lucide-react';
+import { Eye, EyeOff, FileText, FolderOpen, Info, Layers, Link2, Plus, SearchX, Send, ShieldCheck, Pencil, Tags, TrendingUp, Upload, CheckCircle2, XCircle, UserRound, Copy } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
@@ -115,6 +115,8 @@ export function ManageProblems({ config, user, toast }: Props) {
       course: '你在课程作业/考试中新建的题目会出现在这里。',
       all: '当前角色域下的全部题目都会汇总在这里。',
     } as const)[portfolioTab];
+  // 仅关键词 + 难度下拉筛选视为“搜/筛无结果”；分类 tab 不算筛选（保留各分类领域文案）
+  const isQuerying = !!searchKeyword || difficulty !== 'all';
 
   return (
     <div>
@@ -292,7 +294,11 @@ export function ManageProblems({ config, user, toast }: Props) {
                 ))}
               </div>
             ) : (
-              <EmptyState title={emptyStateTitle} detail={emptyStateDetail} />
+              <EmptyState
+                title={isQuerying ? '没有符合条件的题目' : emptyStateTitle}
+                detail={isQuerying ? '请调整筛选条件或清空搜索。' : emptyStateDetail}
+                icon={isQuerying ? <SearchX /> : undefined}
+              />
             )}
           </div>
         </Card>

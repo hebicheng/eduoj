@@ -96,6 +96,9 @@ export function SubmissionTable(props: {
   );
 
   const activeFilterCount = [problemIdFilter !== 'all', verdictFilter !== 'all'].filter(Boolean).length;
+  // 是否处于搜索/筛选态（两种分页模式通用）：用于空状态区分 SearchX 与默认图标。
+  // 注意：服务端分页时 submissions 仅含当前页，不能用 submissions.length 判空。
+  const isQuerying = keyword.trim() !== '' || problemIdFilter !== 'all' || verdictFilter !== 'all';
   const effectivePageSize = pageSize;
 
   // 服务端分页: serverPage 存在则禁用前端分页/排序
@@ -292,9 +295,9 @@ export function SubmissionTable(props: {
               <tr>
                 <td colSpan={9 + (showUser ? 1 : 0) + (showRejudge ? 1 : 0)} style={{ padding: 0 }}>
                   <EmptyState
-                    title={submissions.length ? '没有符合条件的提交' : '暂无提交记录'}
-                    detail={submissions.length ? '试试调整筛选条件或搜索关键词。' : '还没有人在这里提交过代码。'}
-                    icon={submissions.length ? <SearchX /> : undefined}
+                    title={isQuerying ? '没有符合条件的提交' : '暂无提交记录'}
+                    detail={isQuerying ? '试试调整筛选条件或搜索关键词。' : '还没有人在这里提交过代码。'}
+                    icon={isQuerying ? <SearchX /> : undefined}
                   />
                 </td>
               </tr>

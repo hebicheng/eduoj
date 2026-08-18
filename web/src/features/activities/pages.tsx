@@ -1,7 +1,7 @@
-import { Calendar, Users } from 'lucide-react';
+import { Calendar, CalendarDays, SearchX, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
-import { Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
+import { EmptyState, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
 import type { ActivityListItem, User } from '../../shared/types';
 import { ActivityHeroCarousel } from './ActivityHeroCarousel';
 import { activityModeMeta, activityPhaseMeta, ActivityThumb, formatActivityPeriod } from './activityCells';
@@ -78,7 +78,11 @@ export function ActivitiesPage({ user, toast }: { user: User | null; toast: Toas
           {activities.map((a) => <ActivityCard key={a.id} activity={a} />)}
         </div>
       ) : (
-        <div className="empty-state"><Calendar /><b>暂无活动</b><span>暂时没有符合条件的活动。</span></div>
+        <EmptyState
+          title={keyword ? '没有符合条件的活动' : '暂无活动'}
+          detail={keyword ? '调整搜索关键词或筛选条件。' : '暂时没有可参加的活动，去首页看看进行中的活动吧。'}
+          icon={keyword ? <SearchX /> : <CalendarDays />}
+        />
       )}
 
       <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onChange={setPage} className="mt-24" />

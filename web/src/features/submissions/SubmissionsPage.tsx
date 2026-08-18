@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CheckCircle2, Clock, Percent, Send, X } from 'lucide-react';
+import { CheckCircle2, Clock, Percent, SearchX, Send, X } from 'lucide-react';
 import { api } from '../../shared/api';
 import { Badge, Button, Card, CardHeader, EmptyState } from '../../shared/ui';
 import type { Submission, User } from '../../shared/types';
@@ -117,7 +117,11 @@ export function SubmissionsPage({ user }: { user: User | null }) {
           onFilterChange={(filters) => { setFilter(filters); setPageNo(1); }}
         />
         {(!loading && submissions.length === 0 && !error) ? (
-          <EmptyState title="暂无提交记录" detail="还没有人在这里提交过代码。" />
+          <EmptyState
+            title={filter.verdict || filter.keyword ? '没有符合条件的提交' : '暂无提交记录'}
+            detail={filter.verdict || filter.keyword ? '调整筛选条件或清空搜索。' : '还没有人在这里提交过代码。'}
+            icon={filter.verdict || filter.keyword ? <SearchX /> : <Send />}
+          />
         ) : null}
       </Card>
 

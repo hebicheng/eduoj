@@ -1,4 +1,4 @@
-import { ArrowLeft, BookOpen, GraduationCap, KeyRound, Plus, Users } from 'lucide-react';
+import { ArrowLeft, BookOpen, GraduationCap, KeyRound, Plus, SearchX, Users } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
@@ -140,6 +140,7 @@ export function CourseBrowsePage({ user, toast }: { user: User; toast: ToastFn }
           <EmptyState
             title={loaded ? (keyword ? '没有匹配的课程' : '暂无已发布的课程') : '正在加载课程'}
             detail={loaded ? '调整搜索关键词，或稍后再来看看。' : '正在读取课程目录。'}
+            icon={!loaded ? <BookOpen /> : keyword ? <SearchX /> : <BookOpen />}
           />
         </Card>
       )}

@@ -1,4 +1,4 @@
-import { Check, Undo2 } from 'lucide-react';
+import { Check, PartyPopper, SearchX, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../../../shared/api';
 import { Avatar, Badge, Button, EmptyState, Pagination } from '../../../../shared/ui';
@@ -110,7 +110,7 @@ export function BalloonsTab({ contest, problems, toast }: {
       {loading && !balloons.length ? (
         <div className="card-pad"><EmptyState title="正在加载发气球列表" detail="正在聚合本场所有首次 AC 提交。" tone="loading" /></div>
       ) : pageItems.length === 0 ? (
-        <div className="card-pad"><EmptyState title={balloons.length === 0 ? '暂无待发气球' : '没有匹配的记录'} detail={balloons.length === 0 ? '本场还没有选手通过题目，AC 后将自动出现在这里。' : '换一个筛选条件再看看。'} /></div>
+        <div className="card-pad"><EmptyState title={balloons.length === 0 ? '暂无待发气球' : '没有匹配的记录'} detail={balloons.length === 0 ? '本场还没有选手通过题目，AC 后将自动出现在这里。' : '换一个筛选条件再看看。'} icon={balloons.length === 0 ? <PartyPopper /> : <SearchX />} /></div>
       ) : (
         <div className="scroll-x">
           <table className="table balloon-table">

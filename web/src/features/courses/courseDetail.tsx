@@ -291,7 +291,7 @@ function OverviewTab({ course, assignments, announcements, onOpenAnn, onOpenHw }
                   </div>
                 </div>
               ))}
-              {!timeline.length ? <p className="muted">暂无作业或考试。</p> : null}
+              {!timeline.length ? <EmptyState title="暂无作业或考试" detail="课程发布作业或考试后会显示在这里。" icon={<ClipboardList />} /> : null}
             </div>
           </div>
         </Card>
@@ -319,7 +319,7 @@ function OverviewTab({ course, assignments, announcements, onOpenAnn, onOpenHw }
             {annItems.length ? (
               <AnnouncementList announcements={annItems.slice(0, 5)} onOpen={onOpenAnn} showTitle />
             ) : (
-              <p className="muted">暂无公告。</p>
+              <EmptyState title="暂无公告" detail="教师发布课程公告后会显示在这里。" icon={<Megaphone />} />
             )}
           </div>
         </Card>
@@ -387,7 +387,7 @@ function AssignmentListTab({ kind, assignments, courseId, scoreOf, toast }: {
             </tbody>
             </table>
           </div>
-          {!assignments.length ? <EmptyState title={isExam ? '暂无考试' : '暂无作业'} detail={isExam ? '课程尚未发布任何考试。' : '课程尚未发布作业。'} /> : null}
+          {!assignments.length ? <EmptyState title={isExam ? '暂无考试' : '暂无作业'} detail={isExam ? '课程尚未发布任何考试。' : '课程尚未发布作业。'} icon={<ClipboardList />} /> : null}
         </div>
       </Card>
     </div>

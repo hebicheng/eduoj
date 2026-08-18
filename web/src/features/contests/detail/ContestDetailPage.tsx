@@ -11,6 +11,7 @@ import {
   MessageSquareText,
   Minimize2,
   Play,
+  ScrollText,
   Timer,
   Trophy,
   UserPlus,
@@ -700,7 +701,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
                 );
               })}
             </div>
-            {!proctorRows.length ? <EmptyState title="暂无考生会话" detail="考生确认进入考试后会显示在这里。" /> : null}
+            {!proctorRows.length ? <EmptyState title="暂无考生会话" detail="考生确认进入考试后会显示在这里。" icon={<Users />} /> : null}
           </div>
         ) : null}
 
@@ -800,7 +801,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
             const problemHint = event.problemLabel || (event.problemId != null ? `P${event.problemId}` : '');
             return <div key={event.id} className={`exam-event ${copy.risk ? 'risk' : ''}`}><span className="exam-event-dot" /><div><div className="exam-event-head"><b>{copy.title}</b><time>{event.receivedAt ? new Date(event.receivedAt).toLocaleString('zh-CN', { hour12: false }) : '—'}</time></div><p className="exam-event-desc">{copy.description}{problemHint ? `（题目 ${problemHint}）` : ''}</p>{detail ? <pre className="exam-event-detail">{detail}</pre> : null}</div></div>;
           })}
-          {!proctorEvents.length ? <EmptyState title="暂无事件" detail="该考生尚未产生可显示的审计事件。" /> : null}
+          {!proctorEvents.length ? <EmptyState title="暂无事件" detail="该考生尚未产生可显示的审计事件。" icon={<ScrollText />} /> : null}
         </div>
       </Modal>
 

@@ -1,7 +1,7 @@
-import { CalendarCheck, Globe, Lock, Plus, Users, Trash2 } from 'lucide-react';
+import { CalendarCheck, Globe, Lock, Plus, SearchX, Users, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ApiError, api } from '../../shared/api';
-import { Button, Card, ConfirmDialog, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
+import { Button, Card, ConfirmDialog, EmptyState, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
 import type { ActivityListItem, ActivityStatus, User } from '../../shared/types';
 import { activityModeMeta, activityStatusMeta, activityVisibilityMeta, formatActivityPeriod } from './activityCells';
 
@@ -114,7 +114,7 @@ export function ActivityManagePage({ user, toast }: { user: User | null; toast: 
             {loading ? (
               <tr><td colSpan={7}><div className="py-24 center muted t-sm">加载中…</div></td></tr>
             ) : items.length === 0 ? (
-              <tr><td colSpan={7}><div className="py-24"><EmptyNoActivity onNew={() => { location.href = '/super/activities/new'; }} /></div></td></tr>
+              <tr><td colSpan={7}><div className="py-24"><EmptyNoActivity onNew={() => { location.href = '/super/activities/new'; }} querying={!!keyword} /></div></td></tr>
             ) : items.map((a) => (
               <ActivityRow
                 key={a.id}
@@ -190,13 +190,13 @@ function ActivityLetter({ title }: { title: string }) {
   return <span>{title.trim().charAt(0) || '活'}</span>;
 }
 
-function EmptyNoActivity({ onNew }: { onNew: () => void }) {
+function EmptyNoActivity({ onNew, querying }: { onNew: () => void; querying: boolean }) {
   return (
-    <div className="empty-state">
-      <CalendarCheck />
-      <b>暂无活动</b>
-      <span>新建一个活动，配置报名信息与表单，发布后学生即可报名。</span>
-      <Button className="btn-primary btn-sm" icon={<Plus size={13} />} onClick={onNew}>新建活动</Button>
-    </div>
+    <EmptyState
+      title={querying ? '没有符合条件的活动' : '暂无活动'}
+      detail={querying ? '调整筛选条件或清空搜索。' : '新建一个活动，配置报名信息与表单，发布后学生即可报名。'}
+      icon={querying ? <SearchX /> : <CalendarCheck />}
+      action={<Button className="btn-primary btn-sm" icon={<Plus size={13} />} onClick={onNew}>新建活动</Button>}
+    />
   );
 }

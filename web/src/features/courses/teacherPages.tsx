@@ -1,4 +1,4 @@
-import { Archive, BookOpen, GraduationCap, KeyRound, Plus, Send, Users } from 'lucide-react';
+import { Archive, BookOpen, GraduationCap, KeyRound, Plus, SearchX, Send, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
@@ -137,12 +137,14 @@ export function TeacherCoursesPage({ user, toast }: { user: User; toast: ToastFn
             })}
           </div>
         ) : (
-          <div className="empty-state" style={{ border: 0 }}>
-            <GraduationCap />
-            <b>{courses.length ? '没有匹配的课程' : '还没有课程'}</b>
-            <span>{courses.length ? '调整筛选条件后再试。' : '点击右上角「创建课程」开始授课。'}</span>
-            {!courses.length ? <Button className="btn-primary btn-sm" icon={<Plus />} onClick={() => navigate('/teacher/courses/new')}>创建课程</Button> : null}
-          </div>
+          <EmptyState
+            title={keyword ? '没有匹配的课程' : '还没有课程'}
+            detail={keyword ? '调整筛选条件后再试。' : '点击右上角「创建课程」开始授课。'}
+            icon={keyword ? <SearchX /> : <GraduationCap />}
+            action={keyword ? undefined : (
+              <Button className="btn-primary btn-sm" icon={<Plus />} onClick={() => navigate('/teacher/courses/new')}>创建课程</Button>
+            )}
+          />
         )}
       </Card>
       <Pagination page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} total={total} pageSize={pageSize} onChange={setPage} />

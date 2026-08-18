@@ -135,7 +135,7 @@ export function AnnouncementsTab({
             {listItems.length ? (
               <AnnouncementList announcements={listItems} onOpen={setSelectedAnnouncement} showTitle actions={(item) => actionButtons(item.id)} />
             ) : (
-              <EmptyState title="暂无公告" detail="管理员发布的比赛通知会显示在这里，发布后已参赛用户会自动收到站内通知。" />
+              <EmptyState title="暂无公告" detail="管理员发布的比赛通知会显示在这里，发布后已参赛用户会自动收到站内通知。" icon={<Megaphone />} />
             )}
           </div>
         </Card>

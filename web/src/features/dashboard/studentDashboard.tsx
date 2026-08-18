@@ -295,7 +295,7 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
           <Card>
             <CardHeader title="待办" icon={<ListTodo style={{ color: 'var(--brand)' }} />} action={<span className="muted t-xs">{tasks.length} 项作业/考试 · {runningContests.length} 场比赛</span>} />
             {todoItems.length === 0 ? (
-              <div className="card-bd"><EmptyState title="暂无待办任务" detail="已发布且未截止的作业/考试，以及你已参赛的比赛会显示在这里。" /></div>
+              <div className="card-bd"><EmptyState title="暂无待办任务" detail="已发布且未截止的作业/考试，以及你已参赛的比赛会显示在这里。" icon={<ListTodo />} /></div>
             ) : null}
             {pageTodos.map((task) => (
               <div className="task-row" key={task.id}>
@@ -390,7 +390,7 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
         ) : annLoading && !announcements.length ? (
           <div className="py-24 center muted t-sm">加载中…</div>
         ) : !announcements.length ? (
-          <EmptyState title="暂无公告" detail="系统公告与您参与的课程/比赛公告会汇总显示在这里。" />
+          <EmptyState title="暂无公告" detail="系统公告与您参与的课程/比赛公告会汇总显示在这里。" icon={<Megaphone />} />
         ) : (
           <>
             <AnnouncementList announcements={announcements} onOpen={setViewingAnn} showTitle />

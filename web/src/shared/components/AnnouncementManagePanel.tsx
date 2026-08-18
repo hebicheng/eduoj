@@ -202,6 +202,7 @@ export function AnnouncementManagePanel({ adapter, canManage, toast, title = '�
           <EmptyState
             title={loaded ? '还没有公告' : '正在加载公告'}
             detail={loaded ? (emptyDetail ?? (canManage ? '发布公告后，订阅用户会自动收到站内通知。' : '等待管理员发布。')) : '正在读取公告。'}
+            icon={<Megaphone />}
           />
         )}
       </Card>

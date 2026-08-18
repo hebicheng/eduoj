@@ -49,7 +49,7 @@ export function MemberListPanel({ courseId, members, canManage, toast, reload }:
           ))}
         </tbody>
       </table></div>
-      {members.length === 0 ? <EmptyState title="还没有成员" detail="学生凭加课码加入后可在此管理。" /> : null}
+      {members.length === 0 ? <EmptyState title="还没有成员" detail="学生凭加课码加入后可在此管理。" icon={<Users />} /> : null}
       {confirm ? (
         <ConfirmDialog open title={confirm.title} detail={confirm.detail} onCancel={() => setConfirm(null)}
           onConfirm={async () => { await confirm.action(); setConfirm(null); }} />

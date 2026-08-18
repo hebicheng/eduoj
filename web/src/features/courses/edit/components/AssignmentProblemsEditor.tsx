@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, FilePlus2, ListPlus, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FilePlus2, ListPlus, Pencil, Plus, SearchX, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../../../shared/api';
 import { navigate } from '../../../../shared/lib/router';
@@ -294,6 +294,7 @@ export function AssignmentProblemsEditor({
               <EmptyState
                 title={modeFilter === 'all' ? (libraryTab === 'public' ? '公共题库暂无可导入题目' : '私有题库暂无可导入题目') : `暂无可导入的 ${modeFilter === 'oi' ? 'OI' : 'ACM'} 题目`}
                 detail="公开审核通过并发布的题目会出现在这里；可切换计分模式筛选。"
+                icon={modeFilter !== 'all' ? <SearchX /> : undefined}
               />
             )}
           </Card>

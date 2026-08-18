@@ -1,10 +1,10 @@
-import { Archive, BarChart3, Calendar, Copy, Download, Eye, FileText, Flag, History, MoreHorizontal, Pin, Plus, Timer, Trash2, Trophy, UserRound, Users } from 'lucide-react';
+import { Archive, BarChart3, Calendar, Copy, Download, Eye, FileText, Flag, History, MoreHorizontal, Pin, Plus, SearchX, Timer, Trash2, Trophy, UserRound, Users } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../../shared/api';
 import { getToken } from '../../shared/auth/token';
 import { navigate } from '../../shared/lib/router';
-import { Badge, Button, Card, CardHeader, ConfirmDialog, Modal, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
+import { Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Modal, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
 import type { ContestAuditLog, ContestListItem, User } from '../../shared/types';
 import {
   contestFormatMeta,
@@ -98,11 +98,11 @@ export function ManageContests({ config, user, toast }: { config: ContestManageC
             ))}
           </div>
         ) : (
-          <div className="empty-state">
-            <Trophy />
-            <b>{emptyTitle(tab)}</b>
-            <span>{emptyDetail(tab, config.scope)}</span>
-          </div>
+          <EmptyState
+            title={keyword ? '没有符合条件的比赛' : emptyTitle(tab)}
+            detail={keyword ? '调整筛选条件或清空搜索。' : emptyDetail(tab, config.scope)}
+            icon={keyword ? <SearchX /> : <Trophy />}
+          />
         )}
       </Card>
       <Pagination page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} total={total} pageSize={pageSize} onChange={setPage} />

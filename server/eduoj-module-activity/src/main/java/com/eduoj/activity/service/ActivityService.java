@@ -51,7 +51,8 @@ public class ActivityService {
     }
 
     /** 报名记录分页结果 */
-    public record RegistrationPageResult(List<ActivityRegistrationView> items, long total, int pageNo, int pageSize) {
+    public record RegistrationPageResult(List<ActivityRegistrationView> items, long total, int pageNo, int pageSize,
+                                         Map<String, Long> counts) {
     }
 
     // ───────── 管理端 ─────────
@@ -79,7 +80,7 @@ public class ActivityService {
                 ? new LambdaQueryWrapper<>()
                 : new LambdaQueryWrapper<ActivityEntity>().eq(ActivityEntity::getCreatedBy, userId);
         Map<String, Long> counts = new HashMap<>();
-        counts.put("all", total);
+        counts.put("all", activityMapper.selectCount(base.clone()));
         counts.put("draft", activityMapper.selectCount(base.clone().eq(ActivityEntity::getStatus, "draft")));
         counts.put("published", activityMapper.selectCount(base.clone().eq(ActivityEntity::getStatus, "published")));
         counts.put("closed", activityMapper.selectCount(base.clone().eq(ActivityEntity::getStatus, "closed")));
@@ -164,7 +165,15 @@ public class ActivityService {
         q.last("LIMIT " + size + " OFFSET " + Math.max(0, (page - 1) * size));
         List<ActivityRegistrationEntity> regs = registrationMapper.selectList(q);
         List<ActivityRegistrationView> views = regs.stream().map(r -> buildRegistrationView(r)).toList();
-        return new RegistrationPageResult(views, total, page, size);
+        // tab 计数与列表同口径（按活动归属），不含 keyword，使搜索时计数保持稳定
+        LambdaQueryWrapper<ActivityRegistrationEntity> base = new LambdaQueryWrapper<ActivityRegistrationEntity>().eq(ActivityRegistrationEntity::getActivityId, activityId);
+        Map<String, Long> counts = new HashMap<>();
+        counts.put("all", registrationMapper.selectCount(base.clone()));
+        counts.put("pending", registrationMapper.selectCount(base.clone().eq(ActivityRegistrationEntity::getStatus, "pending")));
+        counts.put("approved", registrationMapper.selectCount(base.clone().eq(ActivityRegistrationEntity::getStatus, "approved")));
+        counts.put("rejected", registrationMapper.selectCount(base.clone().eq(ActivityRegistrationEntity::getStatus, "rejected")));
+        counts.put("cancelled", registrationMapper.selectCount(base.clone().eq(ActivityRegistrationEntity::getStatus, "cancelled")));
+        return new RegistrationPageResult(views, total, page, size, counts);
     }
 
     @Transactional

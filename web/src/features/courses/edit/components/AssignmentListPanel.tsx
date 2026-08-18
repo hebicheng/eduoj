@@ -1,8 +1,8 @@
-import { Archive, Calendar, CheckCircle2, ClipboardList, FilePlus2, FileText, GraduationCap, Plus, Send, Trash2 } from 'lucide-react';
+import { Archive, Calendar, CheckCircle2, ClipboardList, FileText, GraduationCap, Plus, Send, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../../../../shared/api';
 import { navigate } from '../../../../shared/lib/router';
-import { Badge, Button, Card, CardHeader, ConfirmDialog, Pagination } from '../../../../shared/ui';
+import { Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Pagination } from '../../../../shared/ui';
 import type { Assignment } from '../../../../shared/types';
 import { assignmentStatusMeta } from '../../components/courseManageCells';
 import type { ToastFn } from '../types';
@@ -123,12 +123,12 @@ export function AssignmentListPanel({ courseId, type, assignments, total, page, 
           })}
         </div>
       ) : (
-        <div className="empty-state" style={{ border: 0 }}>
-          <FilePlus2 />
-          <b>还没有{type === 'all' ? '作业或考试' : TYPE_META[type].label}</b>
-          <span>{canManage ? `点击右上角「新建${type === 'all' ? '作业或考试' : TYPE_META[type].label}」，配置题目后发布给学生。` : '等待教师发布。'}</span>
-          {canManage ? <Button className="btn-primary btn-sm" icon={<Plus />} onClick={() => openNew(type === 'all' ? 'homework' : type)}>新建{TYPE_META[type === 'all' ? 'homework' : type].label}</Button> : null}
-        </div>
+        <EmptyState
+          title={`还没有${type === 'all' ? '作业或考试' : TYPE_META[type].label}`}
+          detail={canManage ? `点击右上角「新建${type === 'all' ? '作业或考试' : TYPE_META[type].label}」，配置题目后发布给学生。` : '等待教师发布。'}
+          icon={<ClipboardList />}
+          action={canManage ? <Button className="btn-primary btn-sm" icon={<Plus />} onClick={() => openNew(type === 'all' ? 'homework' : type)}>新建{TYPE_META[type === 'all' ? 'homework' : type].label}</Button> : undefined}
+        />
       )}
       {confirm ? (
         <ConfirmDialog open title={confirm.title} detail={confirm.detail} onCancel={() => setConfirm(null)}

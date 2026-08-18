@@ -112,6 +112,7 @@ export function RankingPage({ user }: { user: User | null }) {
               <EmptyState
                 title={isCourse ? '暂无课程排行数据' : '暂无排行数据'}
                 detail={isCourse ? '完成已发布成绩的考试后，按跨课程加权得分率展示课程能力排行。' : '完成 rated 比赛终榜结算后会生成 Rating 记录。'}
+                icon={<Medal />}
               />
             ) : (
             <table className="table">

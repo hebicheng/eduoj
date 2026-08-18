@@ -111,7 +111,7 @@ export function SubmissionListPanel(props: {
           );
         })}
       </div>
-      {!submissions.length ? <EmptyState title="暂无提交" detail="运行或提交代码后会出现在这里。" /> : null}
+      {!submissions.length ? <EmptyState title="暂无提交" detail="运行或提交代码后会出现在这里。" icon={<Send />} /> : null}
     </div>
   );
 }

@@ -123,7 +123,11 @@ export function SuperCoursesPage({ user, toast }: { user: User; toast: ToastFn }
             })}
           </div>
         ) : (
-          <EmptyState title="没有匹配的课程" detail="调整筛选条件后再试。" icon={<SearchX />} />
+          <EmptyState
+            title={keyword ? '没有匹配的课程' : '暂无课程'}
+            detail={keyword ? '调整筛选条件后再试。' : '全站还没有课程记录。'}
+            icon={keyword ? <SearchX /> : <GraduationCap />}
+          />
         )}
       </Card>
       <Pagination page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} total={total} pageSize={pageSize} onChange={setPage} />

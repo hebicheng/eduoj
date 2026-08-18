@@ -1,7 +1,7 @@
-import { ArrowLeft, ChevronDown, ClipboardList, Download, Users, CheckCircle2, XCircle } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ClipboardList, Download, SearchX, Users, CheckCircle2, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ApiError, api, isNotFoundError } from '../../shared/api';
-import { Badge, Button, Card, Modal, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
+import { Badge, Button, Card, EmptyState, Modal, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
 import { ResourceNotFound } from '../../shared/components/ResourceNotFound';
 import type { ActivityFormField, ActivityRegistration, ActivityRegStatus, User } from '../../shared/types';
 
@@ -12,6 +12,7 @@ const STATUS_TABS: Array<{ key: string; label: string }> = [
   { key: 'pending', label: '待审核' },
   { key: 'approved', label: '已通过' },
   { key: 'rejected', label: '已驳回' },
+  { key: 'cancelled', label: '已取消' },
 ];
 
 const REG_STATUS_META: Record<ActivityRegStatus, { tone: string; label: string }> = {
@@ -24,6 +25,7 @@ const REG_STATUS_META: Record<ActivityRegStatus, { tone: string; label: string }
 export function ActivityRegistrationsPage({ activityId, user, toast }: { activityId: string; user: User | null; toast: ToastFn }) {
   const [items, setItems] = useState<ActivityRegistration[]>([]);
   const [total, setTotal] = useState(0);
+  const [counts, setCounts] = useState<Record<string, number>>({});
   const [status, setStatus] = useState('all');
   const [page, setPage] = useState(1);
   const [pageSize] = useState(20);
@@ -58,7 +60,7 @@ export function ActivityRegistrationsPage({ activityId, user, toast }: { activit
       pageNo: page,
       pageSize,
     })
-      .then((res) => { setItems(res.items ?? []); setTotal(res.total ?? 0); })
+      .then((res) => { setItems(res.items ?? []); setTotal(res.total ?? 0); setCounts(res.counts ?? {}); })
       .catch((e) => {
         if (e instanceof ApiError && isNotFoundError(e)) setNotFound(true);
         else toast('error', e instanceof ApiError ? e.message : '加载失败');
@@ -78,7 +80,7 @@ export function ActivityRegistrationsPage({ activityId, user, toast }: { activit
       setRejectTarget(null);
       setLoading(true);
       api.listActivityRegistrations(activityId, { status: status === 'all' ? undefined : status, keyword: keyword || undefined, pageNo: page, pageSize })
-        .then((res) => { setItems(res.items ?? []); setTotal(res.total ?? 0); })
+        .then((res) => { setItems(res.items ?? []); setTotal(res.total ?? 0); setCounts(res.counts ?? {}); })
         .catch(() => {})
         .finally(() => setLoading(false));
     } catch (e) { toast('error', e instanceof ApiError ? e.message : '操作失败'); }
@@ -125,7 +127,9 @@ export function ActivityRegistrationsPage({ activityId, user, toast }: { activit
       <div className="sec-h mb-16">
         <div className="segmented tab-hscroll">
           {STATUS_TABS.map((t) => (
-            <button key={t.key} className={status === t.key ? 'active' : ''} onClick={() => setStatus(t.key)}>{t.label}</button>
+            <button key={t.key} className={status === t.key ? 'active' : ''} onClick={() => setStatus(t.key)}>
+              {t.label}{counts[t.key] != null ? ` ${counts[t.key]}` : ''}
+            </button>
           ))}
         </div>
         <div className="sp" />
@@ -148,7 +152,7 @@ export function ActivityRegistrationsPage({ activityId, user, toast }: { activit
             {loading ? (
               <tr><td colSpan={5}><div className="py-24 center muted t-sm">加载中…</div></td></tr>
             ) : items.length === 0 ? (
-              <tr><td colSpan={5}><div className="py-24 empty-state"><span>暂无报名记录</span></div></td></tr>
+              <tr><td colSpan={5}><div className="py-24"><EmptyState title={keyword ? '没有符合条件的报名' : '暂无报名记录'} detail={keyword ? '调整筛选条件或清空搜索。' : '还没有人报名该活动。'} icon={keyword ? <SearchX /> : <ClipboardList />} /></div></td></tr>
             ) : items.map((r) => (
               <tr key={r.id}>
                 <td>

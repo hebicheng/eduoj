@@ -1,4 +1,4 @@
-import { ArrowLeft, Award, BarChart3, BookOpen, CheckCircle2, ClipboardList, Clock, GraduationCap, KeyRound, NotebookPen, Plus, Search, Sparkle } from 'lucide-react';
+import { ArrowLeft, Award, BarChart3, BookOpen, CheckCircle2, ClipboardList, Clock, GraduationCap, KeyRound, NotebookPen, Plus, Search, SearchX, Sparkle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type CourseSuggestion, type MyCourseStats } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
@@ -201,6 +201,7 @@ export function CourseListPage({ user, toast }: { user: User; toast: ToastFn }) 
               <EmptyState
                 title={keyword ? '没有匹配的课程' : '还没有加入课程'}
                 detail={keyword ? '换个关键词试试。' : '点击右上角「加入课程」，输入老师提供的加课码。'}
+                icon={keyword ? <SearchX /> : <GraduationCap />}
                 action={keyword ? undefined : (
                   <Button className="btn-primary btn-sm" icon={<BookOpen style={{ color: '#fff' }} />} onClick={() => navigate('/courses/browse')}>去浏览课程</Button>
                 )}

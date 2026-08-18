@@ -106,7 +106,7 @@ export function StandingTab({
         ) : null}
         {standings.length === 0 ? (
           <div className="card-pad">
-            <EmptyState title={loading ? '正在加载榜单' : '暂无榜单数据'} detail={loading ? '正在从服务器拉取权威榜单。' : '尚无参赛提交，或榜单尚未生成。提交通过后会自动更新。'} />
+            <EmptyState title={loading ? '正在加载榜单' : '暂无榜单数据'} detail={loading ? '正在从服务器拉取权威榜单。' : '尚无参赛提交，或榜单尚未生成。提交通过后会自动更新。'} icon={<Medal />} />
           </div>
         ) : (
           <div className="scroll-x">

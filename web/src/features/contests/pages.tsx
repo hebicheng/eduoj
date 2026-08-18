@@ -14,6 +14,7 @@ import {
   Play,
   Timer,
   Trophy,
+  SearchX,
   UserPlus,
   Users,
   Zap,
@@ -21,7 +22,7 @@ import {
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
 import type { ContestListItem, User } from '../../shared/types';
-import { Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
+import { EmptyState, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
 import { FavoriteButton } from '../../shared/components/FavoriteButton';
 import { FilterSelect } from '../../shared/components/FilterSelect';
 import { contestDuration, formatContestPeriod, formatCountdown } from './utils/contest';
@@ -165,6 +166,13 @@ export function ContestsPage({ user, toast }: { user: User | null; toast: ToastF
           />
         ))}
       </div>
+      {!pageItems.length ? (
+        <EmptyState
+          title={format !== 'all' || keyword ? '没有符合条件的比赛' : (filter === 'mine' ? '你还没有参加比赛' : '暂无比赛')}
+          detail={format !== 'all' || keyword ? '调整筛选条件或清空搜索。' : '还没有比赛可参加，去首页看看进行中的比赛吧。'}
+          icon={format !== 'all' || keyword ? <SearchX /> : <Trophy />}
+        />
+      ) : null}
 
       {/* 服务端分页（docs/19）：total 来自后端 */}
       <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onChange={setPage} className="mt-24" />

@@ -168,6 +168,7 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
     difficulty !== 'all' ? { key: 'difficulty', label: diffName(difficulty), clear: () => setDifficulty('all') } : null,
     status !== 'all' ? { key: 'status', label: ({ solved: '已通过', tried: '尝试过', todo: '未开始' } as Record<string, string>)[status], clear: () => setStatus('all') } : null,
   ].filter(Boolean) as Array<{ key: string; label: string; clear: () => void }>;
+  const isFiltering = difficulty !== 'all' || status !== 'all' || tag !== 'all' || type !== 'all' || !!search;
   const clearFilters = () => {
     setDifficulty('all');
     setTag('all');
@@ -293,7 +294,13 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
             </tbody>
             </table>
           </div>
-          {!problems.length ? <EmptyState title="没有符合条件的题目" detail="请调整筛选条件或清空搜索。" icon={<SearchX />} /> : null}
+          {!problems.length ? (
+            <EmptyState
+              title={isFiltering ? '没有符合条件的题目' : '暂无题目'}
+              detail={isFiltering ? '请调整筛选条件或清空搜索。' : '题库暂未收录题目。'}
+              icon={isFiltering ? <SearchX /> : undefined}
+            />
+          ) : null}
         </Card>
 
         <Pagination

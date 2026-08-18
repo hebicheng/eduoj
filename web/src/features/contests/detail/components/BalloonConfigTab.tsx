@@ -1,4 +1,4 @@
-import { Check, Save, X } from 'lucide-react';
+import { Check, Palette, Save, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../../../shared/api';
 import { Button, EmptyState, Switch } from '../../../../shared/ui';
@@ -109,7 +109,7 @@ export function BalloonConfigTab({ contest, problems, toast, onSaved }: {
       {loading ? (
         <div className="card-pad"><EmptyState title="正在加载气球配置" tone="loading" /></div>
       ) : problems.length === 0 ? (
-        <div className="card-pad"><EmptyState title="暂无题目" detail="请先在比赛管理中配置题目。" /></div>
+        <div className="card-pad"><EmptyState title="暂无题目" detail="请先在比赛管理中配置题目。" icon={<Palette />} /></div>
       ) : (
         <div className="scroll-x">
           <table className="table balloon-config-table">

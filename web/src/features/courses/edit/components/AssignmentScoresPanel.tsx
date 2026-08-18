@@ -148,7 +148,7 @@ export function AssignmentScoresPanel({
             </>
           )}
         />
-        {!rows.length ? <EmptyState title="还没有成绩" detail="学生提交后会在此汇总。" /> : (
+        {!rows.length ? <EmptyState title="还没有成绩" detail="学生提交后会在此汇总。" icon={<BarChart3 />} /> : (
           <div className="table-scroll">
             <table className="table">
               <thead><tr><th>学生</th><th>总分</th><th>已交</th>{stats.map((s, i) => <th key={i} title={`通过 ${s.solvedCount ?? 0} 人 / 尝试 ${s.attemptCount ?? 0} 人`}>{s.label}</th>)}</tr></thead>

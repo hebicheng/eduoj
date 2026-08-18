@@ -127,7 +127,7 @@ export function ClarificationsTab({
         />
         <div className="card-bd flex col gap-12">
           {items.length === 0 ? (
-            <EmptyState title="暂无答疑" detail="选手提问后，管理员回复会对全场可见。" />
+            <EmptyState title="暂无答疑" detail="选手提问后，管理员回复会对全场可见。" icon={<MessageSquareText />} />
           ) : items.map((item) => (
             <div key={item.id} className="card card-pad" style={{ background: 'var(--panel-2)' }}>
               <div className="flex items-center gap-8 wrap">

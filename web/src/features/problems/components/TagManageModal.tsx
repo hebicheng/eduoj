@@ -1,4 +1,4 @@
-import { Loader2, Pencil, Plus, Trash2, X, Save, CheckCircle2, XCircle, SearchX } from 'lucide-react';
+import { Loader2, Pencil, Plus, Tags, Trash2, X, Save, CheckCircle2, XCircle, SearchX } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type TagItem } from '../../../shared/api';
 import { Badge, Button, ConfirmDialog, EmptyState, Modal, Pagination, SearchBox, useSearchKeywordState } from '../../../shared/ui';
@@ -238,7 +238,11 @@ export function TagManageModal({ open, onClose, toast }: {
           </table>
         </div>
       ) : (
-        <EmptyState title="没有符合条件的标签" detail="切换状态 tab 看看，或在上方新建标签。" icon={<SearchX />} />
+        <EmptyState
+          title={keyword ? '没有符合条件的标签' : '暂无标签'}
+          detail={keyword ? '请调整筛选条件或清空搜索。' : '在上方新建标签分类。'}
+          icon={keyword ? <SearchX /> : <Tags />}
+        />
       )}
 
       {/* 底部：分页 */}

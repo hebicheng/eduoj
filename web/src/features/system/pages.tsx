@@ -327,7 +327,7 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
             <thead><tr><th>时间</th><th>操作者</th><th>配置项</th><th>变更</th></tr></thead>
             <tbody>
               {historyPage.list.length === 0 ? (
-                <tr><td colSpan={4}><EmptyState title="暂无配置变更记录" /></td></tr>
+                <tr><td colSpan={4}><EmptyState title="暂无配置变更记录" icon={<ScrollText />} /></td></tr>
               ) : historyPage.list.map((log) => (
                 <tr key={log.id}>
                   <td className="mono tabnum t-sm">{formatDate(log.createdAt)}</td>
@@ -591,7 +591,7 @@ function JudgeSection({ judge, onRefresh, onTest, nodeOnline, totalRunning, tota
 
           <div className="judge-nodes mt-16">
             {judge.judgeNodes.length === 0 ? (
-              <div className="work-item"><b>判题节点</b><span className="t-sm muted">暂无节点数据（健康轮询尚未写入）</span></div>
+              <EmptyState title="暂无节点数据" detail="健康轮询尚未写入判题节点。" icon={<Server />} />
             ) : judge.judgeNodes.map((node) => (
               <div className="judge-node" key={node.id}>
                 <div className="judge-node-hd">
@@ -779,7 +779,7 @@ function AuditSection({ auditLogs, onOpenHistory }: {
         <thead><tr><th>时间</th><th>操作者</th><th>操作</th><th>对象</th></tr></thead>
         <tbody>
           {auditLogs.length === 0 ? (
-            <tr><td colSpan={4}><EmptyState title="暂无审计记录" /></td></tr>
+            <tr><td colSpan={4}><EmptyState title="暂无审计记录" icon={<ScrollText />} /></td></tr>
           ) : auditLogs.map((log) => (
             <tr key={log.id}>
               <td className="mono tabnum t-sm">{formatDate(log.createdAt)}</td>

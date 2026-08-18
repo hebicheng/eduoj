@@ -302,7 +302,7 @@ export function ProfilePage({ user, toast, onUserChanged }: { user: User; toast:
           <CardHeader title="Rating 走势" icon={<LineChart style={{ color: 'var(--brand)' }} />} action={<Badge tone="gray">{ratingRecords.length ? `${ratingRecords.length} 条记录` : '暂无记录'}</Badge>} />
           <div className="card-bd">
             {ratingRecords.length === 0 ? (
-              <EmptyState title="暂无 Rating 历史数据" detail="rated 比赛终榜确认后会生成记录。" />
+              <EmptyState title="暂无 Rating 历史数据" detail="rated 比赛终榜确认后会生成记录。" icon={<LineChart />} />
             ) : (
               <table className="table">
                 <thead><tr><th>时间</th><th>比赛</th><th>名次</th><th>变化</th><th>之后</th></tr></thead>
@@ -401,7 +401,7 @@ export function ProfilePage({ user, toast, onUserChanged }: { user: User; toast:
         <CardHeader title="Rating 走势" icon={<LineChart style={{ color: 'var(--brand)' }} />} action={<Badge tone="gray">{ratingRecords.length ? `${ratingRecords.length} 条记录` : '暂无记录'}</Badge>} />
         <div className="card-bd">
           {ratingRecords.length === 0 ? (
-            <EmptyState title="暂无 Rating 历史数据" detail="rated 比赛终榜确认后会生成记录。" />
+            <EmptyState title="暂无 Rating 历史数据" detail="rated 比赛终榜确认后会生成记录。" icon={<LineChart />} />
           ) : (
             <table className="table">
               <thead><tr><th>时间</th><th>比赛</th><th>名次</th><th>变化</th><th>之后</th></tr></thead>
