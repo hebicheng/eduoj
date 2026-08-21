@@ -95,6 +95,11 @@ export function App() {
     if (link) link.href = site?.faviconUrl?.trim() || '/favicon.svg';
   }, [site?.faviconUrl]);
 
+  // 浏览器标签名：随站点名称配置即时生效（未配置回退默认 EduOJ）
+  useEffect(() => {
+    document.title = site?.siteName?.trim() || 'EduOJ';
+  }, [site?.siteName]);
+
   useEffect(() => {
     // 未登录访问首页：跳转题库（公开落地页）。须等 authChecked（登录态校验完成）后再判断，
     // 否则登录用户刷新首页会被误重定向到题库；渲染层另有 '/' 兜底显示题库内容（见匿名分支）。
