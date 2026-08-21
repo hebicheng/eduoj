@@ -115,6 +115,7 @@ export { TagInput } from './TagInput';
 export { TagList } from './TagList';
 export { DateTimePicker } from './DateTimePicker';
 export { Select, type SelectOption } from './Select';
+export { SliderCaptcha } from './SliderCaptcha';
 
 export function Modal({
   title,

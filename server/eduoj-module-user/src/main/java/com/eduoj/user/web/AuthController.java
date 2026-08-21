@@ -26,13 +26,15 @@ public class AuthController {
     private final AuthService authService;
     private final TokenService tokenService;
 
-    public record LoginRequest(@NotBlank String username, @NotBlank String password, Boolean remember) {}
+    public record LoginRequest(@NotBlank String username, @NotBlank String password, Boolean remember,
+                               @NotBlank String captchaVerification) {}
 
     public record ForgotPasswordRequest(@NotBlank String account) {}
 
     public record ResetPasswordRequest(@NotBlank String token, @NotBlank String password) {}
 
-    public record RegisterRequest(@NotBlank String username, @NotBlank String email, @NotBlank String password) {}
+    public record RegisterRequest(@NotBlank String username, @NotBlank String email, @NotBlank String password,
+                                  @NotBlank String captchaVerification) {}
 
     public record ActivateRequest(@NotBlank String token) {}
 
@@ -43,7 +45,7 @@ public class AuthController {
                                                   HttpServletRequest request) {
         AuthService.LoginResult result = authService.login(
                 req.username(), req.password(), Boolean.TRUE.equals(req.remember()),
-                clientIp(request), deviceOf(request));
+                clientIp(request), deviceOf(request), req.captchaVerification());
         return ApiResponse.ok(Map.of(
                 "token", result.token(),
                 "user", UserView.from(result.user())));
@@ -71,7 +73,7 @@ public class AuthController {
     /** 开放注册（白名单匿名；开关 + 域名白名单 + 密码强度由服务端校验）。activation = none/email/manual 表示本次注册的实际激活方式 */
     @PostMapping("/api/auth/register")
     public ApiResponse<Map<String, Object>> register(@RequestBody @jakarta.validation.Valid RegisterRequest req) {
-        String activation = authService.register(req.username(), req.email(), req.password()).activation();
+        String activation = authService.register(req.username(), req.email(), req.password(), req.captchaVerification()).activation();
         return ApiResponse.ok(Map.of("activation", activation));
     }
 

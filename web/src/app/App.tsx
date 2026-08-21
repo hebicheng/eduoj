@@ -9,7 +9,7 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError, api } from '../shared/api';
 import { session } from '../shared/auth';
-import { AppShell, Button, RichText, Toasts } from '../shared/ui';
+import { AppShell, Button, RichText, SliderCaptcha, Toasts } from '../shared/ui';
 import { LoadingIndicator } from '../shared/components/LoadingIndicator';
 import { ResourceNotFound } from '../shared/components/ResourceNotFound';
 import {
@@ -579,6 +579,8 @@ function LoginPage({ onLogin, toast, site }: {
   const [password, setPassword] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [captchaVerification, setCaptchaVerification] = useState('');
+  const [captchaReset, setCaptchaReset] = useState(0);
   const brandName = site?.siteName?.trim() || 'EduOJ';
   const brandParts = splitBrand(brandName);
   const brandNameRef = useRef<HTMLSpanElement>(null);
@@ -603,13 +605,20 @@ function LoginPage({ onLogin, toast, site }: {
       toast('error', '请输入账号和密码');
       return;
     }
+    if (!captchaVerification) {
+      toast('error', '请先完成滑动验证');
+      return;
+    }
     setLoading(true);
     try {
-      const user = await session.login(username.trim(), password);
+      const user = await session.login(username.trim(), password, captchaVerification);
       onLogin(user);
       toast('success', `已登录：${displayName(user)}`);
       redirectForRole((user.roles && user.roles[0]) || 'user');
     } catch (error) {
+      // 登录失败（含验证码过期/已用）刷新滑块，作废上一次结果
+      setCaptchaReset((n) => n + 1);
+      setCaptchaVerification('');
       toast('error', error instanceof ApiError ? error.message : '登录失败，请稍后再试');
     } finally {
       setLoading(false);
@@ -642,6 +651,7 @@ function LoginPage({ onLogin, toast, site }: {
               <Button className="btn-ghost btn-icon" icon={<Eye />} onClick={() => setPasswordVisible(!passwordVisible)} />
             </div>
           </div>
+          <SliderCaptcha onSuccess={setCaptchaVerification} resetKey={captchaReset} />
           <Button className="btn-primary btn-lg btn-block" disabled={loading} icon={<LogIn />} onClick={login}>{loading ? '登录中' : '登录'}</Button>
           <Button className="btn-ghost btn-lg btn-block mt-12" icon={<Shield />} onClick={() => toast('info','SSO 接入开发中,请使用账号密码登录')}>使用校园统一身份认证登录</Button>
           <div className="login-foot">

@@ -64,6 +64,8 @@ public class SecurityConfig {
                         .requestMatchers(
                                 "/api/auth/login", "/api/auth/forgot-password", "/api/auth/reset-password",
                                 "/api/auth/register", "/api/auth/activate",
+                                // 滑动验证码（AJ-Captcha）：获取/校验均匿名，需放行
+                                "/captcha/get", "/captcha/check",
                                 "/api/auth/sso/**", "/api/auth/2fa/verify",
                                 "/api/users/me/email/confirm",
                                 "/api/system/public",

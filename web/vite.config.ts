@@ -35,6 +35,10 @@ export default defineConfig({
       '/api/search': { target: 'http://localhost:8081', changeOrigin: true },
       '/api/system': { target: 'http://localhost:8081', changeOrigin: true },
       '/api/languages': { target: 'http://localhost:8081', changeOrigin: true },
+      // 滑动验证码（captcha-plus）接口：只代理后端两个端点，静态库（/captcha/js、/captcha/css）
+      // 留在 vite 本地 public/ 提供，避免过宽前缀把脚本/CSS 也误代理到后端导致 404 不渲染。
+      '/captcha/get': { target: 'http://localhost:8081', changeOrigin: true },
+      '/captcha/check': { target: 'http://localhost:8081', changeOrigin: true },
       // 活动报名模块:后端已就绪,接入真实后台(用户端 /api/activities + 管理端 /api/admin/activities)
       '/api/activities': { target: 'http://localhost:8081', changeOrigin: true },
       '/api/admin/activities': { target: 'http://localhost:8081', changeOrigin: true },

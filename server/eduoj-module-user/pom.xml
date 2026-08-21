@@ -36,6 +36,12 @@
       <artifactId>bcprov-jdk18on</artifactId>
       <version>1.79</version>
     </dependency>
+    <!-- 滑动验证码：AJ-Captcha 的 Spring Boot 3 兼容 fork（com.xingyuv:captcha-plus），SB3 下 javax→jakarta 已适配 -->
+    <dependency>
+      <groupId>com.xingyuv</groupId>
+      <artifactId>spring-boot-starter-captcha-plus</artifactId>
+      <version>2.0.3</version>
+    </dependency>
     <dependency><groupId>io.jsonwebtoken</groupId><artifactId>jjwt-api</artifactId></dependency>
     <dependency><groupId>io.jsonwebtoken</groupId><artifactId>jjwt-impl</artifactId><scope>runtime</scope></dependency>
     <dependency><groupId>io.jsonwebtoken</groupId><artifactId>jjwt-jackson</artifactId><scope>runtime</scope></dependency>

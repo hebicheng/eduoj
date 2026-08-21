@@ -74,6 +74,18 @@ management:
       exposure:
         include: health,info,metrics
 
+# 滑动验证码（AJ-Captcha / com.xingyuv:captcha-plus，SB3 兼容 fork）
+# cache-type=local：单实例内存缓存，验证码态与业务 Redis 隔离，零额外客户端；多实例部署改 redis。
+# 注意：验证码有效期由库硬编码 2 分钟（AbstractCaptchaService.EXPIRESIN_SECONDS=2*60L）
+aj:
+  captcha:
+    cache-type: local
+    type: blockPuzzle          # 滑动拼图（默认即此值，显式声明以免歧义）
+    water-mark: ""
+    slip-offset: 5             # 滑动容差（像素），兼顾体验与安全性
+    aes-status: false          # 关闭 AES 加密，前端直接回传 captchaVO，简化对接（同源 HTTPS 无篡改风险）
+    interference-options: 1    # 防破解干扰项
+
 eduoj:
   judge:
     # 异步队列开关：false 时走旧的同步判题（灰度/回滚）

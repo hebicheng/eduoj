@@ -1,0 +1,268 @@
+/* captcha-theme.css — 滑动验证码主题。
+ * 结构说明：验证条(.cap-trigger)、弹框(.cap-mask/.cap-modal) 由 React 组件自绘；
+ * 库(verify.js) 仅以 fixed 模式把拼图+滑块渲染进 .cap-lib 容器。
+ * 下方对 .cap-lib 内库结构类(.verify-*) 只做颜色/圆角/字体等视觉覆盖，
+ * 绝不修改 position / display / 绝对定位相关属性，以免破坏拼图渲染。
+ * 官方 verify.css 的 @font-face 指向未下载的 iconfont，故用 Unicode 重新定义 .icon-* 字形。
+ *
+ * 关键对齐约束（血的教训）：
+ *   库把 .verify-sub_block 定位为 top = -(img_height + vSpace)，out_panel 高度 = img_height + vSpace，
+ *   这两个量同步变化、互相抵消，y 轴天然对齐。**任何额外的 margin-top / padding 都会破坏对齐**。
+ *   图片与滑块条之间的视觉间距必须由 vSpace 控制，CSS 不能动 bar-area 的 margin-top。
+ */
+
+/* ============ 1. 验证条（reCAPTCHA 风格 + 盾牌 + 水波聚集扩散 + 精致成功态） ============ */
+.cap-trigger {
+  position: relative;
+  width: 100%;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  margin-bottom: 14px; /* 与下方按钮的间隙 */
+  border: 1px solid var(--line, #e3e6ec);
+  border-radius: 10px;
+  background: #fff;
+  color: #6b7280;
+  font-size: 14px;
+  cursor: pointer;
+  user-select: none;
+  overflow: hidden;
+  transition: border-color .18s ease, background-color .18s ease, color .18s ease, box-shadow .18s ease, transform .12s ease;
+}
+.cap-trigger:hover {
+  border-color: var(--brand, #2f6bff);
+  background-color: color-mix(in srgb, var(--brand, #2f6bff) 4%, #fff);
+  color: #4b5563;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand, #2f6bff) 10%, transparent);
+}
+.cap-trigger:focus-visible {
+  outline: none;
+  border-color: var(--brand, #2f6bff);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand, #2f6bff) 18%, transparent);
+}
+.cap-trigger:active { transform: scale(.995); }
+
+/* 文字：全宽水平居中，左右对称留白（给绝对定位的图标让位），物理居中绝不歪 */
+.cap-trigger-text {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0 48px; /* 左右对称：既避开左侧图标区，又不破坏水平居中 */
+  text-align: center;
+  font-weight: 500;
+  letter-spacing: .2px;
+}
+
+/* 左侧图标区：绝对定位固定在左缘垂直居中，不参与文字居中布局 */
+.cap-trigger .cap-iconbox {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1;
+}
+/* 中心图标（盾牌/对勾） */
+.cap-trigger .cap-icon {
+  position: relative;
+  z-index: 3;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--brand, #2f6bff);
+  /* 轻微缩放呼吸：让图标看起来"活的"，配合水波形成聚集感 */
+  animation: cap-icon-breathe 2.4s ease-in-out infinite;
+  transition: color .25s ease;
+}
+@keyframes cap-icon-breathe {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.08); }
+}
+/* 两道水波圆环：从内向外扩散+淡出，错开 1.2s 形成"水波涌出-聚集又散开"的持续韵律 */
+.cap-trigger .cap-iconbox::before,
+.cap-trigger .cap-iconbox::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  border-radius: 50%;
+  background: var(--brand, #2f6bff);
+  opacity: 0;
+  z-index: 2;
+  pointer-events: none;
+  animation: cap-ripple 2.4s ease-out infinite;
+}
+.cap-trigger .cap-iconbox::after { animation-delay: 1.2s; }
+@keyframes cap-ripple {
+  0%   { transform: scale(.7);  opacity: .45; }
+  60%  {                         opacity: .10; }
+  100% { transform: scale(2.4);  opacity: 0;    }
+}
+
+/* === 已验证成功态：淡绿渐变底 + 绿色描边 + 绿色对勾，停止水波呼吸，绝不变成实心按钮 === */
+.cap-trigger.is-success {
+  background: linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%);
+  border-color: #86efac;
+  color: #15803d;
+  cursor: default;
+  animation: cap-success-in .42s cubic-bezier(.2, .8, .3, 1.1);
+}
+@keyframes cap-success-in {
+  0%   { transform: scale(.96); }
+  60%  { transform: scale(1.01); }
+  100% { transform: scale(1); }
+}
+/* 成功态悬停保持绿色语义，不变蓝 */
+.cap-trigger.is-success:hover {
+  background: linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%);
+  border-color: #86efac;
+  color: #15803d;
+  box-shadow: none;
+}
+.cap-trigger.is-success .cap-icon {
+  color: #16a34a;
+  animation: none;
+  transform: scale(1);
+}
+.cap-trigger.is-success .cap-iconbox::before,
+.cap-trigger.is-success .cap-iconbox::after {
+  animation: none;
+  opacity: 0;
+}
+/* 对勾描边动画：path 总长 ~24，从 24 dashoffset 收到 0 */
+.cap-trigger .cap-check {
+  display: block;
+}
+.cap-trigger .cap-check path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: cap-check-draw .5s ease-out forwards;
+}
+@keyframes cap-check-draw {
+  to { stroke-dashoffset: 0; }
+}
+
+/* ============ 2. 自绘弹框遮罩与卡片 ============ */
+.cap-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(17, 24, 39, .45);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+  animation: cap-fade .15s ease-out;
+}
+@keyframes cap-fade { from { opacity: 0 } to { opacity: 1 } }
+.cap-modal {
+  width: 360px;
+  border: none;
+  border-radius: 16px;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, .28);
+  overflow: hidden;
+  background: #fff;
+  font-family: inherit;
+  animation: cap-pop .18s cubic-bezier(.2, .8, .3, 1.2);
+}
+@keyframes cap-pop { from { transform: translateY(8px) scale(.96); opacity: 0 } to { transform: none; opacity: 1 } }
+.cap-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 50px;
+  padding: 0 14px 0 18px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #1f2937;
+  border-bottom: 1px solid #f0f1f3;
+}
+.cap-close {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #9ca3af;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background .12s ease, color .12s ease;
+}
+.cap-close:hover { background: #f3f4f6; color: #374151; }
+.cap-body { padding: 16px; background: #fff; }
+
+/* ============ 3. 库结构类轻量美化（不动 position/display） ============ */
+/* 库渲染的 310px 图面板在 328px 的 .cap-lib 内左对齐 → 手动居中（不影响 y 对齐） */
+.cap-lib .verify-img-out,
+.cap-lib .verify-img-panel {
+  margin-left: auto;
+  margin-right: auto;
+}
+.cap-lib .verify-img-out { border-radius: 10px; overflow: hidden; }
+.cap-lib .verify-img-panel {
+  border: 1px solid #eef0f3;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.cap-lib .verify-refresh {
+  border-radius: 8px;
+  background: rgba(0, 0, 0, .28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.cap-lib .verify-refresh:hover { background: rgba(0, 0, 0, .45); }
+.cap-lib .verify-tips { border-radius: 0 0 10px 10px; font-size: 13px; }
+
+/* 滑动条：尺寸由 slideVerify 的 barSize 控制，这里只做视觉。
+ * 严禁 margin-top / padding：库的 sub_block.top = -(img_height + vSpace) 是相对 move-block
+ * 写死的，任何额外间距都会让拼图块与图片产生 y 轴偏差。图片与滑块条的视觉间距
+ * 只能由 React 组件传给 slideVerify 的 vSpace 参数控制。
+ * margin-left/right:auto 与 .verify-img-panel 同步水平居中（库的 x 轨迹、拼图块定位、
+ * 拖动起点都相对 bar 的 getBoundingClientRect 计算，若 bar 与图片左缘错位，会让用户
+ * "视觉对准但校验不过"，且拼图初始位置跑出图片区域）。 */
+.cap-lib .verify-bar-area {
+  margin-left: auto;
+  margin-right: auto;
+  border: 1px solid #e5e7eb;
+  border-radius: 22px;
+  background: #f3f4f6;
+  color: #9ca3af;
+  font-size: 13px;
+}
+.cap-lib .verify-bar-area .verify-msg { color: #9ca3af; font-size: 13px; }
+.cap-lib .verify-left-bar {
+  border: none;
+  background: color-mix(in srgb, var(--brand, #2f6bff) 18%, #fff);
+  border-radius: 22px 0 0 22px;
+}
+/* 仅做圆角与阴影，不破坏内部 .verify-sub-block 拼图块的绝对定位 */
+.cap-lib .verify-move-block {
+  border-radius: 50%;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .22);
+}
+
+/* 用 Unicode 替补缺失的 iconfont 字形 */
+.cap-lib .iconfont { font-family: inherit !important; font-style: normal; }
+.cap-lib .icon-close:before { content: "\00d7"; font-size: 22px; }
+.cap-lib .icon-refresh:before { content: "\21bb"; font-size: 18px; color: #fff; }
+.cap-lib .icon-right:before { content: "\2192"; }
+.cap-lib .icon-check:before { content: "\2713"; }

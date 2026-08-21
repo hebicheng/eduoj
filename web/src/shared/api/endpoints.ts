@@ -522,7 +522,7 @@ export const api = {
   forgotPassword: (account: string) => http.post<{ sent: boolean }>('/api/auth/forgot-password', { account }),
   resetPassword: (token: string, password: string) => http.post<boolean>('/api/auth/reset-password', { token, password }),
   // ── 注册 / 激活 / 修改密码 ──
-  register: (payload: { username: string; email: string; password: string }) =>
+  register: (payload: { username: string; email: string; password: string; captchaVerification: string }) =>
     http.post<{ activation: 'none' | 'email' | 'manual' }>('/api/auth/register', payload),
   activate: (token: string) => http.post<boolean>('/api/auth/activate', { token }),
   changePassword: (oldPassword: string, newPassword: string) =>

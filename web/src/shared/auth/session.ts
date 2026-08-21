@@ -8,8 +8,8 @@ interface LoginResponse {
 }
 
 /** POST /api/auth/login —— 账号密码登录，成功后落 token，后续请求自动带 Authorization 头 */
-async function login(username: string, password: string): Promise<User> {
-  const result = await http.post<LoginResponse>('/api/auth/login', { username, password });
+async function login(username: string, password: string, captchaVerification: string): Promise<User> {
+  const result = await http.post<LoginResponse>('/api/auth/login', { username, password, captchaVerification });
   setToken(result.token);
   return result.user;
 }

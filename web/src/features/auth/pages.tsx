@@ -1,7 +1,7 @@
 import { ArrowLeft, Braces, CheckCircle2, KeyRound, Loader2, Lock, Mail, ShieldAlert, UserPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
-import { Button } from '../../shared/ui';
+import { Button, SliderCaptcha } from '../../shared/ui';
 import { navigate } from '../../shared/lib/router';
 import { passwordMatches, passwordStrengthHint, usePasswordStrength } from '../../shared/lib/passwordPolicy';
 
@@ -157,6 +157,8 @@ export function RegisterPage({ openRegister, toast }: { openRegister: boolean; t
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
   const strength = usePasswordStrength();
+  const [captchaVerification, setCaptchaVerification] = useState('');
+  const [captchaReset, setCaptchaReset] = useState(0);
 
   // 平台未开放注册：即使直接访问 /register 也提示（后端 register 同样强制校验）
   if (!openRegister) {
@@ -179,15 +181,19 @@ export function RegisterPage({ openRegister, toast }: { openRegister: boolean; t
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) { toast('error', '邮箱格式不正确'); return; }
     if (!passwordMatches(strength, password)) { toast('error', '密码强度不足：' + passwordStrengthHint(strength)); return; }
     if (password !== confirm) { toast('error', '两次输入的密码不一致'); return; }
+    if (!captchaVerification) { toast('error', '请先完成滑动验证'); return; }
     setBusy(true);
     try {
-      const res = await api.register({ username: username.trim(), email: email.trim(), password });
+      const res = await api.register({ username: username.trim(), email: email.trim(), password, captchaVerification });
       const msg = res.activation === 'email' ? '注册成功，请查收激活邮件完成验证'
         : res.activation === 'manual' ? '注册成功，账号激活后方可登录，请联系管理员'
         : '注册成功';
       toast('success', msg);
       navigate('/login', { replace: true });
     } catch (e) {
+      // 注册失败（含验证码过期/已用）刷新滑块，作废上一次结果
+      setCaptchaReset((n) => n + 1);
+      setCaptchaVerification('');
       toast('error', e instanceof Error ? e.message : '注册失败，请稍后再试');
     } finally {
       setBusy(false);
@@ -215,6 +221,7 @@ export function RegisterPage({ openRegister, toast }: { openRegister: boolean; t
         <input className="input" type="password" autoComplete="new-password" value={confirm}
           onChange={(e) => setConfirm(e.target.value)} placeholder="再次输入密码" onKeyDown={(e) => e.key === 'Enter' && submit()} />
       </div>
+      <SliderCaptcha onSuccess={setCaptchaVerification} resetKey={captchaReset} />
       <Button className="btn-primary btn-lg btn-block" disabled={busy} icon={busy ? <Loader2 className="spin" /> : <UserPlus />}
         onClick={submit}>{busy ? '注册中' : '注册'}</Button>
       <div className="flex items-center gap-10 mt-12">

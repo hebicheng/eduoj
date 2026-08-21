@@ -9,6 +9,9 @@ import com.eduoj.infra.mail.MailTemplate;
 import com.eduoj.infra.system.SystemConfigService;
 import com.eduoj.user.entity.UserEntity;
 import com.eduoj.user.mapper.UserMapper;
+import com.xingyuv.captcha.model.common.ResponseModel;
+import com.xingyuv.captcha.model.vo.CaptchaVO;
+import com.xingyuv.captcha.service.CaptchaService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -49,13 +52,28 @@ public class AuthService {
     private final StringRedisTemplate redis;
     private final SystemConfigService configService;
     private final MailService mailService;
+    private final CaptchaService captchaService;
 
     public record LoginResult(String token, UserEntity user) {}
 
     /** 注册结果：activation = none（无需激活）/ email（激活邮件已发送）/ manual（需管理员手动激活） */
     public record RegisterResult(UserEntity user, String activation) {}
 
-    public LoginResult login(String account, String password, boolean remember, String ip, String device) {
+    /** 滑动验证码二次校验：captchaVerification 由前端滑块 success 回调提供；失败直接拒绝（挡批量爆破/刷号） */
+    private void verifyCaptcha(String captchaVerification) {
+        if (captchaVerification == null || captchaVerification.isBlank()) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "请先完成滑动验证");
+        }
+        CaptchaVO vo = new CaptchaVO();
+        vo.setCaptchaVerification(captchaVerification);
+        ResponseModel resp = captchaService.verification(vo);
+        if (!resp.isSuccess()) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "滑动验证失败或已过期，请重试");
+        }
+    }
+
+    public LoginResult login(String account, String password, boolean remember, String ip, String device, String captchaVerification) {
+        verifyCaptcha(captchaVerification);
         String accountKey = account == null ? "" : account.trim().toLowerCase();
         checkLocked(accountKey);
 
@@ -204,7 +222,8 @@ public class AuthService {
      * 用户名 + 邮箱 + 密码 → 邮箱域名白名单校验 → 密码强度校验 → 建号；
      * requireEmailActivation 开启时进入 inactive 状态并发激活邮件。
      */
-    public RegisterResult register(String username, String email, String password) {
+    public RegisterResult register(String username, String email, String password, String captchaVerification) {
+        verifyCaptcha(captchaVerification);
         if (!configService.getBool(SystemConfigService.GROUP_ACCOUNT, "openRegister")) {
             throw new ApiException(ErrorCode.CONFLICT, "暂未开放注册，请联系管理员创建账号");
         }
