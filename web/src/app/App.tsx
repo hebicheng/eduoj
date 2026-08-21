@@ -2,9 +2,11 @@ import {
   ArrowLeft,
   Braces,
   Eye,
+  EyeOff,
   Lock,
   LogIn,
   Shield,
+  User as UserIcon,
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError, api } from '../shared/api';
@@ -642,13 +644,18 @@ function LoginPage({ onLogin, toast, site }: {
           <h2>登录</h2>
           <div className="field">
             <label>账号</label>
-            <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="账号 / 邮箱" autoFocus />
+            <div className="input-suffix">
+              <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="账号 / 邮箱" autoFocus />
+              <span className="input-suffix-icon"><UserIcon size={16} /></span>
+            </div>
           </div>
           <div className="field">
             <label>密码</label>
-            <div className="password-wrap">
+            <div className="input-suffix">
               <input className="input" type={passwordVisible ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="请输入密码" onKeyDown={(e) => e.key === 'Enter' && login()} />
-              <Button className="btn-ghost btn-icon" icon={<Eye />} onClick={() => setPasswordVisible(!passwordVisible)} />
+              <button className="input-suffix-btn" type="button" aria-label={passwordVisible ? '隐藏密码' : '显示密码'} onClick={() => setPasswordVisible(!passwordVisible)}>
+                {passwordVisible ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
             </div>
           </div>
           <SliderCaptcha onSuccess={setCaptchaVerification} resetKey={captchaReset} />

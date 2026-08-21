@@ -1,4 +1,4 @@
-import { ArrowLeft, Braces, CheckCircle2, KeyRound, Loader2, Lock, Mail, ShieldAlert, UserPlus } from 'lucide-react';
+import { ArrowLeft, Braces, CheckCircle2, Eye, EyeOff, KeyRound, Loader2, Lock, Mail, ShieldAlert, User, UserPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
 import { Button, SliderCaptcha } from '../../shared/ui';
@@ -57,10 +57,10 @@ export function ForgotPasswordPage({ toast }: { toast: ToastFn }) {
           <p className="muted">输入注册的账号或邮箱，我们将向绑定邮箱发送重置密码链接。</p>
           <div className="field">
             <label>账号 / 邮箱</label>
-            <div className="password-wrap">
+            <div className="input-suffix">
               <input className="input" value={account} onChange={(e) => setAccount(e.target.value)}
-                placeholder="学号 / 用户名 / 邮箱" autoFocus onKeyDown={(e) => e.key === 'Enter' && submit()} />
-              <Mail size={16} style={{ color: 'var(--ink-3)', marginRight: 12 }} />
+                placeholder="用户名 / 邮箱" autoFocus onKeyDown={(e) => e.key === 'Enter' && submit()} />
+              <span className="input-suffix-icon"><Mail size={16} /></span>
             </div>
           </div>
           <Button className="btn-primary btn-lg btn-block" disabled={busy} icon={busy ? <Loader2 className="spin" /> : <KeyRound />}
@@ -80,6 +80,8 @@ export function ForgotPasswordPage({ toast }: { toast: ToastFn }) {
 export function ResetPasswordPage({ token, toast }: { token: string; toast: ToastFn }) {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const [confirmVisible, setConfirmVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const strength = usePasswordStrength();
@@ -128,14 +130,24 @@ export function ResetPasswordPage({ token, toast }: { token: string; toast: Toas
           <p className="muted" style={{ marginBottom: 18 }}>设置一个新密码（{passwordStrengthHint(strength)}）。</p>
           <div className="field">
             <label>新密码</label>
-            <input className="input" type="password" autoComplete="new-password" value={password}
-              onChange={(e) => setPassword(e.target.value)} placeholder="请输入新密码" autoFocus />
+            <div className="input-suffix">
+              <input className="input" type={passwordVisible ? 'text' : 'password'} autoComplete="new-password" value={password}
+                onChange={(e) => setPassword(e.target.value)} placeholder="请输入新密码" autoFocus />
+              <button className="input-suffix-btn" type="button" aria-label={passwordVisible ? '隐藏密码' : '显示密码'} onClick={() => setPasswordVisible(!passwordVisible)}>
+                {passwordVisible ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
           </div>
           <div className="field">
             <label>确认新密码</label>
-            <input className="input" type="password" autoComplete="new-password" value={confirm}
-              onChange={(e) => setConfirm(e.target.value)} placeholder="再次输入新密码"
-              onKeyDown={(e) => e.key === 'Enter' && submit()} />
+            <div className="input-suffix">
+              <input className="input" type={confirmVisible ? 'text' : 'password'} autoComplete="new-password" value={confirm}
+                onChange={(e) => setConfirm(e.target.value)} placeholder="再次输入新密码"
+                onKeyDown={(e) => e.key === 'Enter' && submit()} />
+              <button className="input-suffix-btn" type="button" aria-label={confirmVisible ? '隐藏密码' : '显示密码'} onClick={() => setConfirmVisible(!confirmVisible)}>
+                {confirmVisible ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
           </div>
           <Button className="btn-primary btn-lg btn-block" disabled={busy} icon={busy ? <Loader2 className="spin" /> : <KeyRound />}
             onClick={submit}>{busy ? '提交中' : '重置密码'}</Button>
@@ -155,6 +167,8 @@ export function RegisterPage({ openRegister, toast }: { openRegister: boolean; t
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const [confirmVisible, setConfirmVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const strength = usePasswordStrength();
   const [captchaVerification, setCaptchaVerification] = useState('');
@@ -205,21 +219,37 @@ export function RegisterPage({ openRegister, toast }: { openRegister: boolean; t
       <h2>注册账号</h2>
       <div className="field">
         <label>用户名</label>
-        <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="3-32 位字母、数字、下划线" autoFocus />
+        <div className="input-suffix">
+          <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="3-32 位字母、数字、下划线" autoFocus />
+          <span className="input-suffix-icon"><User size={16} /></span>
+        </div>
       </div>
       <div className="field">
         <label>邮箱</label>
-        <input className="input" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="请输入学校邮箱（需在注册白名单内）" />
+        <div className="input-suffix">
+          <input className="input" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="请输入学校邮箱（需在注册白名单内）" />
+          <span className="input-suffix-icon"><Mail size={16} /></span>
+        </div>
       </div>
       <div className="field">
         <label>密码</label>
-        <input className="input" type="password" autoComplete="new-password" value={password}
-          onChange={(e) => setPassword(e.target.value)} placeholder={passwordStrengthHint(strength)} />
+        <div className="input-suffix">
+          <input className="input" type={passwordVisible ? 'text' : 'password'} autoComplete="new-password" value={password}
+            onChange={(e) => setPassword(e.target.value)} placeholder={passwordStrengthHint(strength)} />
+          <button className="input-suffix-btn" type="button" aria-label={passwordVisible ? '隐藏密码' : '显示密码'} onClick={() => setPasswordVisible(!passwordVisible)}>
+            {passwordVisible ? <EyeOff size={16} /> : <Eye size={16} />}
+          </button>
+        </div>
       </div>
       <div className="field">
         <label>确认密码</label>
-        <input className="input" type="password" autoComplete="new-password" value={confirm}
-          onChange={(e) => setConfirm(e.target.value)} placeholder="再次输入密码" onKeyDown={(e) => e.key === 'Enter' && submit()} />
+        <div className="input-suffix">
+          <input className="input" type={confirmVisible ? 'text' : 'password'} autoComplete="new-password" value={confirm}
+            onChange={(e) => setConfirm(e.target.value)} placeholder="再次输入密码" onKeyDown={(e) => e.key === 'Enter' && submit()} />
+          <button className="input-suffix-btn" type="button" aria-label={confirmVisible ? '隐藏密码' : '显示密码'} onClick={() => setConfirmVisible(!confirmVisible)}>
+            {confirmVisible ? <EyeOff size={16} /> : <Eye size={16} />}
+          </button>
+        </div>
       </div>
       <SliderCaptcha onSuccess={setCaptchaVerification} resetKey={captchaReset} />
       <Button className="btn-primary btn-lg btn-block" disabled={busy} icon={busy ? <Loader2 className="spin" /> : <UserPlus />}
