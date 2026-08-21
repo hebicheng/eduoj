@@ -40,10 +40,11 @@ import {
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
-import type { Capability, NavItem, PublicSiteInfo, Role, Toast, User } from '../types';
+import type { Capability, NavItem, Role, Toast, User } from '../types';
 import { hasCapability } from '../auth';
 import { navigate } from '../lib/router';
-import { fitBrandFontSize, SITE_CHANGED_EVENT, splitBrand } from '../lib/siteBrand';
+import { fitBrandFontSize, splitBrand } from '../lib/siteBrand';
+import { useSiteInfo } from '../lib/useSiteInfo';
 import { displayName } from '../lib/userIdentity';
 import { api, type AppNotification } from '../api';
 import { AnnouncementDetailModal, type AnnouncementListItem } from '../components/AnnouncementList';
@@ -407,14 +408,8 @@ export function AppShell({
   const [annDetail, setAnnDetail] = useState<AnnouncementListItem | null>(null);
   // 移动端侧栏抽屉开关
   const [navOpen, setNavOpen] = useState(false);
-  // 站点公开信息：菜单栏站名 / Logo（从系统设置读取；保存后经事件即时刷新）
-  const [siteInfo, setSiteInfo] = useState<PublicSiteInfo | null>(null);
-  useEffect(() => {
-    const refresh = () => api.publicSite().then(setSiteInfo).catch(() => {});
-    refresh();
-    window.addEventListener(SITE_CHANGED_EVENT, refresh);
-    return () => window.removeEventListener(SITE_CHANGED_EVENT, refresh);
-  }, []);
+  // 站点公开信息：菜单栏站名 / Logo（useSiteInfo 从系统设置读取；保存后经事件即时刷新）
+  const siteInfo = useSiteInfo();
   // 移动端抽屉打开时锁定 body 滚动
   useEffect(() => {
     if (!navOpen) return;
@@ -550,9 +545,11 @@ export function AppShell({
         <aside className="sidebar" onClick={() => setNavOpen(false)}>
           <a className="brand" href="/">
             <span className="mark">{siteInfo?.logoUrl ? <img src={siteInfo.logoUrl} alt="logo" /> : <Braces />}</span>
-            <span className="name" ref={brandNameRef} style={{ fontSize: brandSize }}>
-              {brandParts.accent ? <><span>{brandParts.prefix}</span><span>{brandParts.accent}</span></> : <span className="plain">{brandParts.prefix}</span>}
-            </span>
+            {siteInfo === undefined ? <span className="brand-skeleton" aria-hidden /> : (
+              <span className="name" ref={brandNameRef} style={{ fontSize: brandSize }}>
+                {brandParts.accent ? <><span>{brandParts.prefix}</span><span>{brandParts.accent}</span></> : <span className="plain">{brandParts.prefix}</span>}
+              </span>
+            )}
           </a>
           <div className="nav-scroll">
             <NavGroup label="学习" items={user ? studentNav : anonymousStudentNav} user={shellUser} route={route} allowAnonymous={!user} />

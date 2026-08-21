@@ -32,7 +32,8 @@ import { RankingPage } from '../features/ranking';
 import { SubmissionsPage } from '../features/submissions/SubmissionsPage';
 import { hasCapability } from '../shared/auth';
 import { currentAppRoute, hasPendingLeave, navigate, notifyRouteBlocked } from '../shared/lib/router';
-import { fitBrandFontSize, SITE_CHANGED_EVENT, splitBrand } from '../shared/lib/siteBrand';
+import { fitBrandFontSize, splitBrand } from '../shared/lib/siteBrand';
+import { useSiteInfo } from '../shared/lib/useSiteInfo';
 import { displayName } from '../shared/lib/userIdentity';
 import { ForgotPasswordPage, ResetPasswordPage, RegisterPage, ActivatePage, VerifyEmailPage } from '../features/auth/pages';
 import type { Capability, PublicSiteInfo, Role, Toast, User } from '../shared/types';
@@ -48,8 +49,6 @@ export function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
-  /** 站点公开信息（登录页品牌 / 菜单栏站名 / 维护模式 / 备案版权） */
-  const [site, setSite] = useState<PublicSiteInfo | null>(null);
 
   const prevRouteRef = useRef(currentAppRoute());
   useEffect(() => {
@@ -77,13 +76,8 @@ export function App() {
     });
   }, []);
 
-  // 站点公开信息：站点名/Logo/副标题/维护模式/备案版权（匿名接口；保存后经事件即时刷新）
-  useEffect(() => {
-    const refreshSite = () => { api.publicSite().then(setSite).catch(() => {}); };
-    refreshSite();
-    window.addEventListener(SITE_CHANGED_EVENT, refreshSite);
-    return () => window.removeEventListener(SITE_CHANGED_EVENT, refreshSite);
-  }, []);
+  // 站点公开信息：站点名/Logo/副标题/维护模式/备案版权（useSiteInfo 带缓存 + 保存后事件刷新）
+  const site = useSiteInfo();
 
   // 语言目录：全站语言下拉/语法高亮的唯一来源，拉一次写入本地目录缓存；
   // 失败时沿用内置兜底目录，不阻塞渲染（见 features/problems/utils/languageCatalog.ts）
@@ -575,7 +569,7 @@ function RouteLoading() {
 function LoginPage({ onLogin, toast, site }: {
   onLogin: (user: User) => void;
   toast: (type: Toast['type'], message: string) => void;
-  site: PublicSiteInfo | null;
+  site: PublicSiteInfo | null | undefined;
 }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -633,9 +627,11 @@ function LoginPage({ onLogin, toast, site }: {
         <section className="login-intro">
           <div className="brand">
             <span className="mark">{site?.logoUrl ? <img src={site.logoUrl} alt="logo" /> : <Braces />}</span>
-            <span className="name" ref={brandNameRef} style={{ fontSize: brandSize }}>
-              {brandParts.accent ? <><span>{brandParts.prefix}</span><span>{brandParts.accent}</span></> : brandParts.prefix}
-            </span>
+            {site === undefined ? <span className="brand-skeleton" aria-hidden /> : (
+              <span className="name" ref={brandNameRef} style={{ fontSize: brandSize }}>
+                {brandParts.accent ? <><span>{brandParts.prefix}</span><span>{brandParts.accent}</span></> : brandParts.prefix}
+              </span>
+            )}
           </div>
           <h1>{site?.subtitle?.trim() || '在线评测与教学一体化平台'}</h1>
           <p>从公开刷题、课程作业、比赛训练到教学统计，统一账号和统一权限边界。</p>

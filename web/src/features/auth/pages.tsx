@@ -3,17 +3,26 @@ import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
 import { Button, SliderCaptcha } from '../../shared/ui';
 import { navigate } from '../../shared/lib/router';
+import { splitBrand } from '../../shared/lib/siteBrand';
+import { useSiteInfo } from '../../shared/lib/useSiteInfo';
 import { passwordMatches, passwordStrengthHint, usePasswordStrength } from '../../shared/lib/passwordPolicy';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
 
 function AuthShell({ children }: { children: React.ReactNode }) {
+  const siteInfo = useSiteInfo();
+  const brandParts = splitBrand(siteInfo?.siteName?.trim() || 'EduOJ');
   return (
     <div className="login-page">
       <div className="login-card">
         <section className="login-intro">
-          <div className="brand"><span className="mark"><Braces /></span><span className="name">Edu<span>OJ</span></span></div>
-          <h1>在线评测与教学一体化平台</h1>
+          <div className="brand">
+            <span className="mark">{siteInfo?.logoUrl ? <img src={siteInfo.logoUrl} alt="logo" /> : <Braces />}</span>
+            {siteInfo === undefined ? <span className="brand-skeleton" aria-hidden /> : (
+              <span className="name">{brandParts.accent ? <><span>{brandParts.prefix}</span><span>{brandParts.accent}</span></> : brandParts.prefix}</span>
+            )}
+          </div>
+          <h1>{siteInfo?.subtitle?.trim() || '在线评测与教学一体化平台'}</h1>
           <p>从公开刷题、课程作业、比赛训练到教学统计，统一账号和统一权限边界。</p>
         </section>
         <section className="login-form">{children}</section>
