@@ -116,7 +116,8 @@ export function SliderCaptcha({ onSuccess, resetKey, className }: SliderCaptchaP
         // 清空旧 DOM，避免重复初始化叠加
         libRef.current.innerHTML = '';
         el.slideVerify({
-          baseUrl: '', // 同源：verify.js 拼成 /captcha/get、/captcha/check（vite 已代理到 8081）
+          baseUrl: '/api', // verify.js 拼成 /api/captcha/get、/api/captcha/check：与其余后端接口统一挂 /api/ 前缀，
+                           // 生产 Nginx 的 location /api/ 反代天然覆盖，无需为验证码单独配代理规则
           mode: 'fixed', // 仅渲染拼图+滑块，弹框由本组件自绘，规避 pop 模式事件冲突
           captchaType: 'blockPuzzle',
           vSpace: 16, // 图片与滑块条之间的视觉间距。**关键**：库把 sub_block 上移量写死为
