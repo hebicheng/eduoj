@@ -561,7 +561,7 @@ export function AppShell({
           <div className="foot">
             <div className="user-mini">
               <Avatar size="sm" name={shellUser.realName || shellUser.username} avatarText={shellUser.avatarText} avatarUrl={shellUser.avatarUrl} />
-              <span className="meta"><b>{displayName(shellUser)}</b><small>{shellUser.className || shellUser.department || 'EduOJ'} · {roleName(shellUser.role)}</small></span>
+              <span className="meta"><b>{displayName(shellUser)}</b>{user ? <small>{shellUser.className || shellUser.department || 'EduOJ'} · {roleName(shellUser.role)}</small> : null}</span>
             </div>
             {user ? (
               <button className="logout" onClick={onLogout}><LogOut />退出登录</button>
