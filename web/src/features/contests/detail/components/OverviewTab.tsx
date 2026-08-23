@@ -22,10 +22,6 @@ const FORMAT_RULES: Record<string, { name: string; rules: string[] }> = {
   },
 };
 
-const RESULT_VISIBILITY_LABEL: Record<string, string> = {
-  full: '完整结果', cases: '详细结果', summary: '汇总结果', submitted: '仅显示已提交',
-};
-
 function formatFreezeAt(endAt: string, minutes: number) {
   const value = new Date(new Date(endAt).getTime() - minutes * 60_000);
   return Number.isNaN(value.getTime()) ? null : value.toLocaleString('zh-CN', { hour12: false });
@@ -54,7 +50,6 @@ export function OverviewTab({ contest, action }: { contest: Contest; action?: Re
       : '单题成绩取历史最高分');
   }
   rules.push(`提交反馈：${competitive?.judgeReportMode === 'batch' ? '批量返回' : '实时返回'}`);
-  rules.push(`结果可见性：${RESULT_VISIBILITY_LABEL[competitive?.resultVisibility ?? 'cases'] ?? '详细结果'}`);
   if (contest.frozen) {
     rules.push(freeze?.hideOwnResult ? '当前已封榜；本人封榜期新提交仅显示“已提交”' : '当前已封榜；榜单与封榜期公开提交记录暂不更新');
   } else if (freeze?.enabled) {

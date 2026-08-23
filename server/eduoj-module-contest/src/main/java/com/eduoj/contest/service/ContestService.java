@@ -1295,6 +1295,11 @@ public class ContestService {
         return stored.equals(raw);
     }
 
+    /** 供练习模块复用：校验（练习/比赛）口令是否正确。 */
+    public boolean verifyPassword(String stored, String raw) {
+        return passwordMatches(stored, raw);
+    }
+
     /** @deprecated v2 免报名,always true */
     private boolean allowLateJoin(ContestEntity contest) {
         return true;
@@ -1399,7 +1404,10 @@ public class ContestService {
         }
     }
 
-    private ProblemEntity cloneProblemForContest(ProblemEntity source, Long userId, String contestId) {
+    /** 活动题克隆（docs/14 §5.3）：题库资产题 → 活动独立题。
+     *  visibility/sourceContextType 恒为 contest（课程/练习同机制，靠 contests.origin 区分）。
+     *  练习（docs/23）复用此方法：sourceContextId=练习 id。 */
+    public ProblemEntity cloneProblemForContest(ProblemEntity source, Long userId, String contestId) {
         ProblemEntity cloned = new ProblemEntity();
         cloned.setTitle(source.getTitle());
         cloned.setType(source.getType());
@@ -1802,7 +1810,7 @@ public class ContestService {
                 contest.setCompetitiveConfig(ContestCompetitiveConfig.normalize(cfg));
             }
         } else if (creating || contest.getCompetitiveConfig() == null) {
-            contest.setCompetitiveConfig(defaultCompetitiveConfig(contest.getFormat()));
+            contest.setCompetitiveConfig(defaultCompetitiveConfig());
         }
         if (payload.containsKey("examMode")) {
             boolean requestedExamMode = Boolean.parseBoolean(String.valueOf(payload.get("examMode")));
@@ -1842,7 +1850,7 @@ public class ContestService {
         }
     }
 
-    private Map<String, Object> defaultCompetitiveConfig(String format) {
+    private Map<String, Object> defaultCompetitiveConfig() {
         Map<String, Object> freeze = new LinkedHashMap<>();
         freeze.put("enabled", false);
         freeze.put("freezeMinutes", 60);
@@ -1854,9 +1862,7 @@ public class ContestService {
         config.put("penaltyMinutes", 20);
         config.put("ceCountsPenalty", false);
         config.put("oiScoring", "best_total");
-        boolean oi = "OI".equalsIgnoreCase(format);
-        config.put("judgeReportMode", oi ? "batch" : "realtime");
-        config.put("resultVisibility", oi ? "full" : "cases");
+        config.put("judgeReportMode", "realtime");
         config.put("freeze", freeze);
         Map<String, Object> interaction = new LinkedHashMap<>();
         interaction.put("clarificationEnabled", true);

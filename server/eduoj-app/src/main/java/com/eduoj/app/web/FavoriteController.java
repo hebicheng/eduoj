@@ -5,6 +5,7 @@ import com.eduoj.common.error.ApiException;
 import com.eduoj.common.error.ErrorCode;
 import com.eduoj.common.security.AuthPrincipal;
 import com.eduoj.contest.service.ContestService;
+import com.eduoj.contest.practice.PracticeService;
 import com.eduoj.course.service.CourseService;
 import com.eduoj.favorite.dto.FavoritePageResult;
 import com.eduoj.favorite.entity.FavoriteEntity;
@@ -27,12 +28,13 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class FavoriteController {
 
-    private static final Set<String> TYPES = Set.of("problem", "course", "contest");
+    private static final Set<String> TYPES = Set.of("problem", "course", "contest", "practice");
 
     private final FavoriteService favoriteService;
     private final ProblemService problemService;
     private final ContestService contestService;
     private final CourseService courseService;
+    private final PracticeService practiceService;
 
     /** 收藏（幂等：重复收藏无副作用） */
     @PutMapping("/api/favorites/{type}/{id}")
@@ -60,7 +62,8 @@ public class FavoriteController {
         return ApiResponse.ok(java.util.Map.of(
                 "problem", favoriteService.countByType(me.userId(), "problem"),
                 "course", favoriteService.countByType(me.userId(), "course"),
-                "contest", favoriteService.countByType(me.userId(), "contest")));
+                "contest", favoriteService.countByType(me.userId(), "contest"),
+                "practice", favoriteService.countByType(me.userId(), "practice")));
     }
 
     /** 我的收藏分页（type 必填；items 为目标对象视图，按收藏时间倒序） */
@@ -78,6 +81,8 @@ public class FavoriteController {
                     ids.stream().map(Integer::parseInt).toList());
             case "contest" -> items = contestService.listByIds(me.userId(), me.can(com.eduoj.common.security.Capability.CONTEST_MANAGE_ALL), ids);
             case "course" -> items = courseService.listByIds(me, ids.stream().map(Long::parseLong).toList());
+            case "practice" -> items = practiceService.listByIds(me.userId(),
+                    me.can(com.eduoj.common.security.Capability.PRACTICE_MANAGE_ALL), ids);
             default -> items = List.of();
         }
         return ApiResponse.ok(new FavoritePageResult(items, page.total(), pageNo, pageSize));

@@ -40,7 +40,8 @@ public class SystemConfigService {
     public static final String GROUP_ACCOUNT = "account";
     public static final String GROUP_SECURITY = "security";
     public static final String GROUP_MAIL = "mail";
-    private static final List<String> GROUPS = List.of(GROUP_SITE, GROUP_ACCOUNT, GROUP_SECURITY, GROUP_MAIL);
+    public static final String GROUP_JUDGE = "judge";
+    private static final List<String> GROUPS = List.of(GROUP_SITE, GROUP_ACCOUNT, GROUP_SECURITY, GROUP_MAIL, GROUP_JUDGE);
 
     private static final String CACHE_KEY = "system:config";
     private static final long CACHE_FALLBACK_TTL_SECONDS = 3600;
@@ -64,7 +65,10 @@ public class SystemConfigService {
             GROUP_MAIL, Map.of(
                     "enabled", "bool", "host", "string", "port", "int",
                     "encryption", "string", "username", "string", "password", "string",
-                    "fromName", "string", "timeoutSeconds", "int"));
+                    "fromName", "string", "timeoutSeconds", "int"),
+            GROUP_JUDGE, Map.of(
+                    // 系统默认判题返回粒度（docs/02 §4.4 三层裁决兜底层）：题目 reportMode=inherit 且活动未配置时使用
+                    "judgeReportModeDefault", "string"));
 
     /** 出厂默认值（与前端原型一致 + 安全策略默认开启） */
     private static final Map<String, Map<String, Object>> DEFAULTS = Map.of(
@@ -91,7 +95,9 @@ public class SystemConfigService {
             GROUP_MAIL, mapOf(
                     "enabled", false, "host", "", "port", 465,
                     "encryption", "TLS", "username", "", "password", "",
-                    "fromName", "", "timeoutSeconds", 10));
+                    "fromName", "", "timeoutSeconds", 10),
+            GROUP_JUDGE, mapOf(
+                    "judgeReportModeDefault", "realtime"));
 
     private final SystemConfigMapper systemConfigMapper;
     private final StringRedisTemplate redis;
@@ -263,6 +269,11 @@ public class SystemConfigService {
                     if (GROUP_SECURITY.equals(group) && "passwordMinStrength".equals(field)
                             && !"medium".equals(s) && !"strong".equals(s)) {
                         throw new IllegalArgumentException("仅支持 medium / strong");
+                    }
+                    // 判题返回粒度枚举校验：只允许 realtime / batch
+                    if (GROUP_JUDGE.equals(group) && "judgeReportModeDefault".equals(field)
+                            && !"realtime".equals(s) && !"batch".equals(s)) {
+                        throw new IllegalArgumentException("仅支持 realtime / batch");
                     }
                     yield s;
                 }

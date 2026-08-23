@@ -121,6 +121,7 @@ public class RankingController {
                     .select(SubmissionEntity::getUserId, SubmissionEntity::getProblemId)
                     .eq(SubmissionEntity::getJudgeStatus, "finished")
                     .eq(SubmissionEntity::getVerdict, "AC")
+                    .eq(SubmissionEntity::getContextType, "public") // 全站解题数口径=公开刷题（对齐个人主页 solvedCount）
                     .and(w -> w.eq(SubmissionEntity::getRejudgeRunKind, "submit").or().isNull(SubmissionEntity::getRejudgeRunKind)));
             Map<Long, java.util.Set<Integer>> seen = new HashMap<>();
             for (SubmissionEntity s : allAc) {
@@ -136,6 +137,7 @@ public class RankingController {
                     .select(SubmissionEntity::getUserId, SubmissionEntity::getProblemId)
                     .eq(SubmissionEntity::getJudgeStatus, "finished")
                     .eq(SubmissionEntity::getVerdict, "AC")
+                    .eq(SubmissionEntity::getContextType, "public") // 全站解题数口径=公开刷题（对齐个人主页 solvedCount）
                     .and(w -> w.eq(SubmissionEntity::getRejudgeRunKind, "submit").or().isNull(SubmissionEntity::getRejudgeRunKind))
                     .ge(SubmissionEntity::getSubmittedAt, deltaStart));
             Map<Long, java.util.Set<Integer>> seen = new HashMap<>();
@@ -156,6 +158,7 @@ public class RankingController {
                         .select(SubmissionEntity::getUserId, SubmissionEntity::getProblemId)
                         .eq(SubmissionEntity::getJudgeStatus, "finished")
                         .eq(SubmissionEntity::getVerdict, "AC")
+                        .eq(SubmissionEntity::getContextType, "public") // 全站解题数口径=公开刷题（对齐个人主页 solvedCount）
                         .and(w -> w.eq(SubmissionEntity::getRejudgeRunKind, "submit").or().isNull(SubmissionEntity::getRejudgeRunKind))
                         .ge(SubmissionEntity::getSubmittedAt, r30));
                 Map<Long, java.util.Set<Integer>> seen = new HashMap<>();

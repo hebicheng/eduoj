@@ -78,7 +78,14 @@ export type Capability =
   | 'backup.manage'
   | 'activity.list.public'
   | 'activity.manage.own'
-  | 'activity.manage.all';
+  | 'activity.manage.all'
+  | 'practice.list.public'
+  | 'practice.enter'
+  | 'practice.submit'
+  | 'practice.create.own'
+  | 'practice.update.own'
+  | 'practice.delete.own'
+  | 'practice.manage.all';
 
 export interface User {
   id: string;
@@ -162,7 +169,7 @@ export interface Problem {
   creatorId?: string;
   courseId?: string;
   originProblemId?: number;
-  sourceContextType?: 'contest' | 'homework' | 'exam' | 'course';
+  sourceContextType?: 'contest' | 'homework' | 'exam' | 'course' | 'practice';
   sourceContextId?: string;
   /** context 题来源展示：原比赛/课程活动标题；课程题附带跳转所需 courseId/assignmentId */
   sourceTitle?: string;
@@ -294,7 +301,6 @@ export interface ProblemSolveContext {
 export interface SolvePolicy {
   canSubmit: boolean;
   rejectReason?: string;
-  resultVisibility: 'full' | 'cases' | 'summary' | 'submitted';
   maxSubmissions?: number | null;
   usedSubmissions: number;
   contestRunKind?: 'official' | 'virtual' | 'admin_test';
@@ -461,7 +467,6 @@ export interface CompetitiveConfig {
   ceCountsPenalty: boolean;
   oiScoring: 'best_total' | 'last_submission';
   judgeReportMode?: 'realtime' | 'batch';
-  resultVisibility: 'full' | 'cases' | 'summary' | 'submitted';
   freeze: {
     /** 是否启用赛末自动封榜策略 */
     enabled: boolean;
@@ -899,6 +904,123 @@ export interface ContestAuditLog {
   actorRealName?: string | null;
 }
 
+// ───────── 练习（docs/23：无时间约束刷题场地，复用比赛引擎）─────────
+export type PracticeStatus = 'open' | 'waiting' | 'ended' | 'archived';
+
+export interface PracticeListItem {
+  id: string;
+  title: string;
+  tagline?: string | null;
+  difficultyHint?: { level: 1 | 2 | 3; text?: string | null } | null;
+  visibility: 'public' | 'password' | 'private';
+  passwordRequired?: boolean;
+  status: PracticeStatus;
+  startAt?: string | null;
+  endAt?: string | null;
+  participants: number;
+  problemCount?: number;
+  favorited?: boolean;
+  /** 我的进度：已通过/总数；匿名或未参与为 null */
+  solved?: number | null;
+  total?: number | null;
+  /** 当前登录用户是否已参加（游客为 null） */
+  joined?: boolean | null;
+  /** 当前登录用户是否该练习管理者（创建者/超管；管理员不加入，走验题） */
+  canManage?: boolean | null;
+  creatorName?: string | null;
+  createdAt?: string;
+}
+
+export interface PracticeProblemItem {
+  label: string;
+  problemId: string;
+  title?: string | null;
+  aliasTitle?: string | null;
+  released: boolean;
+  score?: number | null;
+  originProblemId?: number | null;
+  submissionCount: number;
+  attemptedUserCount: number;
+  acceptedUserCount: number;
+  acceptedRate: number;
+  myStatus: 'not_started' | 'tried' | 'partial' | 'accepted';
+  mySubmissionCount: number;
+  mySolvedAt?: string | null;
+}
+
+export interface Practice {
+  id: string;
+  title: string;
+  description?: string | null;
+  tagline?: string | null;
+  difficultyHint?: { level: 1 | 2 | 3; text?: string | null } | null;
+  creatorId?: string;
+  visibility: 'public' | 'password' | 'private';
+  hasPassword?: boolean;
+  passwordRequired?: boolean;
+  status: PracticeStatus;
+  startAt?: string | null;
+  endAt?: string | null;
+  participants: number;
+  problemCount?: number;
+  problems?: PracticeProblemItem[];
+  favorited?: boolean;
+  joined?: boolean | null;
+  showLeaderboard?: boolean;
+  showSubmissions?: boolean;
+  clarificationEnabled?: boolean;
+  problemDiscussionEnabled?: boolean;
+  competitive?: Record<string, unknown>;
+  access?: {
+    canViewContent: boolean;
+    canViewProblems: boolean;
+    canSubmit: boolean;
+    canManage?: boolean;
+    reason?: string | null;
+  };
+  solved?: number | null;
+  total?: number | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface PracticeProgress {
+  practiceId: string;
+  total: number;
+  solved: number;
+  percent: number;
+  problems: Array<{
+    label: string;
+    problemId: string;
+    title?: string | null;
+    myStatus: 'not_started' | 'tried' | 'partial' | 'accepted';
+    mySubmissionCount: number;
+    mySolvedAt?: string | null;
+  }>;
+}
+
+export interface PracticeStanding {
+  practiceId: string;
+  /** 题目题号列（与 rows[].cells 对齐） */
+  labels?: string[];
+  rows: Array<{
+    userId: string;
+    username?: string | null;
+    realName?: string | null;
+    avatarText?: string | null;
+    avatarUrl?: string | null;
+    className?: string | null;
+    rank: number;
+    solved: number;
+    lastAcAt?: string | null;
+    /** 每题格（与 labels 对齐）：accepted / tried / not_started */
+    cells?: string[];
+    me: boolean;
+  }>;
+  problemStats?: Array<{ label: string; solvedCount: number; attemptCount: number }>;
+  me?: PracticeStanding['rows'][number] | null;
+}
+
 export interface ApiErrorBody {
   code: string;
   message: string;
@@ -1260,6 +1382,13 @@ export interface SystemConfigGroup {
   account: AccountConfig;
   security: SecurityConfig;
   mail: MailConfig;
+  judge: JudgeConfig;
+}
+
+/** 评测配置（docs/02 §4.4 三层裁决兜底层） */
+export interface JudgeConfig {
+  /** 系统默认判题返回粒度：realtime=逐点实时 / batch=全部评完一次性；题目 reportMode=inherit 且活动未配置时使用 */
+  judgeReportModeDefault: 'realtime' | 'batch';
 }
 
 export interface JudgeNode {
@@ -1471,7 +1600,7 @@ export interface RankingBoard {
 }
 
 /** 收藏目标类型 */
-export type FavoriteTargetType = 'problem' | 'course' | 'contest';
+export type FavoriteTargetType = 'problem' | 'course' | 'contest' | 'practice';
 
 /** 我的收藏分页结果（items 为目标对象视图，按收藏时间倒序） */
 export interface FavoritePageResult {

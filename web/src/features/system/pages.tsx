@@ -13,6 +13,7 @@ import {
   Save,
   ScrollText,
   Server,
+  Settings2,
   ShieldAlert,
   Trash2,
   UserCog,
@@ -39,6 +40,7 @@ import { useLeaveGuard } from '../../shared/hooks/useLeaveGuard';
 import type {
   AccountConfig,
   AuditRecord,
+  JudgeConfig,
   JudgeNode,
   JudgeNodesData,
   MailConfig,
@@ -125,8 +127,8 @@ function AssetUpload({ label, url, onUploaded, onClear, toast }: {
 
 export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn }) {
   const [data, setData] = useState<SystemConfigGroup | null>(null);
+  const [saved, setSaved] = useState<SystemConfigGroup | null>(null); // 初始/最近保存快照：dirty 由对比得出，改回原值即置灰
   const [auditLogs, setAuditLogs] = useState<AuditRecord[]>([]);
-  const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [active, setActive] = useState('site');
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -141,13 +143,19 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
   async function load() {
     try {
       const d = await api.systemData();
-      setData(structuredClone(d.config));
+      // 旧后端/mock 未返回 judge 组时兜底（docs/02 §4.4 系统默认 realtime），保证评测配置卡可渲染、保存不丢组
+      const config = { ...d.config, judge: d.config.judge ?? { judgeReportModeDefault: 'realtime' as const } };
+      setData(structuredClone(config));
+      setSaved(structuredClone(config)); // 快照初始值，dirty 以它为准
       setAuditLogs(d.auditLogs ?? []);
     } catch (e) {
       toast('error', e instanceof Error ? e.message : '加载系统配置失败');
     }
   }
   useEffect(() => { load(); /* eslint-disable-next-line */ }, []);
+
+  // dirty 由「当前值 vs 初始/最近保存快照」对比得出：改回原值即自动置灰（不再"编辑即脏"）
+  const dirty = Boolean(data && saved && JSON.stringify(data) !== JSON.stringify(saved));
 
   // 未保存离开保护：刷新/关闭拦截 + 浏览器后退/站内 navigate 拦截（编辑态 dirty 时）
   useEffect(() => {
@@ -175,8 +183,8 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
   if (!data) return <EmptyState title="正在加载系统配置" tone="loading" />;
 
   const updateGroup = <G extends keyof SystemConfigGroup>(group: G, patch: Partial<SystemConfigGroup[G]>) => {
+    // 只更新数据，不直接置 dirty：是否脏由与 saved 快照对比决定
     setData((prev) => (prev ? { ...prev, [group]: { ...prev[group], ...patch } } : prev));
-    setDirty(true);
   };
 
   const save = async () => {
@@ -189,7 +197,7 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
         site: { ...data.site, siteUrl: data.site.siteUrl.trim().replace(/\/+$/, '') },
       };
       await api.saveSystemConfig(normalized);
-      setDirty(false);
+      setSaved(structuredClone(normalized)); // 保存值作为新快照，按钮立即置灰
       toast('success', '系统配置已保存');
       // 广播站点信息变更：菜单栏/登录页站名、Logo、favicon 立即生效（无需刷新）
       window.dispatchEvent(new CustomEvent('eduoj:site-changed'));
@@ -300,9 +308,12 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
             mailTo={mailTo} setMailTo={setMailTo} mailBusy={mailBusy} onTest={mailTest} />
         )}
         {active === 'judge' && (
-          <JudgeSection judge={judge}
-            onRefresh={() => api.judgeNodes().then(setJudge).catch(() => toast('error', '刷新评测机状态失败'))}
-            onTest={judgeTest} nodeOnline={nodeOnline} totalRunning={totalRunning} totalQueued={totalQueued} />
+          <>
+            <JudgeSection judge={judge}
+              onRefresh={() => api.judgeNodes().then(setJudge).catch(() => toast('error', '刷新评测机状态失败'))}
+              onTest={judgeTest} nodeOnline={nodeOnline} totalRunning={totalRunning} totalQueued={totalQueued} />
+            <JudgeConfigSection data={data.judge} update={(p) => updateGroup('judge', p)} />
+          </>
         )}
         {active === 'security' && <SecuritySection data={data.security} update={(p) => updateGroup('security', p)} onDanger={setDanger} />}
         {active === 'database' && <DatabaseSection />}
@@ -625,6 +636,26 @@ function JudgeSection({ judge, onRefresh, onTest, nodeOnline, totalRunning, tota
           </div>
         </>
       )}
+      </Card>
+    </div>
+  );
+}
+
+// ── 评测配置（docs/02 §4.4 系统默认层） ──
+
+function JudgeConfigSection({ data, update }: { data: JudgeConfig; update: (p: Partial<JudgeConfig>) => void }) {
+  return (
+    <div id="judge-config" className="setting-anchor">
+      <Card className="card-pad setting-section">
+        <SectionHead icon={<Settings2 size={16} />} title="评测配置" sub="系统级判题默认值 · 题目判题返回模式为「跟随」且活动未配置时生效" />
+        <Row label="默认判题返回粒度" desc="realtime=每个测试点评完立即推送；batch=全部评完一次性返回完整结果">
+          <div className="segmented">
+            <button type="button" className={data.judgeReportModeDefault === 'realtime' ? 'active' : ''}
+              onClick={() => update({ judgeReportModeDefault: 'realtime' })}>实时逐点</button>
+            <button type="button" className={data.judgeReportModeDefault === 'batch' ? 'active' : ''}
+              onClick={() => update({ judgeReportModeDefault: 'batch' })}>全部评完一次性</button>
+          </div>
+        </Row>
       </Card>
     </div>
   );

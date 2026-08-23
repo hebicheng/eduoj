@@ -2,17 +2,18 @@ import type { LucideIcon } from 'lucide-react';
 import {
   Presentation,
   NotebookPen,
+  Target,
   Trophy,
   ShieldAlert,
 } from 'lucide-react';
 import type { Submission } from '../../../shared/types';
 import { normalizeProblemIdLike } from '../../../shared/lib/problemIdentity';
 
-export type ProblemMode = 'public' | 'course' | 'homework' | 'contest' | 'exam';
+export type ProblemMode = 'public' | 'course' | 'homework' | 'contest' | 'exam' | 'practice';
 
-/** url 字符串 → 'public' | 'course' | 'homework' | 'contest' | 'exam' */
+/** url 字符串 → 'public' | 'course' | 'homework' | 'contest' | 'exam' | 'practice' */
 export function normalizeProblemMode(value?: string): ProblemMode {
-  return value === 'course' || value === 'homework' || value === 'contest' || value === 'exam' ? value : 'public';
+  return value === 'course' || value === 'homework' || value === 'contest' || value === 'exam' || value === 'practice' ? value : 'public';
 }
 
 export type ProblemTopContext = {
@@ -84,6 +85,14 @@ export function getProblemTopContext(
       timer,
     };
   }
+  if (mode === 'practice') {
+    // 练习：无时间倒计时心智，不显示 timer
+    return {
+      tone: 'practice',
+      label: realTitle || (contextId ? `练习 · ${contextId}` : '练习'),
+      icon: Target,
+    };
+  }
   return {
     tone: 'exam',
     label: realTitle || (contextId ? `考试 · ${contextId}` : '考试'),
@@ -99,6 +108,7 @@ export function problemContextNote(mode: ProblemMode) {
   if (mode === 'contest') return '比赛模式：提交会计入本场比赛榜单和罚时统计。';
   if (mode === 'course') return '课程题单：提交会同步到课程章节进度。';
   if (mode === 'exam') return '考试模式：切屏、复制粘贴和提交记录会被监考审计。';
+  if (mode === 'practice') return '练习模式：提交只计入本练习进度，不影响比赛与课程成绩。';
   return '普通刷题：提交只计入个人练习记录。';
 }
 
@@ -116,6 +126,7 @@ export function apiContextType(mode: ProblemMode): ProblemMode | undefined {
 export function problemHref(mode: ProblemMode, problemId: string, contextId?: string, courseId?: string) {
   const normalized = normalizeProblemIdLike(problemId);
   if (mode === 'contest' && contextId) return `/contest/${contextId}/problems/${normalized}`;
+  if (mode === 'practice' && contextId) return `/practice/${contextId}/problems/${normalized}`;
   if (mode === 'homework' && contextId && courseId) return `/courses/${courseId}/homework/${contextId}/problems/${normalized}`;
   if (mode === 'course' && contextId) return `/course/${contextId}/problems/${normalized}`;
   if (mode === 'exam' && contextId && courseId) return `/courses/${courseId}/exam/${contextId}/problems/${normalized}`;
@@ -127,6 +138,7 @@ export function problemHref(mode: ProblemMode, problemId: string, contextId?: st
 /** 列表页跳转 URL */
 export function problemListHref(mode: ProblemMode, contextId?: string, courseId?: string) {
   if (mode === 'contest' && contextId) return `/contests/${contextId}?tab=problems`;
+  if (mode === 'practice' && contextId) return `/practices/${contextId}?tab=problems`;
   if (mode === 'homework' && contextId && courseId) return `/courses/${courseId}/homework/${contextId}`;
   if (mode === 'course' && contextId) return `/course/${contextId}`;
   if (mode === 'exam' && contextId && courseId) return `/courses/${courseId}/exam/${contextId}`;
@@ -139,6 +151,7 @@ export function problemListHref(mode: ProblemMode, contextId?: string, courseId?
 export function submissionProblemHref(submission: Submission) {
   const problemId = normalizeProblemIdLike(submission.problemId);
   if (submission.contextType === 'contest' && submission.contextId) return `/contest/${submission.contextId}/problems/${problemId}`;
+  if (submission.contextType === 'practice' && submission.contextId) return `/practice/${submission.contextId}/problems/${problemId}`;
   if (submission.contextType === 'homework' && submission.contextId) return `/homework/${submission.contextId}/problems/${problemId}`;
   if (submission.contextType === 'course' && submission.contextId) return `/course/${submission.contextId}/problems/${problemId}`;
   if (submission.contextType === 'exam' && submission.contextId) return `/exam/${submission.contextId}/problems/${problemId}`;

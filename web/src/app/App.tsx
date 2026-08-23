@@ -20,6 +20,7 @@ import {
 import { ProblemsPage, ProblemSolvePage, TeacherProblemsPage, AdminProblemsPage, SuperProblemsPage, ProblemEditPage } from '../features/problems';
 import { setLanguageCatalog } from '../features/problems/utils/languageCatalog';
 import { ContestsPage, ContestDetailPage, AdminContestsPage, ContestEditPage } from '../features/contests';
+import { PracticeListPage, PracticeDetailPage, PracticeAdminPage, PracticeEditPage } from '../features/practices';
 import { ActivitiesPage, ActivityDetailPage, ActivityManagePage, ActivityEditPage, ActivityRegistrationsPage } from '../features/activities';
 import { CourseListPage, CourseBrowsePage, CourseDetailPage, SuperCoursesPage, TeacherCoursesPage, AssignmentDetailPage, CourseExamDetailPage, CourseEditPage, AssignmentEditPage } from '../features/courses';
 import { SuperUsersPage } from '../features/users';
@@ -231,7 +232,9 @@ export function App() {
                   ? <ActivitiesPage user={null} toast={toast} />
                   : route.startsWith('/contests') && !route.startsWith('/contests/')
                     ? <ContestsPage user={null} toast={toast} />
-                    : renderPage(route, GUEST_USER, toast);
+                    : route.startsWith('/practices') && !route.startsWith('/practices/')
+                      ? <PracticeListPage user={null} toast={toast} />
+                      : renderPage(route, GUEST_USER, toast);
       return (
         <>
           <AppShell
@@ -331,6 +334,7 @@ function canAccessAnonymously(route: string) {
   if (route === '/') return true; // 首页：未登录重定向到题库（见 redirect effect）
   if (route.startsWith('/problems')) return true;
   if (route.startsWith('/contests') || route.startsWith('/contest/')) return true;
+  if (route.startsWith('/practices') || route.startsWith('/practice/')) return true;
   if (route.startsWith('/ranking')) return true;
   if (route.startsWith('/submissions')) return true;
   if (route.startsWith('/courses/browse')) return true; // 课程浏览列表（详情页保持需登录）
@@ -342,6 +346,7 @@ function canAccessAnonymously(route: string) {
 function anonymousPageMeta(route: string): PageMeta {
   if (route === '/' || route.startsWith('/problems')) return { title: '题库', crumb: '学习' };
   if (route.startsWith('/contests') || route.startsWith('/contest/')) return { title: '比赛', crumb: '学习' };
+  if (route.startsWith('/practices') || route.startsWith('/practice/')) return { title: '练习', crumb: '学习' };
   if (route.startsWith('/ranking')) return { title: '排行榜', crumb: '学习' };
   if (route.startsWith('/submissions')) return { title: '提交中心', crumb: '学习' };
   if (route.startsWith('/courses/browse')) return { title: '课程', crumb: '学习' };
@@ -356,6 +361,7 @@ function isKnownRoute(route: string) {
     || route.startsWith('/register') || route.startsWith('/activate')) return true;
   if (route.startsWith('/problems')) return true;
   if (route.startsWith('/contests') || route.startsWith('/contest/')) return true;
+  if (route.startsWith('/practices') || route.startsWith('/practice/')) return true;
   if (route.startsWith('/courses') || route.startsWith('/course')) return true;
   if (route.startsWith('/homework') || route.startsWith('/homeworks')) return true;
   if (route.startsWith('/exam') || route.startsWith('/exams')) return true;
@@ -426,6 +432,9 @@ function parseProblemRoute(route: string) {
   if ((parts[0] === 'contest' || parts[0] === 'contests') && parts[1] && parts[2] === 'problems') {
     return { problemId, mode: 'contest', contextId: parts[1] };
   }
+  if ((parts[0] === 'practice' || parts[0] === 'practices') && parts[1] && parts[2] === 'problems') {
+    return { problemId, mode: 'practice', contextId: parts[1] };
+  }
   if ((parts[0] === 'homework' || parts[0] === 'homeworks') && parts[1] && parts[2] === 'problems') {
     return { problemId, mode: 'homework', contextId: parts[1] };
   }
@@ -441,6 +450,8 @@ function pageMeta(route: string): PageMeta {
   if (path.startsWith('/problems')) return { title: '题库', crumb: '学习', capability: 'problem.list.public' };
   if (path.startsWith('/contests/') || path.startsWith('/contest/')) return { title: '比赛详情', crumb: '比赛', capability: 'contest.list.public' };
   if (path.startsWith('/contests')) return { title: '比赛', crumb: '学习', capability: 'contest.list.public' };
+  if (path.startsWith('/practices/') || path.startsWith('/practice/')) return { title: '练习详情', crumb: '练习', capability: 'practice.list.public' };
+  if (path.startsWith('/practices')) return { title: '练习', crumb: '学习', capability: 'practice.list.public' };
   if (path.startsWith('/homework')) return { title: '作业', crumb: '学习', capability: 'homework.read.joined' };
   if (path === '/courses/browse') return { title: '全部课程', crumb: '学习', capability: 'course.read.joined' };
   if (path.startsWith('/course')) return { title: '我的课程', crumb: '学习', capability: 'course.read.joined' };
@@ -458,12 +469,14 @@ function pageMeta(route: string): PageMeta {
   if (path.startsWith('/teacher/courses')) return { title: '我的课程', crumb: '教师', capability: 'course.create.own' };
   if (path.startsWith('/teacher/problems')) return { title: '教师题目', crumb: '教师', capability: 'problem.course.create' };
   if (path.startsWith('/admin/contests/') && path.includes('/problems/')) return { title: '编辑比赛题', crumb: '出题管理', capability: 'contest.create.own' };
+  if (path.startsWith('/admin/practices/') && path.includes('/problems/')) return { title: '编辑练习题', crumb: '出题管理', capability: 'practice.create.own' };
   if (path.startsWith('/admin/problems/') && path.endsWith('/edit')) return { title: '编辑题目', crumb: '出题管理', capability: 'problem.create.own' };
   if (path === '/admin/problems/new') return { title: '新建题目', crumb: '出题管理', capability: 'problem.create.own' };
   if (path.startsWith('/admin/problems')) return { title: '管理员题目', crumb: '出题管理', capability: 'problem.create.own' };
   if (path.startsWith('/admin/contests')) return { title: '我的比赛', crumb: '出题管理', capability: 'contest.create.own' };
   if (path.startsWith('/super/users')) return { title: '用户管理', crumb: '超级管理员', capability: 'user.list.all' };
   if (path.startsWith('/super/contests/') && path.includes('/problems/')) return { title: '编辑比赛题', crumb: '超级管理员', capability: 'contest.manage.all' };
+  if (path.startsWith('/super/practices/') && path.includes('/problems/')) return { title: '编辑练习题', crumb: '超级管理员', capability: 'practice.manage.all' };
   if (path.startsWith('/super/problems/') && path.endsWith('/edit')) return { title: '编辑题目', crumb: '超级管理员', capability: 'problem.manage.all' };
   if (path.startsWith('/super/problems')) return { title: '全站题目', crumb: '超级管理员', capability: 'problem.manage.all' };
   if (path.startsWith('/super/announcements')) return { title: '公告管理', crumb: '超级管理员', capability: 'system.config.manage' };
@@ -496,6 +509,8 @@ function renderPage(route: string, user: User, toast: (type: Toast['type'], mess
   if (path.startsWith('/problems')) return <ProblemsPage user={user} toast={toast} />;
   if (path.startsWith('/contests/') || path.startsWith('/contest/')) return <ContestDetailPage user={user} contestId={path.split('/')[2] || 'ct-week7'} toast={toast} />;
   if (path.startsWith('/contests')) return <ContestsPage user={user} toast={toast} />;
+  if (path.startsWith('/practices/') || path.startsWith('/practice/')) return <PracticeDetailPage user={user} practiceId={path.split('/')[2] ?? ''} toast={toast} />;
+  if (path.startsWith('/practices')) return <PracticeListPage user={user} toast={toast} />;
   if (path.startsWith('/activities/')) return <ActivityDetailPage user={user} activityId={path.split('/')[2] ?? ''} toast={toast} />;
   if (path === '/activities') return <ActivitiesPage user={user} toast={toast} />;
   if (path === '/courses/browse') return <CourseBrowsePage user={user} toast={toast} />;
@@ -525,11 +540,16 @@ function renderPage(route: string, user: User, toast: (type: Toast['type'], mess
   if (path === '/admin/contests/new') return <ContestEditPage user={user} contestId="new" toast={toast} />;
   if (path.startsWith('/admin/contests/') && path.endsWith('/edit')) return <ContestEditPage user={user} contestId={path.split('/')[3] ?? ''} toast={toast} />;
   if (path.startsWith('/admin/contests')) return <AdminContestsPage user={user} toast={toast} />;
+  if (path === '/admin/practices/new') return <PracticeEditPage user={user} practiceId="new" toast={toast} />;
+  if (path.startsWith('/admin/practices/') && path.endsWith('/edit')) return <PracticeEditPage user={user} practiceId={path.split('/')[3] ?? ''} toast={toast} />;
+  if (path.startsWith('/admin/practices')) return <PracticeAdminPage user={user} toast={toast} />;
   if (path.startsWith('/super/users')) return <SuperUsersPage user={user} toast={toast} />;
   if (path.startsWith('/super/problems')) return <SuperProblemsPage user={user} toast={toast} />;
   if (path.startsWith('/super/announcements')) return <AnnouncementManagePage user={user} toast={toast} />;
   if (path.startsWith('/super/contests/') && path.endsWith('/edit')) return <ContestEditPage user={user} contestId={path.split('/')[3] ?? ''} toast={toast} superMode />;
   if (path.startsWith('/super/contests')) return <AdminContestsPage user={user} toast={toast} superMode />;
+  if (path.startsWith('/super/practices/') && path.endsWith('/edit')) return <PracticeEditPage user={user} practiceId={path.split('/')[3] ?? ''} toast={toast} superMode />;
+  if (path.startsWith('/super/practices')) return <PracticeAdminPage user={user} toast={toast} superMode />;
   if (path.startsWith('/super/courses/') && path.includes('/assignments/')) {
     const parts = path.split('/');
     return <AssignmentEditPage user={user} toast={toast} courseId={parts[3] ?? ''} assignmentId={parts[5] ?? ''} superMode />;

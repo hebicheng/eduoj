@@ -162,7 +162,7 @@
 | `/api/languages` 端点 | Judger | ❌ | 设计文档 §15.4：「一期不需要」 |
 | 子任务计分 (Subtask scoring) | OJ Backend | ❌ | Judger 返回全部 verdict，Backend 需自行计分 |
 | reportMode 分发 (realtime/batch) | OJ Backend | ❌ | Judger 总是 SSE 推送，Backend 需决定透传/缓冲 |
-| resultVisibility 过滤 (full/cases/summary/submitted) | OJ Backend | ❌ | Backend 需按档过滤 SSE 字段 |
+| 封榜隐藏过滤 (freezeHiddenAt) | OJ Backend | ❌ | Backend 需按封榜隐藏脱敏 SSE 字段 |
 | 异步判题调度 | OJ Backend | ❌ | 当前同步阻塞 HTTP 线程，违反 NFR-J02 |
 | SSE 中继到前端 | OJ Backend | ❌ | Judger SSE → Java 消费但不透传前端 |
 | 优先级队列 (四通道) | OJ Backend | ❌ | RabbitMQ，Backend 负责 |

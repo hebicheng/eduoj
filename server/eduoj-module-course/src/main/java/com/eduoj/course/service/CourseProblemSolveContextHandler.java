@@ -29,6 +29,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -79,7 +80,6 @@ public class CourseProblemSolveContextHandler implements ProblemSolveContextHand
         ContextPolicy policy = ContextPolicy.builder()
                 .canSubmit(userId != null)
                 .rejectReason(userId == null ? "需要登录后提交" : null)
-                .resultVisibility("full")
                 .canManageContext(isCourseManager(userId, course))
                 .build();
         return ProblemSolveContextResult.builder()
@@ -185,26 +185,22 @@ public class CourseProblemSolveContextHandler implements ProblemSolveContextHand
             }
         }
 
-        // 封榜强度（hideOwnResult）：非管理员 + 封榜激活时，选手封榜后的提交只显示"已提交"、
-        // 不暴露判题结果（resultVisibilityAfter=submitted）；配置异常（无 freeze_at）时降级为 full，不阻断做题。
-        String resultVisibility = "full";
-        String resultVisibilityAfterAt = null;
-        String resultVisibilityAfter = null;
+        // 封榜隐藏门槛（hideOwnResult）：非管理员 + 封榜激活时，选手封榜后的提交只显示"已提交"；
+        // 配置异常（无 freeze_at）时不隐藏，不阻断做题。
+        String freezeHiddenAt = null;
         if (!isManager && contest != null
                 && ContestAccess.freezeActive(contest) && ContestAccess.hideOwnResult(contest)) {
             ContestStandingMetaEntity meta = standingMetaMapper.selectById(contest.getId());
             if (meta != null && meta.getFreezeAt() != null) {
-                resultVisibilityAfterAt = meta.getFreezeAt().toString();
-                resultVisibilityAfter = "submitted";
+                freezeHiddenAt = meta.getFreezeAt().toString();
             }
         }
 
         ContextPolicy policy = ContextPolicy.builder()
                 .canSubmit(canSubmit)
                 .rejectReason(rejectReason)
-                .resultVisibility(resultVisibility)
-                .resultVisibilityAfterAt(resultVisibilityAfterAt)
-                .resultVisibilityAfter(resultVisibilityAfter)
+                .judgeReportMode(resolveActivityJudgeReportMode(contest))
+                .freezeHiddenAt(freezeHiddenAt)
                 .canManageContext(isManager)
                 .scoreConsumer("leaderboard")
                 .contestRunKind(isManager ? "admin_test" : "official")
@@ -247,6 +243,15 @@ public class CourseProblemSolveContextHandler implements ProblemSolveContextHand
                 .total(refs.size())
                 .currentIndex(currentIndex)
                 .build();
+    }
+
+    /** 作业/考试底层活动（比赛引擎）的判题返回粒度；无配置返回 null（题目 reportMode=inherit 时回退系统默认实时）。 */
+    private String resolveActivityJudgeReportMode(ContestEntity contest) {
+        if (contest == null || contest.getCompetitiveConfig() == null) return null;
+        Object raw = contest.getCompetitiveConfig().get("judgeReportMode");
+        if ("batch".equalsIgnoreCase(String.valueOf(raw))) return "batch";
+        if ("realtime".equalsIgnoreCase(String.valueOf(raw))) return "realtime";
+        return null;
     }
 
     private CourseEntity requireCourse(Long id) {

@@ -18,7 +18,6 @@ export function defaultContestDraft(): ContestDraft {
       ceCountsPenalty: false,
       oiScoring: 'best_total',
       judgeReportMode: 'realtime',
-      resultVisibility: 'cases',
       freeze: { enabled: false, freezeMinutes: 60, hideOwnResult: false, active: false, autoTriggeredAt: null },
       interaction: {
         clarificationEnabled: true,
@@ -47,7 +46,6 @@ export function toDraft(contest: Contest): ContestDraft {
         ceCountsPenalty: false,
         oiScoring: 'best_total' as const,
         judgeReportMode: 'realtime' as const,
-        resultVisibility: contest.format === 'OI' ? 'full' : 'cases',
         freeze: { enabled: false, freezeMinutes: 60, hideOwnResult: false, active: false, autoTriggeredAt: null },
         interaction: {
           clarificationEnabled: true,

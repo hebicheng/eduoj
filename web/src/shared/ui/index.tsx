@@ -33,6 +33,7 @@ import {
   Settings,
   Shield,
   ShieldCheck,
+  Target,
   Trophy,
   UserRound,
   Users,
@@ -304,6 +305,7 @@ export function Toasts({ toasts, onClose }: { toasts: Toast[]; onClose: (id: Toa
 const studentNav: NavItem[] = [
   { label: '工作台', path: '/', icon: LayoutDashboard },
   { label: '题库', path: '/problems', icon: ListChecks, capability: 'problem.list.public' },
+  { label: '练习', path: '/practices', icon: Target, capability: 'practice.list.public' },
   { label: '比赛', path: '/contests', icon: Trophy, capability: 'contest.list.public' },
   { label: '课程', path: '/courses', icon: GraduationCap, capability: 'course.read.joined' },
   { label: '提交中心', path: '/submissions', icon: Send },
@@ -321,12 +323,14 @@ const teacherNav: NavItem[] = [
 const adminNav: NavItem[] = [
   { label: '管理员题目', path: '/admin/problems', icon: FileText, capability: 'problem.create.own' },
   { label: '我的比赛', path: '/admin/contests', icon: Trophy, capability: 'contest.create.own' },
+  { label: '练习管理', path: '/admin/practices', icon: Target, capability: 'practice.create.own' },
 ];
 
 const superNav: NavItem[] = [
   { label: '用户管理', path: '/super/users', icon: Users, capability: 'user.list.all' },
   { label: '全站题目', path: '/super/problems', icon: FileText, capability: 'problem.manage.all' },
   { label: '全站比赛', path: '/super/contests', icon: Trophy, capability: 'contest.manage.all' },
+  { label: '全站练习', path: '/super/practices', icon: Target, capability: 'practice.manage.all' },
   { label: '全站课程', path: '/super/courses', icon: Building2, capability: 'course.manage.all' },
   { label: '公告管理', path: '/super/announcements', icon: Megaphone, capability: 'system.config.manage' },
   { label: '系统设置', path: '/super/system', icon: Settings, capability: 'system.config.manage' },
@@ -536,7 +540,7 @@ export function AppShell({
     if (diffDays < 7) return `${diffDays} 天前`;
     return d.toLocaleDateString('zh-CN');
   };
-  const anonymousStudentNav = studentNav.filter((item) => ['/problems', '/contests', '/ranking', '/submissions', '/activities'].includes(item.path));
+  const anonymousStudentNav = studentNav.filter((item) => ['/problems', '/practices', '/contests', '/ranking', '/submissions', '/activities'].includes(item.path));
   // 游客菜单补「课程」→ 全部课程浏览页（studentNav 课程项带 capability 被过滤；游客无 capability 概念）
   anonymousStudentNav.splice(2, 0, { label: '课程', path: '/courses/browse', icon: GraduationCap });
   return (
@@ -561,7 +565,7 @@ export function AppShell({
           <div className="foot">
             <div className="user-mini">
               <Avatar size="sm" name={shellUser.realName || shellUser.username} avatarText={shellUser.avatarText} avatarUrl={shellUser.avatarUrl} />
-              <span className="meta"><b>{displayName(shellUser)}</b>{user ? <small>{shellUser.className || shellUser.department || 'EduOJ'} · {roleName(shellUser.role)}</small> : null}</span>
+              <span className="meta"><b>{displayName(shellUser)}</b>{user ? <small>{shellUser.className || shellUser.department || siteInfo?.siteName?.trim() || 'EduOJ'} · {roleName(shellUser.role)}</small> : null}</span>
             </div>
             {user ? (
               <button className="logout" onClick={onLogout}><LogOut />退出登录</button>

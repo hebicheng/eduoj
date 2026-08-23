@@ -22,16 +22,12 @@ import org.springframework.stereotype.Component;
 
 import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 
 @Component
 @RequiredArgsConstructor
 public class ContestProblemSolveContextHandler implements ProblemSolveContextHandler {
-
-    private static final Set<String> RESULT_VISIBILITIES = Set.of("full", "cases", "summary", "submitted");
 
     private final ContestMapper contestMapper;
     private final ContextProblemMapper contextProblemMapper;
@@ -114,21 +110,17 @@ public class ContestProblemSolveContextHandler implements ProblemSolveContextHan
                 .filter(ref -> isManager || Boolean.TRUE.equals(ref.getReleased()) || "ended".equals(phase) || registeredVirtual)
                 .toList();
 
-        String resultVisibility = isManager ? "full" : resolveResultVisibility(contest);
-        String resultVisibilityAfterAt = null;
-        String resultVisibilityAfter = null;
-        // 虚拟赛始终看自己完整结果；正式赛封榜可隐藏
+        // 封榜隐藏门槛：封榜 + hideOwnResult + 非管理 + 非虚拟赛时，该时刻之后的提交只显示"已提交"
+        String freezeHiddenAt = null;
         if (!registeredVirtual && ContestAccess.freezeActive(contest) && ContestAccess.hideOwnResult(contest) && !isManager) {
             ContestStandingMetaEntity meta = standingMetaMapper.selectById(contest.getId());
             if (meta == null || meta.getFreezeAt() == null) {
                 throw ApiException.conflict("封榜状态缺少持久化 freeze_at");
             }
-            resultVisibilityAfterAt = meta.getFreezeAt().toString();
-            resultVisibilityAfter = "submitted";
+            freezeHiddenAt = meta.getFreezeAt().toString();
         }
 
-        ContextPolicy policy = buildPolicy(userId, contest, currentRef, resultVisibility, resultVisibilityAfterAt,
-                resultVisibilityAfter, isManager,
+        ContextPolicy policy = buildPolicy(userId, contest, currentRef, freezeHiddenAt, isManager,
                 registeredOfficial, registeredVirtual, virtualReg, phase);
 
         String windowStart = contest.getStartAt() == null ? null : contest.getStartAt().toString();
@@ -158,7 +150,7 @@ public class ContestProblemSolveContextHandler implements ProblemSolveContextHan
     }
 
     private ContextPolicy buildPolicy(Long userId, ContestEntity contest, ContextProblemEntity ref,
-                                      String resultVisibility, String resultVisibilityAfterAt, String resultVisibilityAfter,
+                                      String freezeHiddenAt,
                                       boolean isManager,
                                       boolean registeredOfficial, boolean registeredVirtual,
                                       ContestRegistrationEntity virtualReg, String phase) {
@@ -207,9 +199,8 @@ public class ContestProblemSolveContextHandler implements ProblemSolveContextHan
         return ContextPolicy.builder()
                 .canSubmit(canSubmit)
                 .rejectReason(rejectReason)
-                .resultVisibility(resultVisibility)
-                .resultVisibilityAfterAt(resultVisibilityAfterAt)
-                .resultVisibilityAfter(resultVisibilityAfter)
+                .judgeReportMode(resolveJudgeReportMode(contest))
+                .freezeHiddenAt(freezeHiddenAt)
                 .canManageContext(isManager)
                 .maxSubmissions(null)
                 .scoreConsumer("leaderboard")
@@ -249,27 +240,11 @@ public class ContestProblemSolveContextHandler implements ProblemSolveContextHan
                 .build();
     }
 
-    private String resolveResultVisibility(ContestEntity contest) {
+    /** 活动级判题返回粒度：batch 或 realtime（缺省 realtime）；题目 reportMode=inherit 时回退它。 */
+    private String resolveJudgeReportMode(ContestEntity contest) {
         Map<String, Object> competitive = contest.getCompetitiveConfig();
-        String explicit = str(competitive == null ? null : competitive.get("resultVisibility"));
-        if (explicit != null) {
-            String normalized = explicit.toLowerCase(Locale.ROOT);
-            if (RESULT_VISIBILITIES.contains(normalized)) return normalized;
-        }
-        String judgeReportMode = str(competitive == null ? null : competitive.get("judgeReportMode"));
-        if ("batch".equalsIgnoreCase(judgeReportMode)) return "submitted";
-        if ("OI".equalsIgnoreCase(contest.getFormat())) return "submitted";
-        return "OI".equalsIgnoreCase(contest.getFormat()) ? "full" : "cases";
-    }
-
-    private boolean freezeHideOwnResult(ContestEntity contest) {
-        Map<String, Object> competitive = contest.getCompetitiveConfig();
-        if (competitive == null) return false;
-        Object freezeRaw = competitive.get("freeze");
-        if (!(freezeRaw instanceof Map<?, ?> freeze)) return false;
-        boolean enabled = bool(freeze.get("enabled"));
-        boolean hideOwnResult = bool(freeze.get("hideOwnResult"));
-        return enabled && hideOwnResult;
+        String mode = str(competitive == null ? null : competitive.get("judgeReportMode"));
+        return "batch".equalsIgnoreCase(mode) ? "batch" : "realtime";
     }
 
     /** @deprecated 统一使用 ContestAccess.derivePhase */
@@ -278,12 +253,6 @@ public class ContestProblemSolveContextHandler implements ProblemSolveContextHan
         if (raw == null) return null;
         String value = String.valueOf(raw).trim();
         return value.isEmpty() ? null : value;
-    }
-
-    private boolean bool(Object raw) {
-        if (raw instanceof Boolean b) return b;
-        if (raw == null) return false;
-        return Boolean.parseBoolean(String.valueOf(raw));
     }
 
     private boolean currentCanManageAll(Long userId) {

@@ -7,10 +7,10 @@ import org.springframework.context.ApplicationEventPublisher;
 import com.eduoj.judge.config.JudgeProperties;
 import com.eduoj.judge.lang.LanguageNormalizer;
 import com.eduoj.judge.service.JudgerClient;
+import com.eduoj.infra.system.SystemConfigService;
 import com.eduoj.problem.entity.ProblemEntity;
 import com.eduoj.problem.mapper.ProblemMapper;
 import com.eduoj.problem.mapper.TestcaseMapper;
-import com.eduoj.problem.service.ProblemSolveContextResolver;
 import com.eduoj.problem.service.TestcaseService;
 import com.eduoj.submission.config.AmqpConfig;
 import com.eduoj.submission.entity.JudgeTaskEntity;
@@ -20,6 +20,7 @@ import com.eduoj.submission.mapper.JudgeTaskMapper;
 import com.eduoj.submission.mapper.SubmissionMapper;
 import com.eduoj.submission.mapper.TestcaseResultMapper;
 import com.eduoj.submission.mq.JudgeMessage;
+import com.eduoj.submission.service.ResultHiddenPolicy;
 import com.eduoj.submission.sse.SseEmitterRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -68,7 +69,8 @@ public class JudgeWorker {
     private final JudgerClient judgerClient;
     private final SseEmitterRegistry registry;
     private final JudgeProperties judgeProperties;
-    private final ProblemSolveContextResolver contextResolver;
+    private final SystemConfigService configService;
+    private final ResultHiddenPolicy resultHiddenPolicy;
     private final ApplicationEventPublisher eventPublisher;
 
     private String nodeId;
@@ -158,8 +160,10 @@ public class JudgeWorker {
         int memoryLimitMb = problem.getMemoryLimitMb() != null ? problem.getMemoryLimitMb() : 256;
         boolean stopOnFirst = resolveStopOnFirstFailure(problem);
         String checker = checkerType(problem);
-        String resultVisibility = resolveResultVisibility(submission);
-        boolean realtimeReport = resolveRealtimeReport(problem) && allowRealtimeCases(resultVisibility);
+        ContextPolicy policy = resolvePolicy(submission);
+        String submittedAt = submission.getSubmittedAt() == null ? null : submission.getSubmittedAt().toString();
+        boolean resultHidden = policy == null || policy.isResultHiddenFor(submittedAt); // 解析失败保守隐藏（不泄封榜结果）
+        boolean realtimeReport = resolveRealtimeReport(problem, policy) && !resultHidden;
         String code = submission.getCode();
         log.info("judge worker start submissionId={} problem={} type={} lang={} codeLen={} reportMode={}",
                 submissionId, problem.getId(), problem.getType(), submission.getLanguage(),
@@ -174,7 +178,7 @@ public class JudgeWorker {
         }
 
         // 3. 构造回调（匿名内部类）  ──── 每帧回调写库 + 推 SSE
-        JudgerClient.JudgeEventListener listener = new WorkerJudgeEventListener(submissionId, problem, realtimeReport, resultVisibility);
+        JudgerClient.JudgeEventListener listener = new WorkerJudgeEventListener(submissionId, problem, realtimeReport, resultHidden);
 
         // 4. SPJ 透传（handleRun 已这么用 spjConfig 取 language/sourceCode）
         Map<String, Object> spjCfg = spjConfig(problem);
@@ -415,14 +419,14 @@ public class JudgeWorker {
         private final String submissionId;
         private final ProblemEntity problem;
         private final boolean realtimeReport;
-        private final String resultVisibility;
+        private final boolean resultHidden;
         private final List<Map<String, Object>> receivedTestcases = new ArrayList<>();
 
-        WorkerJudgeEventListener(String submissionId, ProblemEntity problem, boolean realtimeReport, String resultVisibility) {
+        WorkerJudgeEventListener(String submissionId, ProblemEntity problem, boolean realtimeReport, boolean resultHidden) {
             this.submissionId = submissionId;
             this.problem = problem;
             this.realtimeReport = realtimeReport;
-            this.resultVisibility = resultVisibility;
+            this.resultHidden = resultHidden;
         }
 
         @Override
@@ -563,7 +567,7 @@ public class JudgeWorker {
                 payload.put("score", e.getScore());
                 payload.put("judgeNodeId", getNodeId());
                 payload.put("finishedAt", e.getJudgedAt().toString());
-                registry.pushFinal(submissionId, maskFinalPayload(payload, resultVisibility));
+                registry.pushFinal(submissionId, maskFinalPayload(payload, resultHidden));
             } catch (Exception ex) {
                 log.error("onFinal failed submissionId={}: {}", submissionId, ex.getMessage(), ex);
                 registry.completeWithError(submissionId, ex);
@@ -582,34 +586,34 @@ public class JudgeWorker {
         return !("oi".equals(practiceMode) || "ioi".equals(practiceMode));
     }
 
-    private boolean resolveRealtimeReport(ProblemEntity problem) {
+    /**
+     * 返回粒度三层裁决（docs/02 §4.4）：题目级 ≠ inherit 时用题目；
+     * inherit 时回退活动级 judgeReportMode；活动未配置回退系统默认 judgeReportModeDefault。
+     */
+    private boolean resolveRealtimeReport(ProblemEntity problem, ContextPolicy policy) {
         Map<String, Object> jc = problem.getJudgeConfig();
-        String mode = jc != null && jc.get("reportMode") instanceof String s ? s : "inherit";
-        return !"batch".equals(mode);
-    }
-
-    private String resolveResultVisibility(SubmissionEntity submission) {
-        if (submission == null || submission.getProblemId() == null) return "full";
-        try {
-            ContextPolicy policy = contextResolver.resolveForSolve(
-                    submission.getUserId(),
-                    submission.getProblemId(),
-                    submission.getContextType(),
-                    submission.getContextId()
-            ).getPolicy();
-            return policy.resultVisibilityFor(submission.getSubmittedAt() == null ? null : submission.getSubmittedAt().toString());
-        } catch (Exception ignored) {
-            return "full";
+        String problemMode = jc != null && jc.get("reportMode") instanceof String s ? s : "inherit";
+        String effective = problemMode;
+        if ("inherit".equals(problemMode)) {
+            String activityMode = policy == null ? null : policy.getJudgeReportMode();
+            if (activityMode == null) {
+                String sysDefault = configService.getString(SystemConfigService.GROUP_JUDGE, "judgeReportModeDefault");
+                effective = (sysDefault == null || sysDefault.isBlank()) ? "realtime" : sysDefault;
+            } else {
+                effective = activityMode;
+            }
         }
+        return !"batch".equals(effective);
     }
 
-    private boolean allowRealtimeCases(String resultVisibility) {
-        return !"submitted".equals(resultVisibility) && !"summary".equals(resultVisibility);
+    private ContextPolicy resolvePolicy(SubmissionEntity submission) {
+        // 解析失败返回 null，调用处按 resultHidden=true 保守隐藏（ResultHiddenPolicy 统一回退语义）
+        return resultHiddenPolicy.resolvePolicy(submission);
     }
 
-    private Map<String, Object> maskFinalPayload(Map<String, Object> payload, String resultVisibility) {
+    private Map<String, Object> maskFinalPayload(Map<String, Object> payload, boolean resultHidden) {
         if (payload == null) return Map.of();
-        if ("submitted".equals(resultVisibility)) {
+        if (resultHidden) {
             Map<String, Object> masked = new LinkedHashMap<>();
             masked.put("verdict", "SUBMITTED");
             masked.put("totalTimeMs", 0);
@@ -618,12 +622,6 @@ public class JudgeWorker {
             masked.put("score", 0);
             masked.put("judgeNodeId", payload.get("judgeNodeId"));
             masked.put("finishedAt", payload.get("finishedAt"));
-            return masked;
-        }
-        if ("summary".equals(resultVisibility)) {
-            Map<String, Object> masked = new LinkedHashMap<>(payload);
-            masked.remove("compileOutput");
-            masked.put("testcases", List.of());
             return masked;
         }
         return payload;

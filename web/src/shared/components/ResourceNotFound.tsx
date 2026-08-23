@@ -1,4 +1,4 @@
-import { ArrowLeft, ShieldAlert } from 'lucide-react';
+import { ShieldAlert } from 'lucide-react';
 
 /**
  * 资源不存在（404）统一视图：URL 指向的资源（比赛/课程/题目/作业等）不存在时使用，
@@ -22,8 +22,8 @@ export function ResourceNotFound({
       <h2>{title}</h2>
       <p>{detail}</p>
       <div style={{ display: 'flex', gap: 12 }}>
-        <a className="btn btn-ghost" href="/"><ArrowLeft size={16} /> 返回主页</a>
-        <a className="btn btn-primary" href={backHref}><ArrowLeft size={16} /> {backLabel}</a>
+        <a className="btn btn-ghost" href="/">返回主页</a>
+        <a className="btn btn-primary" href={backHref}>{backLabel}</a>
       </div>
     </div>
   );

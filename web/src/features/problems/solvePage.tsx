@@ -131,7 +131,9 @@ export function ProblemSolvePage({
   const apiMode = (apiContextType(solveMode) ?? 'public') as typeof solveMode;
   const anonymousViewer = user.id === '__guest__';
   const contextListHref = problemListHref(solveMode, contextId, courseId);
-  const contextListLabel = solveMode === 'contest' || solveMode === 'exam' ? '返回比赛题目列表' : '返回题库';
+  const contextListLabel = solveMode === 'contest' || solveMode === 'exam' ? '返回比赛题目列表'
+    : solveMode === 'practice' ? '返回练习'
+    : '返回题库';
 
   // ── 题目 + 设置 ──
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -620,8 +622,10 @@ export function ProblemSolvePage({
   });
 
   // ── 讨论(真实数据,FR-P0222) ──
-  const discussionEnabled = !examMode && (apiMode !== 'contest' || envelope?.discussionPolicy?.canDiscuss === true);
-  const solutionEnabled = !examMode && (apiMode !== 'contest' || envelope?.solutionPolicy?.canView === true);
+  // 比赛/练习：讨论与题解由解题策略（problemDiscussionEnabled）控制下发；其余上下文默认开启
+  const contextGated = apiMode === 'contest' || apiMode === 'practice';
+  const discussionEnabled = !examMode && (!contextGated || envelope?.discussionPolicy?.canDiscuss === true);
+  const solutionEnabled = !examMode && (!contextGated || envelope?.solutionPolicy?.canView === true);
   const { discussions, setDiscussions, post: postDiscussion, vote: voteDiscussion, refresh: refreshDiscussions } =
     useDiscussion(problemId, apiMode, contextId, discussionEnabled);
   const problemOwnerId = problem?.ownerId ?? problem?.creatorId ?? null;

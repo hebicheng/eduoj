@@ -89,4 +89,13 @@ public final class Capability {
     public static final String ACTIVITY_MANAGE_OWN = "activity.manage.own";
     /** 管理全站活动(仅 super) */
     public static final String ACTIVITY_MANAGE_ALL = "activity.manage.all";
+
+    // practice / 练习（23）
+    public static final String PRACTICE_LIST_PUBLIC = "practice.list.public";
+    public static final String PRACTICE_ENTER = "practice.enter";
+    public static final String PRACTICE_SUBMIT = "practice.submit";
+    public static final String PRACTICE_CREATE_OWN = "practice.create.own";
+    public static final String PRACTICE_UPDATE_OWN = "practice.update.own";
+    public static final String PRACTICE_DELETE_OWN = "practice.delete.own";
+    public static final String PRACTICE_MANAGE_ALL = "practice.manage.all";
 }

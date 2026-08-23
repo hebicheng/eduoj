@@ -7,6 +7,7 @@ const roleCapabilities: Record<Role, Capability[]> = {
     'contest.list.public', 'contest.register', 'contest.enter', 'contest.submit', 'contest.standing.read', 'contest.virtual.join',
     'course.read.joined', 'homework.read.joined', 'homework.submit',
     'activity.list.public',
+    'practice.list.public', 'practice.enter', 'practice.submit',
   ],
   teacher: [
     'auth.login', 'auth.logout', 'profile.read.own', 'profile.update.own', 'notification.read', 'search.global',
@@ -19,6 +20,7 @@ const roleCapabilities: Record<Role, Capability[]> = {
     'homework.read.joined', 'homework.submit', 'homework.create.own', 'homework.update.own', 'homework.publish.own', 'homework.grade.own', 'homework.export.own',
     'plagiarism.run.own', 'plagiarism.resolve.own', 'user.list.course', 'user.create.course', 'user.reset.course',
     'activity.list.public',
+    'practice.list.public', 'practice.enter', 'practice.submit',
   ],
   admin: [
     'auth.login', 'auth.logout', 'profile.read.own', 'profile.update.own', 'notification.read', 'search.global',
@@ -26,6 +28,7 @@ const roleCapabilities: Record<Role, Capability[]> = {
     'contest.list.public', 'contest.register', 'contest.enter', 'contest.submit', 'contest.standing.read', 'contest.virtual.join',
     'contest.create.own', 'contest.update.own', 'contest.delete.own', 'contest.freeze.own', 'contest.export.own',
     'activity.list.public', 'activity.manage.own',
+    'practice.list.public', 'practice.enter', 'practice.submit', 'practice.create.own', 'practice.update.own', 'practice.delete.own',
   ],
   super: [
     'auth.login', 'auth.logout', 'profile.read.own', 'profile.update.own', 'notification.read', 'search.global',
@@ -35,6 +38,7 @@ const roleCapabilities: Record<Role, Capability[]> = {
     'homework.read.joined', 'homework.submit', 'homework.create.own', 'homework.update.own', 'homework.publish.own', 'homework.grade.own', 'homework.export.own', 'plagiarism.run.own', 'plagiarism.resolve.own',
     'user.list.course', 'user.create.course', 'user.reset.course', 'user.list.all', 'user.create.all', 'user.update.all', 'user.disable.all', 'role.assign', 'system.config.manage', 'judge.node.manage', 'audit.read.all', 'backup.manage',
     'activity.list.public', 'activity.manage.own', 'activity.manage.all',
+    'practice.list.public', 'practice.enter', 'practice.submit', 'practice.create.own', 'practice.update.own', 'practice.delete.own', 'practice.manage.all',
   ],
 };
 

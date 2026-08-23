@@ -1,5 +1,5 @@
 import { http } from './http';
-import type { AckView, AuditLog, AuditLogPage, Comment, Contest, ContestListItem, ContestPersistPayload, Course, CourseAnnouncement, CourseStats, Discussion, Homework, JudgeNodesData, LanguageOption, Problem, ProblemBankProgress, ProblemListMeta, ProblemSolveEnvelope, PublicSiteInfo, Role, RunResult, Solution, Submission, SubmissionSummary, SystemConfigGroup, SystemData, Testcase, TestcaseEntry, User, UserActivityPoint, ImportResult, UserImportItem, UserListResult, UserRecentProblem, UserRecommendedProblem, UserStats, UserSubmissionActivity, UserTopicMastery, Assignment, AssignmentProblem, CourseMember } from '../types';
+import type { AckView, AuditLog, AuditLogPage, Comment, Contest, ContestListItem, ContestPersistPayload, Course, CourseAnnouncement, CourseStats, Discussion, Homework, JudgeNodesData, LanguageOption, Practice, PracticeListItem, PracticeProgress, PracticeProblemItem, PracticeStanding, Problem, ProblemBankProgress, ProblemListMeta, ProblemSolveEnvelope, PublicSiteInfo, Role, RunResult, Solution, Submission, SubmissionSummary, SystemConfigGroup, SystemData, Testcase, TestcaseEntry, User, UserActivityPoint, ImportResult, UserImportItem, UserListResult, UserRecentProblem, UserRecommendedProblem, UserStats, UserSubmissionActivity, UserTopicMastery, Assignment, AssignmentProblem, CourseMember } from '../types';
 import { normalizeProblemIdLike } from '../lib/problemIdentity';
 
 /** 用户管理列表查询参数 */
@@ -101,6 +101,7 @@ export interface AppNotification {
 export interface GlobalSearchResult {
   problems: Array<{ id: string; title: string; difficulty?: string }>;
   contests: Array<{ id: string; title: string; format?: string; startAt?: string | null; endAt?: string | null }>;
+  practices: Array<{ id: string; title: string }>;
   courses: Array<{ id: string; name: string; ownerId?: number | null }>;
   users: Array<{ id: number; realName?: string | null; username: string; avatarText?: string | null; className?: string | null; role: string; rating?: number | null; solved?: number | null }>;
   announcements: Array<{ id: number; scope: string; targetId?: string | null; title: string; createdAt?: string | null }>;
@@ -312,6 +313,35 @@ export const api = {
   listContestAnnouncements: (id: string) => http.get<import('../types').ContestAnnouncement[]>(`/api/contests/${id}/announcements`),
   listContestSubmissions: (id: string, query: { pageNo?: number; pageSize?: number; verdict?: string; problemId?: string; keyword?: string; scope?: 'official' | 'admin_test' | 'virtual' } = {}) =>
     http.get<{ items: import('../types').Submission[]; total: number; pageNo: number; pageSize: number }>(`/api/contests/${id}/submissions`, query),
+
+  // ── 练习（docs/23）──
+  listPractices: (query: { owner?: 'mine'; scope?: 'manage'; status?: 'all' | 'open' | 'waiting' | 'ended' | 'notopen' | 'archived'; participated?: boolean; favorited?: boolean; keyword?: string; difficulty?: 'all' | 'easy' | 'mid' | 'hard'; pageNo?: number; pageSize?: number } = {}) => http.get<PageResult<PracticeListItem>>('/api/practices', query),
+  getPractice: (id: string) => http.get<Practice>(`/api/practices/${id}`),
+  enterPractice: (id: string, body: { password?: string } = {}) => http.post<Practice>(`/api/practices/${id}/enter`, body),
+  createPractice: (payload: Partial<Practice> & Record<string, unknown>) => http.post<Practice>('/api/practices', payload),
+  updatePractice: (id: string, payload: Record<string, unknown>) => http.patch<Practice>(`/api/practices/${id}`, payload),
+  deletePractice: (id: string) => http.delete<boolean>(`/api/practices/${id}`),
+  listPracticeProblems: (id: string) => http.get<PracticeProblemItem[]>(`/api/practices/${id}/problems`),
+  getPracticeProgress: (id: string) => http.get<PracticeProgress>(`/api/practices/${id}/progress`),
+  getPracticeStandings: (id: string) => http.get<PracticeStanding>(`/api/practices/${id}/standings`),
+  listPracticeSubmissions: (id: string, query: { pageNo?: number; pageSize?: number; verdict?: string; problemId?: string; scope?: 'official' | 'admin_test' } = {}) => http.get<PageResult<Record<string, unknown>>>(`/api/practices/${id}/submissions`, query),
+  importPracticeProblemFromAsset: (id: string, payload: { assetProblemId: string | number; label?: string; aliasTitle?: string }) => http.post<Practice>(`/api/practices/${id}/problems/import-from-asset`, payload),
+  createPracticeProblem: (id: string, body: { title: string; type?: Problem['type']; difficulty?: Problem['difficulty']; label?: string; aliasTitle?: string; weight?: number }) =>
+    http.post<Practice>(`/api/practices/${id}/problems`, body),
+  updatePracticeProblem: (id: string, problemId: string, patch: { label?: string; aliasTitle?: string; released?: boolean; weight?: number }) =>
+    http.patch<Practice>(`/api/practices/${id}/problems/${normalizeProblemIdLike(problemId)}`, patch),
+  removePracticeProblem: (id: string, problemId: string) => http.delete<Practice>(`/api/practices/${id}/problems/${problemId}`),
+  listPracticeAnnouncements: (id: string) => http.get<import('../types').ContestAnnouncement[]>(`/api/practices/${id}/announcements`),
+  createPracticeAnnouncement: (id: string, body: { title: string; contentMd: string; pinned?: boolean }) => http.post<import('../types').ContestAnnouncement>(`/api/practices/${id}/announcements`, body),
+  updatePracticeAnnouncement: (id: string, announcementId: string, body: Partial<{ title: string; contentMd: string; pinned: boolean; hidden: boolean }>) => http.patch<import('../types').ContestAnnouncement>(`/api/practices/${id}/announcements/${announcementId}`, body),
+  deletePracticeAnnouncement: (id: string, announcementId: string) => http.delete<boolean>(`/api/practices/${id}/announcements/${announcementId}`),
+  listPracticeClarifications: (id: string) => http.get<import('../types').ContestClarification[]>(`/api/practices/${id}/clarifications`),
+  createPracticeClarification: (id: string, body: { title: string; contentMd: string; problemLabel?: string }) => http.post<import('../types').ContestClarification>(`/api/practices/${id}/clarifications`, body),
+  replyPracticeClarification: (id: string, clarificationId: string, body: { replyMd: string }) => http.post<import('../types').ContestClarification>(`/api/practices/${id}/clarifications/${clarificationId}/reply`, body),
+  closePracticeClarification: (id: string, clarificationId: string) => http.post<boolean>(`/api/practices/${id}/clarifications/${clarificationId}/close`),
+  updatePracticeClarification: (id: string, clarificationId: string, body: { hidden: boolean }) => http.patch<import('../types').ContestClarification>(`/api/practices/${id}/clarifications/${clarificationId}`, body),
+  deletePracticeClarification: (id: string, clarificationId: string) => http.delete<boolean>(`/api/practices/${id}/clarifications/${clarificationId}`),
+  promotePracticeClarification: (id: string, clarificationId: string) => http.post<import('../types').ContestClarification>(`/api/practices/${id}/clarifications/${clarificationId}/promote`),
   createContestAnnouncement: (id: string, body: { title: string; contentMd: string; pinned?: boolean }) => http.post<import('../types').ContestAnnouncement>(`/api/contests/${id}/announcements`, body),
   updateContestAnnouncement: (id: string, announcementId: string, body: Partial<{ title: string; contentMd: string; pinned: boolean; hidden: boolean }>) => http.patch<import('../types').ContestAnnouncement>(`/api/contests/${id}/announcements/${announcementId}`, body),
   deleteContestAnnouncement: (id: string, announcementId: string) => http.delete<boolean>(`/api/contests/${id}/announcements/${announcementId}`),
@@ -537,7 +567,7 @@ export const api = {
   listFavorites: (type: import('../types').FavoriteTargetType, query: { pageNo?: number; pageSize?: number } = {}) =>
     http.get<import('../types').FavoritePageResult>(`/api/favorites`, { type, ...query }),
   /** 我的收藏计数（problem/course/contest 三种类型一次返回，tab 角标用） */
-  favoriteCounts: () => http.get<{ problem: number; course: number; contest: number }>('/api/favorites/counts'),
+  favoriteCounts: () => http.get<{ problem: number; course: number; contest: number; practice: number }>('/api/favorites/counts'),
   // ── 活动报名(独立业务,与比赛参赛解耦) ──
   listActivityBanners: () => http.get<import('../types').ActivityListItem[]>('/api/activities/banners'),
   /** 管理端活动列表(草稿/已发布/已关闭,带状态计数) */

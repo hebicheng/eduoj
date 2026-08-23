@@ -6,7 +6,7 @@ export type ProblemEditorRoute = {
   manageScope?: 'teacher' | 'admin';
   createContext?: {
     kind: 'asset' | 'context';
-    sourceContextType?: 'contest' | 'homework' | 'exam' | 'course';
+    sourceContextType?: 'contest' | 'homework' | 'exam' | 'course' | 'practice';
     sourceContextId?: string;
     /** 课程上下文：作业/考试所属课程（用于返回课程编辑页） */
     courseId?: string;
@@ -72,6 +72,30 @@ export function buildAssignmentProblemEditPath(
   type: 'homework' | 'exam',
 ) {
   return `/${scope}/courses/${courseId}/assignments/${assignmentId}/problems/${problemId}/edit?type=${type}`;
+}
+
+/** 练习管理页路径（docs/23 §7）：题单配置 tab */
+export function practiceEditPath(scope: 'admin' | 'super', practiceId: string) {
+  return `/${scope}/practices/${practiceId}/edit?tab=problems`;
+}
+
+/** 练习内新建题目（对齐比赛 buildContestProblemCreatePath，docs/23 §3.4/§7） */
+export function buildPracticeProblemCreatePath(
+  scope: 'admin' | 'super',
+  practiceId: string,
+  displayIndex?: string,
+  practiceMode: 'acm' | 'oi' = 'acm',
+) {
+  const params = new URLSearchParams();
+  if (displayIndex) params.set('label', displayIndex);
+  if (practiceMode) params.set('mode', practiceMode);
+  const search = params.size > 0 ? `?${params.toString()}` : '';
+  return `/${scope}/practices/${practiceId}/problems/new${search}`;
+}
+
+/** 练习内编辑题目 */
+export function buildPracticeProblemEditPath(scope: 'admin' | 'super', practiceId: string, problemId: string) {
+  return `/${scope}/practices/${practiceId}/problems/${problemId}/edit`;
 }
 
 export function parseProblemEditorRoute(route: string): ProblemEditorRoute | null {
@@ -161,6 +185,39 @@ export function parseProblemEditorRoute(route: string): ProblemEditorRoute | nul
           sourceContextType: type,
           sourceContextId: assignmentId,
           courseId,
+          practiceMode: undefined,
+        },
+      };
+    }
+  }
+
+  // 练习上下文：/admin|super/practices/:pid/problems/(new|:problemId/edit)（docs/23 §3.4/§7）
+  if ((parts[0] === 'admin' || parts[0] === 'super') && parts[1] === 'practices' && parts[3] === 'problems') {
+    const scope = parts[0];
+    const practiceId = parts[2];
+    if (parts[4] === 'new') {
+      return {
+        scope,
+        problemId: null,
+        manageScope: 'admin',
+        createContext: {
+          kind: 'context',
+          sourceContextType: 'practice',
+          sourceContextId: practiceId,
+          displayIndex: search.get('label') ?? undefined,
+          practiceMode: search.get('mode') === 'oi' || search.get('mode') === 'ioi' ? 'oi' : 'acm',
+        },
+      };
+    }
+    if (parts[5] === 'edit') {
+      return {
+        scope,
+        problemId: parts[4],
+        manageScope: 'admin',
+        createContext: {
+          kind: 'context',
+          sourceContextType: 'practice',
+          sourceContextId: practiceId,
           practiceMode: undefined,
         },
       };

@@ -32,19 +32,22 @@ interface Props {
  */
 
 /** URL ?tab= 初始化（通知深链跳转：/admin/problems?tab=public 等）；tab 切换回写 URL */
-type SuperTab = 'all' | 'public' | 'teacher' | 'admin' | 'review' | 'contest' | 'course';
-type PortfolioTab = 'all' | 'personal' | 'public' | 'review' | 'contest' | 'course';
-const SUPER_TABS = ['all', 'public', 'teacher', 'admin', 'review', 'contest', 'course'];
-const PORTFOLIO_TABS = ['all', 'personal', 'public', 'review', 'contest', 'course'];
+type SuperTab = 'all' | 'public' | 'teacher' | 'admin' | 'review' | 'contest' | 'course' | 'practice';
+type PortfolioTab = 'all' | 'personal' | 'public' | 'review' | 'contest' | 'course' | 'practice';
+const SUPER_TABS = ['all', 'public', 'teacher', 'admin', 'review', 'contest', 'course', 'practice'];
+const PORTFOLIO_TABS = ['all', 'personal', 'public', 'review', 'contest', 'course', 'practice'];
 function tabFromUrl<T extends string>(valid: readonly string[], fallback: T): T {
   const t = new URLSearchParams(window.location.search).get('tab');
   return t && valid.includes(t) ? t as T : fallback;
 }
 
-/** context 题来源跳转：课程题（有 sourceCourseId/sourceAssignmentId）→ 作业编辑路由；比赛题 → 比赛详情 */
+/** context 题来源跳转：课程题（有 sourceCourseId/sourceAssignmentId）→ 作业编辑路由；练习克隆题 → 练习详情；比赛题 → 比赛详情 */
 function contextSourceHref(problem: Problem): string {
   if (problem.sourceCourseId && problem.sourceAssignmentId) {
     return `/teacher/courses/${problem.sourceCourseId}/assignments/${problem.sourceAssignmentId}`;
+  }
+  if (problem.sourceContextType === 'practice') {
+    return `/practices/${problem.sourceContextId ?? ''}`;
   }
   return `/contests/${problem.sourceContextId ?? ''}`;
 }
@@ -87,6 +90,7 @@ export function ManageProblems({ config, user, toast }: Props) {
       review: '当前没有待审核的公开申请',
       contest: '当前没有比赛题目',
       course: '当前没有课程题目',
+      practice: '当前没有练习题目',
       all: '当前还没有全站题目',
     } as const)[superTab]
     : ({
@@ -95,6 +99,7 @@ export function ManageProblems({ config, user, toast }: Props) {
       review: '当前没有待审核的公开申请',
       contest: '当前没有比赛题目',
       course: '当前没有课程题目',
+      practice: '当前没有练习题目',
       all: '当前还没有题目',
     } as const)[portfolioTab];
   const emptyStateDetail = config.scope === 'super'
@@ -105,6 +110,7 @@ export function ManageProblems({ config, user, toast }: Props) {
       review: '教师或管理员提交公开申请后会出现在这里。',
       contest: '全站比赛/活动中新建的题目会出现在这里。',
       course: '全站课程作业/考试中新建的题目会出现在这里。',
+      practice: '全站练习场中新建的题目会出现在这里。',
       all: '全站任意域创建的题目都会汇总在这里。',
     } as const)[superTab]
     : ({
@@ -113,6 +119,7 @@ export function ManageProblems({ config, user, toast }: Props) {
       review: '提交公开申请后，等待审核的题目会出现在这里。',
       contest: '你在比赛/活动中新建的题目会出现在这里。',
       course: '你在课程作业/考试中新建的题目会出现在这里。',
+      practice: '你在练习场中新建的题目会出现在这里。',
       all: '当前角色域下的全部题目都会汇总在这里。',
     } as const)[portfolioTab];
   // 仅关键词 + 难度下拉筛选视为“搜/筛无结果”；分类 tab 不算筛选（保留各分类领域文案）
@@ -164,28 +171,32 @@ export function ManageProblems({ config, user, toast }: Props) {
               <span className="cnt">{logic.totalCount}</span>
             </button>
             <button className={superTab === 'public' ? 'active' : ''} onClick={() => changeTab('public')}>
-              已公开
+              公开
               <span className="cnt">{superPublicCount}</span>
             </button>
             <button className={superTab === 'teacher' ? 'active' : ''} onClick={() => changeTab('teacher')}>
-              教师题目
+              教师
               <span className="cnt">{superTeacherCount}</span>
             </button>
             <button className={superTab === 'admin' ? 'active' : ''} onClick={() => changeTab('admin')}>
-              管理员题目
+              管理员
               <span className="cnt">{superAdminCount}</span>
             </button>
             <button className={superTab === 'review' ? 'active' : ''} onClick={() => changeTab('review')}>
-              待审核申请
+              待审核
               <span className={`cnt ${logic.pendingCount > 0 ? 'cnt-danger' : ''}`}>{logic.pendingCount}</span>
             </button>
             <button className={superTab === 'contest' ? 'active' : ''} onClick={() => changeTab('contest')}>
-              比赛题目
+              比赛
               <span className="cnt">{logic.contextContestCount}</span>
             </button>
             <button className={superTab === 'course' ? 'active' : ''} onClick={() => changeTab('course')}>
-              课程题目
+              课程
               <span className="cnt">{logic.contextCourseCount}</span>
+            </button>
+            <button className={superTab === 'practice' ? 'active' : ''} onClick={() => changeTab('practice')}>
+              练习
+              <span className="cnt">{logic.contextPracticeCount}</span>
             </button>
           </div>
         ) : config.scope === 'teacher' || config.scope === 'admin' ? (
@@ -195,26 +206,32 @@ export function ManageProblems({ config, user, toast }: Props) {
               <span className="cnt">{logic.totalCount}</span>
             </button>
             <button className={portfolioTab === 'personal' ? 'active' : ''} onClick={() => changeTab('personal')}>
-              个人题目
+              个人
               <span className="cnt">{portfolioPersonalCount}</span>
             </button>
             <button className={portfolioTab === 'public' ? 'active' : ''} onClick={() => changeTab('public')}>
-              已公开
+              公开
               <span className="cnt">{portfolioPublicCount}</span>
             </button>
             <button className={portfolioTab === 'review' ? 'active' : ''} onClick={() => changeTab('review')}>
-              待审核申请
+              待审核
               <span className={`cnt ${logic.pendingCount > 0 ? 'cnt-danger' : ''}`}>{logic.pendingCount}</span>
             </button>
             {config.scope === 'admin' ? (
-              <button className={portfolioTab === 'contest' ? 'active' : ''} onClick={() => changeTab('contest')}>
-                比赛题目
-                <span className="cnt">{logic.contextContestCount}</span>
-              </button>
+              <>
+                <button className={portfolioTab === 'contest' ? 'active' : ''} onClick={() => changeTab('contest')}>
+                  比赛
+                  <span className="cnt">{logic.contextContestCount}</span>
+                </button>
+                <button className={portfolioTab === 'practice' ? 'active' : ''} onClick={() => changeTab('practice')}>
+                  练习
+                  <span className="cnt">{logic.contextPracticeCount}</span>
+                </button>
+              </>
             ) : null}
             {config.scope === 'teacher' ? (
               <button className={portfolioTab === 'course' ? 'active' : ''} onClick={() => changeTab('course')}>
-                课程题目
+                课程
                 <span className="cnt">{logic.contextCourseCount}</span>
               </button>
             ) : null}
@@ -274,7 +291,7 @@ export function ManageProblems({ config, user, toast }: Props) {
                         <a className="card-meta-item" style={{ color: 'var(--brand)' }}
                           href={contextSourceHref(problem)}
                           onClick={(e) => { e.preventDefault(); e.stopPropagation(); navigate(contextSourceHref(problem)); }}>
-                          <FolderOpen size={13} />{problem.sourceCourseId ? '课程' : '比赛'} · {problem.sourceTitle}
+                          <FolderOpen size={13} />{problem.sourceCourseId ? '课程' : problem.sourceContextType === 'practice' ? '练习' : '比赛'} · {problem.sourceTitle}
                         </a>
                       ) : null}
                       {problem.tags?.length ? <TagList tags={problem.tags} /> : null}

@@ -19,6 +19,7 @@ export function problemRoleTag(problem: Problem): string {
 
 export function problemSceneTag(problem: Problem): string {
   if (problem.sourceContextType === 'contest') return '比赛';
+  if (problem.sourceContextType === 'practice') return '练习';
   if (problem.sourceContextType === 'homework') return '作业';
   if (problem.sourceContextType === 'exam') return '考试';
   if (problem.sourceContextType === 'course') return '课程题单';

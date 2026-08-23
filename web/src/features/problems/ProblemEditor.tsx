@@ -112,7 +112,7 @@ const EMPTY_FORM: EditForm = {
 
 type ProblemCreateContext = {
   kind?: 'asset' | 'context';
-  sourceContextType?: 'contest' | 'homework' | 'exam' | 'course';
+  sourceContextType?: 'contest' | 'homework' | 'exam' | 'course' | 'practice';
   sourceContextId?: string;
   displayIndex?: string;
   title?: string;
@@ -182,7 +182,7 @@ const ProblemEditorImpl = ({
   const [spjTestState, setSpjTestState] = useState<'idle' | 'loading'>('idle');
   const [spjTestResult, setSpjTestResult] = useState<{ verdict: string; compileOutput: string } | null>(null);
   const isEditingExisting = Boolean(problemId);
-  const lockPracticeMode = isEditingExisting || createContext?.sourceContextType === 'contest';
+  const lockPracticeMode = isEditingExisting || createContext?.sourceContextType === 'contest' || createContext?.sourceContextType === 'practice';
   // 表单 dirty：与已保存快照比较（仅编辑态存在）；testcaseId 等字段变化也计入，提示用户保存后才会写回后端
   const formDirty = Boolean(isEditingExisting && savedForm && !formsEqual(form, savedForm));
   // 测试点 dirty：样例勾选/分值/条目修改计入（tcEntries 不在 form 里，需单独比较）
@@ -262,6 +262,17 @@ const ProblemEditorImpl = ({
             && createContext.sourceContextId && !nextForm.displayIndex) {
           api.listAssignmentProblems(createContext.sourceContextId).then((list) => {
             const ref = list.find((item) => item.problemId === p.id);
+            if (ref?.label) {
+              const patch = (current: EditForm) => current.id === p.id ? { ...current, displayIndex: ref.label } : current;
+              setForm(patch);
+              setSavedForm((prev) => (prev ? patch(prev) : prev));
+            }
+          }).catch(() => {});
+        }
+        // 练习：从练习题单补题号（与比赛/作业对称）
+        if (createContext?.sourceContextType === 'practice' && createContext.sourceContextId && !nextForm.displayIndex) {
+          api.getPractice(createContext.sourceContextId).then((practice) => {
+            const ref = practice.problems?.find((item) => item.problemId === p.id);
             if (ref?.label) {
               const patch = (current: EditForm) => current.id === p.id ? { ...current, displayIndex: ref.label } : current;
               setForm(patch);
@@ -405,6 +416,20 @@ const ProblemEditorImpl = ({
           const lastProblem = savedContest.problems[savedContest.problems.length - 1];
           id = createdRef?.problemId ?? lastProblem?.problemId ?? null;
           if (!id) throw new Error('比赛题创建成功但未返回题目 ID');
+        } else if (createContext?.kind === 'context' && createContext.sourceContextType === 'practice' && createContext.sourceContextId) {
+          const savedPractice = await api.createPracticeProblem(createContext.sourceContextId, {
+            title: payload.title as string,
+            type: form.type,
+            difficulty: form.difficulty,
+            label: form.displayIndex.trim() || createContext.displayIndex,
+            aliasTitle: createContext.aliasTitle,
+            weight: createContext.weight,
+          });
+          const createdRef = [...(savedPractice.problems ?? [])].reverse().find((item) =>
+            !form.displayIndex.trim() || item.label === form.displayIndex.trim().toUpperCase());
+          const lastProblem = savedPractice.problems?.[savedPractice.problems.length - 1];
+          id = createdRef?.problemId ?? lastProblem?.problemId ?? null;
+          if (!id) throw new Error('练习题创建成功但未返回题目 ID');
         } else {
           // 普通题库（asset）新建：一步传完整 payload（含 practiceMode/testcaseId/题面），
           // 后端 create 已支持完整字段——避免 create 壳 + update 补的两步不一致
@@ -427,6 +452,11 @@ const ProblemEditorImpl = ({
       }
       if (createContext?.sourceContextType === 'contest' && createContext.sourceContextId) {
         await api.updateContestProblem(createContext.sourceContextId, id, {
+          label: (form.displayIndex.trim() || createContext.displayIndex || '').toUpperCase() || undefined,
+        });
+      }
+      if (createContext?.sourceContextType === 'practice' && createContext.sourceContextId) {
+        await api.updatePracticeProblem(createContext.sourceContextId, id, {
           label: (form.displayIndex.trim() || createContext.displayIndex || '').toUpperCase() || undefined,
         });
       }

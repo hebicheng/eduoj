@@ -43,6 +43,9 @@ export default defineConfig({
       // 活动报名模块:后端已就绪,接入真实后台(用户端 /api/activities + 管理端 /api/admin/activities)
       '/api/activities': { target: 'http://localhost:8081', changeOrigin: true },
       '/api/admin/activities': { target: 'http://localhost:8081', changeOrigin: true },
+      // 练习模块:后端已就绪,接入真实后台。管理端与用户端统一挂在 /api/practices 前缀下
+      // (权限由 practice.* 能力码在接口内判定,无单独的 /api/admin/practices)。MSW 无对应 handler,加代理即走真实后端。
+      '/api/practices': { target: 'http://localhost:8081', changeOrigin: true },
     },
   },
 });

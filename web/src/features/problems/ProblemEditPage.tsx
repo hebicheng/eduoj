@@ -10,8 +10,10 @@ import { ProblemEditor, type ProblemEditorHandle } from './ProblemEditor';
 import {
   buildAssignmentProblemEditPath,
   buildContestProblemEditPath,
+  buildPracticeProblemEditPath,
   buildProblemEditPath,
   contestEditPath,
+  practiceEditPath,
 } from './editorRoutes';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
@@ -31,7 +33,7 @@ export function ProblemEditPage({
   manageScope?: 'teacher' | 'admin';
   createContext?: {
     kind: 'asset' | 'context';
-    sourceContextType?: 'contest' | 'homework' | 'exam' | 'course';
+    sourceContextType?: 'contest' | 'homework' | 'exam' | 'course' | 'practice';
     sourceContextId?: string;
     courseId?: string;
     displayIndex?: string;
@@ -48,17 +50,22 @@ export function ProblemEditPage({
   const ctxType = createContext?.sourceContextType;
   const isContestProblem = ctxType === 'contest' && Boolean(createContext?.sourceContextId);
   const isCourseProblem = (ctxType === 'homework' || ctxType === 'exam') && Boolean(createContext?.sourceContextId);
+  const isPracticeProblem = ctxType === 'practice' && Boolean(createContext?.sourceContextId);
   const isNew = !problemId;
   const backPath = isCourseProblem && createContext?.courseId
     ? `/${scope === 'super' ? 'super' : 'teacher'}/courses/${createContext.courseId}/assignments/${createContext.sourceContextId}/edit?tab=problems`
-    : isContestProblem
-      ? contestEditPath(scope === 'super' ? 'super' : 'admin', createContext?.sourceContextId ?? '')
-      : `/${scope}/problems`;
+    : isPracticeProblem
+      ? practiceEditPath(scope === 'super' ? 'super' : 'admin', createContext?.sourceContextId ?? '')
+      : isContestProblem
+        ? contestEditPath(scope === 'super' ? 'super' : 'admin', createContext?.sourceContextId ?? '')
+        : `/${scope}/problems`;
   const pageTitle = isCourseProblem
     ? `${isNew ? '新建' : '编辑'}${createContext?.sourceContextType === 'exam' ? '考试' : '作业'}题`
-    : isContestProblem
-      ? (isNew ? '新建比赛题' : `编辑比赛题 · ${problemId}`)
-      : (isNew ? '新建题目' : `编辑题目 · ${problemId}`);
+    : isPracticeProblem
+      ? (isNew ? '新建练习题' : `编辑练习题 · ${problemId}`)
+      : isContestProblem
+        ? (isNew ? '新建比赛题' : `编辑比赛题 · ${problemId}`)
+        : (isNew ? '新建题目' : `编辑题目 · ${problemId}`);
 
   // 未保存离开保护：浏览器刷新/关闭时拦截
   useEffect(() => {
@@ -93,7 +100,7 @@ export function ProblemEditPage({
         <Button className="btn-icon btn-sm btn-ghost" icon={<ArrowLeft />} title="返回" onClick={() => handleLeave(backPath)} />
         <div className="copy">
           <h2>{pageTitle}</h2>
-          <p>{isCourseProblem ? '沿用题目管理的完整编辑页。保存后自动加入当前作业/考试，题号与分值在题目配置列表中维护。' : isContestProblem ? '沿用题目管理的完整编辑页。返回比赛后，题号、别名和分值仍在赛题配置列表中维护。' : '沿用原题目编辑逻辑，仅将弹窗改为独立页面。'}</p>
+          <p>{isCourseProblem ? '沿用题目管理的完整编辑页。保存后自动加入当前作业/考试，题号与分值在题目配置列表中维护。' : isPracticeProblem ? '沿用题目管理的完整编辑页。返回练习后，题号、别名仍在题目配置列表中维护。' : isContestProblem ? '沿用题目管理的完整编辑页。返回比赛后，题号、别名和分值仍在赛题配置列表中维护。' : '沿用原题目编辑逻辑，仅将弹窗改为独立页面。'}</p>
         </div>
         <div className="head-actions">
           <Button className="btn-ghost btn-sm" onClick={() => handleLeave(backPath)}>取消</Button>
@@ -132,6 +139,12 @@ export function ProblemEditPage({
             if (isContestProblem && createContext?.sourceContextId) {
               if (problemId !== savedId) {
                 navigate(buildContestProblemEditPath(scope === 'super' ? 'super' : 'admin', createContext.sourceContextId, savedId), { replace: true });
+              }
+              return;
+            }
+            if (isPracticeProblem && createContext?.sourceContextId) {
+              if (problemId !== savedId) {
+                navigate(buildPracticeProblemEditPath(scope === 'super' ? 'super' : 'admin', createContext.sourceContextId, savedId), { replace: true });
               }
               return;
             }

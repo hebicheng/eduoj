@@ -166,6 +166,8 @@ public class SubmissionController {
                 : String.valueOf(body.get("contextType"));
         String required = "contest".equalsIgnoreCase(contextType)
                 ? com.eduoj.common.security.Capability.CONTEST_SUBMIT
+                : "practice".equalsIgnoreCase(contextType)
+                ? com.eduoj.common.security.Capability.PRACTICE_SUBMIT
                 : com.eduoj.common.security.Capability.PROBLEM_SUBMIT;
         if (!me.can(required)) {
             throw ApiException.forbidden("缺少权限: " + required);

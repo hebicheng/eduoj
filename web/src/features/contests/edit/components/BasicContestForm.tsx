@@ -44,8 +44,6 @@ export function BasicContestForm({
                     format,
                     competitive: {
                       ...draft.competitive,
-                      judgeReportMode: format === 'OI' ? 'batch' : 'realtime',
-                      resultVisibility: format === 'OI' ? 'full' : 'cases',
                       oiScoring: format === 'OI' ? (draft.competitive.oiScoring ?? 'best_total') : draft.competitive.oiScoring,
                     },
                   })}

@@ -23,7 +23,7 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class ProblemSolveContextResolver {
 
-    private static final Set<String> KNOWN_CONTEXT_TYPES = Set.of("public", "course", "homework", "contest", "exam");
+    private static final Set<String> KNOWN_CONTEXT_TYPES = Set.of("public", "course", "homework", "contest", "exam", "practice");
 
     private final ProblemMapper problemMapper;
     private final List<ProblemSolveContextHandler> handlers;

@@ -79,6 +79,10 @@ public class SecurityConfig {
                                 "/api/contests/*/problems", "/api/contests/*/standings",
                                 "/api/contests/*/announcements", "/api/contests/*/clarifications",
                                 "/api/contests/*/submissions",
+                                // 练习：列表/详情/题单/公告匿名可浏览（docs/23 §6.3）；进度/榜单/提交/答疑需登录
+                                "/api/practices", "/api/practices/*",
+                                "/api/practices/*/problems",
+                                "/api/practices/*/announcements",
                                 "/api/problems", "/api/problems/*", "/api/problems/random",
                                 "/api/problems/*/solve", "/api/problems/*/solution", "/api/problems/*/discussions",
                                 "/api/discussions/*/comments", "/api/solutions/*/comments",

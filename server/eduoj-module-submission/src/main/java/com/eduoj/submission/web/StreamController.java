@@ -4,15 +4,14 @@ import com.eduoj.common.api.ApiResponse;
 import com.eduoj.common.error.ApiException;
 import com.eduoj.common.error.ErrorCode;
 import com.eduoj.common.security.AuthPrincipal;
-import com.eduoj.common.security.ContextPolicy;
 import com.eduoj.judge.config.JudgeProperties;
-import com.eduoj.problem.service.ProblemSolveContextResolver;
 import com.eduoj.submission.dto.RunResultView;
 import com.eduoj.submission.dto.SubmissionView;
 import com.eduoj.submission.entity.SubmissionEntity;
 import com.eduoj.submission.entity.TestcaseResultEntity;
 import com.eduoj.submission.mapper.SubmissionMapper;
 import com.eduoj.submission.mapper.TestcaseResultMapper;
+import com.eduoj.submission.service.ResultHiddenPolicy;
 import com.eduoj.submission.service.StreamTicketService;
 import com.eduoj.submission.sse.SseEmitterRegistry;
 import lombok.RequiredArgsConstructor;
@@ -50,7 +49,7 @@ public class StreamController {
     private final SubmissionMapper submissionMapper;
     private final TestcaseResultMapper testcaseResultMapper;
     private final JudgeProperties judgeProperties;
-    private final ProblemSolveContextResolver contextResolver;
+    private final ResultHiddenPolicy resultHiddenPolicy;
 
     // ── ticket ──
 
@@ -103,6 +102,15 @@ public class StreamController {
         // 如果已注册（老连接还没关），先 take over
         registry.register(targetId, emitter);
 
+        // 封榜隐藏：提交即返回"已提交"，不等判题机（02 §4.5 不分发语义）
+        if ("submit".equals(runKind)) {
+            SubmissionEntity submission = submissionMapper.selectById(targetId);
+            if (submission != null && resolveResultHidden(submission)) {
+                registry.pushFinal(targetId, hiddenFinalPayload(submission));
+                return emitter;
+            }
+        }
+
         // keepalive ping（每 25s 发注释帧防代理断开）
         // ScheduledExecutorService？用 Timer 简单做
         java.util.concurrent.ScheduledExecutorService scheduler =
@@ -140,10 +148,9 @@ public class StreamController {
         if (catchup && "submit".equals(runKind)) {
             try {
                 SubmissionEntity submission = submissionMapper.selectById(targetId);
-                String resultVisibility = resolveResultVisibility(submission);
-                boolean allowCases = allowRealtimeCases(resultVisibility);
+                boolean resultHidden = resolveResultHidden(submission);
                 List<TestcaseResultEntity> existing = testcaseResultMapper.selectBySubmission(targetId);
-                if (allowCases) {
+                if (!resultHidden) {
                     for (TestcaseResultEntity l : existing) {
                         Map<String, Object> m = new LinkedHashMap<>();
                         m.put("tcIndex", l.getTestCaseIndex());
@@ -168,7 +175,7 @@ public class StreamController {
                         0);
                 if ("finished".equals(e.getJudgeStatus()) || "failed".equals(e.getJudgeStatus())) {
                     // 立刻 complete，front-end 退化为 polling getSubmission
-                    String resultVisibility = resolveResultVisibility(e);
+                    boolean resultHidden = resolveResultHidden(e);
                     Map<String, Object> payload = new LinkedHashMap<>();
                     payload.put("verdict", e.getVerdict());
                     payload.put("score", e.getScore());
@@ -177,7 +184,7 @@ public class StreamController {
                     payload.put("compileOutput", e.getCompileOutput());
                     payload.put("testcases", e.getTestcaseResults() != null ? e.getTestcaseResults() : List.of());
                     payload.put("finishedAt", e.getJudgedAt() != null ? e.getJudgedAt().toString() : "");
-                    emitter.send(SseEmitter.event().name("final").data(maskFinalPayload(payload, resultVisibility)));
+                    emitter.send(SseEmitter.event().name("final").data(maskFinalPayload(payload, resultHidden)));
                     emitter.complete();
                     registry.unregister(targetId);
                 }
@@ -209,28 +216,25 @@ public class StreamController {
         }
     }
 
-    private String resolveResultVisibility(SubmissionEntity submission) {
-        if (submission == null || submission.getProblemId() == null) return "full";
-        try {
-            ContextPolicy policy = contextResolver.resolveForSolve(
-                    submission.getUserId(),
-                    submission.getProblemId(),
-                    submission.getContextType(),
-                    submission.getContextId()
-            ).getPolicy();
-            return policy.resultVisibilityFor(submission.getSubmittedAt() == null ? null : submission.getSubmittedAt().toString());
-        } catch (Exception ignored) {
-            return "full";
-        }
+    private boolean resolveResultHidden(SubmissionEntity submission) {
+        return resultHiddenPolicy.isHidden(submission);
     }
 
-    private boolean allowRealtimeCases(String resultVisibility) {
-        return !"submitted".equals(resultVisibility) && !"summary".equals(resultVisibility);
+    /** 封榜隐藏的最终载荷：仅"已提交"摘要，不含任何判题结果。 */
+    private Map<String, Object> hiddenFinalPayload(SubmissionEntity e) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("verdict", "SUBMITTED");
+        payload.put("totalTimeMs", 0);
+        payload.put("maxMemoryKb", 0);
+        payload.put("testcases", List.of());
+        payload.put("score", 0);
+        payload.put("finishedAt", e.getJudgedAt() != null ? e.getJudgedAt().toString() : "");
+        return payload;
     }
 
-    private Map<String, Object> maskFinalPayload(Map<String, Object> payload, String resultVisibility) {
+    private Map<String, Object> maskFinalPayload(Map<String, Object> payload, boolean resultHidden) {
         if (payload == null) return Map.of();
-        if ("submitted".equals(resultVisibility)) {
+        if (resultHidden) {
             Map<String, Object> masked = new LinkedHashMap<>();
             masked.put("verdict", "SUBMITTED");
             masked.put("totalTimeMs", 0);
@@ -238,12 +242,6 @@ public class StreamController {
             masked.put("testcases", List.of());
             masked.put("score", 0);
             masked.put("finishedAt", payload.get("finishedAt"));
-            return masked;
-        }
-        if ("summary".equals(resultVisibility)) {
-            Map<String, Object> masked = new LinkedHashMap<>(payload);
-            masked.remove("compileOutput");
-            masked.put("testcases", List.of());
             return masked;
         }
         return payload;

@@ -66,7 +66,7 @@ public class ProblemSolveEnvelope {
     public static class SolvePolicy {
         private boolean canSubmit;
         private String rejectReason;           // 不可提交的原因
-        private String resultVisibility;       // full / cases / summary / submitted
+        private boolean resultHidden;          // 封榜隐藏开启：该上下文下提交只显示"已提交"
         private Integer maxSubmissions;        // 提交次数限制（null=不限）
         private int usedSubmissions;           // 已提交次数
         private String contestRunKind;

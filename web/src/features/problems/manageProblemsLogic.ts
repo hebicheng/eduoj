@@ -38,10 +38,11 @@ export function useManageProblems(
     else if (tab === 'teacher') scopeFilter.ownerType = 'teacher';
     else if (tab === 'admin') scopeFilter.ownerType = 'admin';
     else if (tab === 'review') scopeFilter.reviewStatus = 'pending';
-    // 比赛/课程题目 tab：context 题（kind=context），后端按 contests.origin 区分比赛/课程
+    // 比赛/课程/练习题目 tab：context 题（kind=context），按 sourceContextType 区分
     else if (tab === 'contest') scopeFilter.contextType = 'contest';
     else if (tab === 'course') scopeFilter.contextType = 'course';
-    const isContextTab = tab === 'contest' || tab === 'course';
+    else if (tab === 'practice') scopeFilter.contextType = 'practice';
+    const isContextTab = tab === 'contest' || tab === 'course' || tab === 'practice';
     api.listProblemsPage({
       owner,
       manageScope,
@@ -86,6 +87,7 @@ export function useManageProblems(
     highRefCount: n('ref.high'),
     contextContestCount: n('context.contest'),
     contextCourseCount: n('context.course'),
+    contextPracticeCount: n('context.practice'),
   };
 }
 

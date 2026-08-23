@@ -46,6 +46,7 @@ public class SearchService {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("problems", searchProblems(userId, canManageAll, q, limit));
         result.put("contests", searchContests(userId, canManageAll, q, limit));
+        result.put("practices", searchPractices(userId, canManageAll, q, limit));
         result.put("courses", searchCourses(userId, canManageAll, q, limit));
         result.put("users", searchUsers(q, limit));
         result.put("announcements", searchAnnouncements(userId, q, limit));
@@ -96,6 +97,28 @@ public class SearchService {
             m.put("format", c.getFormat());
             m.put("startAt", c.getStartAt() == null ? null : c.getStartAt().toString());
             m.put("endAt", c.getEndAt() == null ? null : c.getEndAt().toString());
+            rows.add(m);
+        }
+        return rows;
+    }
+
+    // ── 练习场（docs/23 §5）：origin='practice' 非归档；可见性过滤（超管全量） ──
+
+    private List<Map<String, Object>> searchPractices(Long userId, boolean canManageAll, String q, int limit) {
+        LambdaQueryWrapper<ContestEntity> w = new LambdaQueryWrapper<ContestEntity>()
+                .eq(ContestEntity::getOrigin, "practice")
+                .ne(ContestEntity::getLifecycleStatus, "archived")
+                .apply("title ILIKE {0}", "%" + q + "%");
+        if (!canManageAll) {
+            w.and(x -> x.ne(ContestEntity::getVisibility, "private")
+                    .or().eq(ContestEntity::getCreatorId, userId));
+        }
+        w.last("limit " + limit);
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (ContestEntity c : contestMapper.selectList(w)) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", c.getId());
+            m.put("title", c.getTitle());
             rows.add(m);
         }
         return rows;

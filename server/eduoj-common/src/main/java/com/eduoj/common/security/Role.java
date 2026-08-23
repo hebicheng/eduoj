@@ -24,7 +24,8 @@ public enum Role {
                 Capability.CONTEST_STANDING_READ, Capability.CONTEST_VIRTUAL_JOIN,
                 Capability.COURSE_READ_JOINED, Capability.HOMEWORK_READ_JOINED,
                 Capability.HOMEWORK_SUBMIT, Capability.EXAM_TAKE_JOINED,
-                Capability.ACTIVITY_LIST_PUBLIC);
+                Capability.ACTIVITY_LIST_PUBLIC,
+                Capability.PRACTICE_LIST_PUBLIC, Capability.PRACTICE_ENTER, Capability.PRACTICE_SUBMIT);
         return switch (role) {
             case USER -> common;
             case TEACHER -> union(common, Set.of(
@@ -51,12 +52,16 @@ public enum Role {
                     Capability.CONTEST_DELETE_OWN, Capability.CONTEST_FREEZE_OWN,
                     Capability.CONTEST_EXPORT_OWN,
                     // 活动报名管理:管理员仅管理自己创建的活动(own);全站管理权 manage.all 仅在 SUPER
-                    Capability.ACTIVITY_MANAGE_OWN));
+                    Capability.ACTIVITY_MANAGE_OWN,
+                    // 练习管理:管理员仅管理自己的练习(own);全站管理权 manage.all 仅在 SUPER
+                    Capability.PRACTICE_CREATE_OWN, Capability.PRACTICE_UPDATE_OWN,
+                    Capability.PRACTICE_DELETE_OWN));
             case SUPER -> union(defaultCapabilities(ADMIN), Set.of(
                     Capability.PROBLEM_REVIEW_PUBLIC, Capability.PROBLEM_MANAGE_ALL,
                     Capability.CONTEST_MANAGE_ALL, Capability.COURSE_MANAGE_ALL,
                     Capability.EXAM_MANAGE_ALL,
                     Capability.ACTIVITY_MANAGE_ALL,
+                    Capability.PRACTICE_MANAGE_ALL,
                     // 用户管理权仅在超级管理员（USER_LIST_ALL 等），管理员无（与前端 policy.ts 一致）
                     Capability.USER_LIST_ALL, Capability.USER_CREATE_ALL,
                     Capability.USER_UPDATE_ALL, Capability.USER_DISABLE_ALL,

@@ -271,15 +271,18 @@ public class ProblemService {
         if ("mine".equals(owner) || "all".equals(owner)) {
             LambdaQueryWrapper<ProblemEntity> cw = new LambdaQueryWrapper<>();
             if ("mine".equals(owner) && userId != null) cw.eq(ProblemEntity::getOwnerId, userId);
-            cw.eq(ProblemEntity::getKind, "context").select(ProblemEntity::getSourceContextId);
+            cw.eq(ProblemEntity::getKind, "context")
+                    .select(ProblemEntity::getSourceContextId, ProblemEntity::getSourceContextType);
             Set<String> courseIds = courseActivityIds();
-            long contest = 0, course = 0;
+            long contest = 0, course = 0, practice = 0;
             for (ProblemEntity row : problemMapper.selectList(cw)) {
-                if (courseIds.contains(row.getSourceContextId())) course++;
+                if ("practice".equals(row.getSourceContextType())) practice++;
+                else if (courseIds.contains(row.getSourceContextId())) course++;
                 else contest++;
             }
             counts.put("context.contest", contest);
             counts.put("context.course", course);
+            counts.put("context.practice", practice);
         }
         return counts;
     }
@@ -377,11 +380,11 @@ public class ProblemService {
                 .build();
     }
 
-    /** 管理端 context tab 归一：contest(比赛) | course(课程=homework/exam) | null(常规题库) */
+    /** 管理端 context tab 归一：contest(比赛) | course(课程=homework/exam) | practice(练习) | null(常规题库) */
     private String normalizeContextScope(String raw) {
         if (raw == null || raw.isBlank()) return null;
         String v = raw.trim().toLowerCase(Locale.ROOT);
-        return "contest".equals(v) || "course".equals(v) ? v : null;
+        return "contest".equals(v) || "course".equals(v) || "practice".equals(v) ? v : null;
     }
 
     /** 课程活动（作业/考试）的活动 id：context 题 sourceContextType 恒为 "contest"（课程建题复用比赛引擎），
@@ -396,9 +399,14 @@ public class ProblemService {
         }
     }
 
-    /** context 题过滤：kind=context + 按比赛/课程区分（sourceContextType 恒为 contest，靠 contests.origin 区分） */
+    /** context 题过滤：kind=context + 按比赛/课程/练习区分（比赛与课程 sourceContextType 恒为 contest，靠 contests.origin 区分；练习为 practice） */
     private void applyContextTypeFilter(LambdaQueryWrapper<ProblemEntity> w, String contextType) {
         w.eq(ProblemEntity::getKind, "context");
+        if ("practice".equals(contextType)) {
+            // 练习克隆题：sourceContextType='practice'
+            w.eq(ProblemEntity::getSourceContextType, "practice");
+            return;
+        }
         Set<String> courseIds = courseActivityIds();
         if ("course".equals(contextType)) {
             // 课程题：sourceContextId 属于课程活动（作业/考试）
@@ -1211,7 +1219,7 @@ public class ProblemService {
                 .policy(ProblemSolveEnvelope.SolvePolicy.builder()
                         .canSubmit(policy.isCanSubmit())
                         .rejectReason(policy.getRejectReason())
-                        .resultVisibility(policy.getResultVisibility())
+                        .resultHidden(policy.getFreezeHiddenAt() != null)
                         .maxSubmissions(policy.getMaxSubmissions())
                         .usedSubmissions(usedSubmissions)
                         .contestRunKind(policy.getContestRunKind())
@@ -1289,12 +1297,11 @@ public class ProblemService {
             practiceStatus = "AC".equals(verdict) ? "ac" : "tried";
         }
 
-        boolean strictFreeze = policy.getResultVisibilityAfterAt() != null
-                && "submitted".equals(policy.getResultVisibilityAfter());
+        boolean strictFreeze = policy.getFreezeHiddenAt() != null;
         boolean hasHiddenContextSubmission = false;
         if (strictFreeze && !"public".equals(contextType)) {
             try {
-                java.time.OffsetDateTime cutoff = java.time.OffsetDateTime.parse(policy.getResultVisibilityAfterAt());
+                java.time.OffsetDateTime cutoff = java.time.OffsetDateTime.parse(policy.getFreezeHiddenAt());
                 hasHiddenContextSubmission = userProblemStateMapper.countSubmissionsInContextFrom(
                         userId, problemId, contextType, contextId, cutoff) > 0;
                 contextBest = useLastContestSubmission
@@ -1459,7 +1466,7 @@ public class ProblemService {
             return "admin".equals(ownerType) ? "private" : "course";
         }
         if ("course".equals(sourceContextType)) return "course";
-        if ("contest".equals(sourceContextType)) return "contest";
+        if ("contest".equals(sourceContextType) || "practice".equals(sourceContextType)) return "contest"; // 练习克隆题与比赛同语义：活动题，对外靠 context 访问
         return "private";
     }
 

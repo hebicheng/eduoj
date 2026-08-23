@@ -85,6 +85,8 @@ public class SubmissionService {
     private final com.eduoj.problem.service.TagService tagService;
     /** 提交频率限制（06 安全策略：固定窗口 + 指数退避冷却） */
     private final SubmitRateLimiter submitRateLimiter;
+    /** 封榜结果隐藏统一裁决（解析失败保守隐藏，与 SSE/判题链路一致） */
+    private final ResultHiddenPolicy resultHiddenPolicy;
 
     public SubmissionService(SubmissionMapper submissionMapper, ProblemMapper problemMapper,
                               UserMapper userMapper,
@@ -97,7 +99,8 @@ public class SubmissionService {
                               ProblemSolveContextResolver contextResolver,
                               ApplicationEventPublisher eventPublisher,
                               com.eduoj.problem.service.TagService tagService,
-                              SubmitRateLimiter submitRateLimiter) {
+                              SubmitRateLimiter submitRateLimiter,
+                              ResultHiddenPolicy resultHiddenPolicy) {
         this.submissionMapper = submissionMapper;
         this.problemMapper = problemMapper;
         this.userMapper = userMapper;
@@ -112,6 +115,7 @@ public class SubmissionService {
         this.eventPublisher = eventPublisher;
         this.tagService = tagService;
         this.submitRateLimiter = submitRateLimiter;
+        this.resultHiddenPolicy = resultHiddenPolicy;
     }
 
 
@@ -185,7 +189,7 @@ public class SubmissionService {
         // 3. blank 题：服务端直接字符串比对（同步）
         if ("blank".equals(problem.getType())) {
             SubmissionView submitted = submitBlank(id, userId, problem, contextType, contextId, answer, ip, policy, late);
-            return maskSubmissionView(submitted, policy.resultVisibilityFor(
+            return maskSubmissionView(submitted, policy.isResultHiddenFor(
                     submitted.submittedAt() == null ? null : submitted.submittedAt().toString()));
         }
 
@@ -946,7 +950,7 @@ public class SubmissionService {
         List<SubmissionEntity> entities = submissionMapper.selectList(w);
         // 4. 批量构建视图 + JOIN 题目 title / difficulty(单次 IN 查替代 N+1 或前端全量 problems)
         List<SubmissionView> items = SubmissionView.fromBatch(entities, problemMapper).stream()
-                .map(item -> maskSubmissionView(item, resultVisibilityOf(userId, item)))
+                .map(item -> maskSubmissionView(item, resultHiddenOf(userId, item)))
                 .toList();
         // 5. 批量 JOIN 用户表填充提交者显示名/头像（提交中心与课程作业提交列表共用此入口）
         items = fillSubmitters(items);
@@ -1026,7 +1030,7 @@ public class SubmissionService {
                 .last("LIMIT " + safePageSize + " OFFSET " + ((safePageNo - 1L) * safePageSize));
         List<SubmissionEntity> entities = submissionMapper.selectList(query);
         List<SubmissionView> items = SubmissionView.fromBatch(entities, problemMapper).stream()
-                .map(item -> redactContestListing(maskSubmissionView(item, resultVisibilityOf(userId, item))))
+                .map(item -> redactContestListing(maskSubmissionView(item, resultHiddenOf(userId, item))))
                 .toList();
         return java.util.Map.of("items", items, "total", total, "pageNo", safePageNo, "pageSize", safePageSize);
     }
@@ -1063,7 +1067,7 @@ public class SubmissionService {
                 .last("LIMIT " + safePageSize + " OFFSET " + ((safePageNo - 1L) * safePageSize));
         List<SubmissionEntity> entities = submissionMapper.selectList(query);
         List<SubmissionView> items = SubmissionView.fromBatch(entities, problemMapper).stream()
-                .map(item -> redactContestListing(maskSubmissionView(item, resultVisibilityOf(userId, item))))
+                .map(item -> redactContestListing(maskSubmissionView(item, resultHiddenOf(userId, item))))
                 .toList();
         return java.util.Map.of("items", items, "total", total, "pageNo", safePageNo, "pageSize", safePageSize);
     }
@@ -1362,7 +1366,7 @@ public class SubmissionService {
         SubmissionEntity e = submissionMapper.selectById(id);
         if (e == null) throw ApiException.notFound("提交不存在");
         ensureReadable(userId, canManageAll, e);
-        return maskSubmissionView(SubmissionView.from(e), resultVisibilityOf(userId, e));
+        return maskSubmissionView(SubmissionView.from(e), resultHiddenOf(userId, e));
     }
 
     public String getCode(Long userId, boolean canManageAll, String id) {
@@ -1400,27 +1404,17 @@ public class SubmissionService {
         }
     }
 
-    private String resultVisibilityOf(Long userId, SubmissionView view) {
+    private boolean resultHiddenOf(Long userId, SubmissionView view) {
         Integer problemId = parseNullableInt(view.problemId());
-        if (problemId == null) return "full";
-        return resultVisibilityOf(userId, problemId, view.contextType(), view.contextId(),
+        if (problemId == null) return false;
+        return resultHiddenPolicy.isHidden(userId, problemId, view.contextType(), view.contextId(),
                 view.submittedAt() == null ? null : view.submittedAt().toString());
     }
 
-    private String resultVisibilityOf(Long userId, SubmissionEntity entity) {
-        if (entity.getProblemId() == null) return "full";
-        return resultVisibilityOf(userId, entity.getProblemId(), entity.getContextType(), entity.getContextId(),
+    private boolean resultHiddenOf(Long userId, SubmissionEntity entity) {
+        if (entity.getProblemId() == null) return false;
+        return resultHiddenPolicy.isHidden(userId, entity.getProblemId(), entity.getContextType(), entity.getContextId(),
                 entity.getSubmittedAt() == null ? null : entity.getSubmittedAt().toString());
-    }
-
-    private String resultVisibilityOf(Long userId, Integer problemId, String contextType, String contextId, String submittedAt) {
-        if (contextType == null || contextType.isBlank()) return "full";
-        try {
-            return contextResolver.resolveForSolve(userId, problemId, contextType, contextId).getPolicy()
-                    .resultVisibilityFor(submittedAt);
-        } catch (Exception ignored) {
-            return "submitted";
-        }
     }
 
     /** 批量 JOIN 用户表填充提交者显示名与头像（单次 IN 查；realName→handle→username→userId 兜底） */
@@ -1448,24 +1442,17 @@ public class SubmissionService {
         return null;
     }
 
-    private SubmissionView maskSubmissionView(SubmissionView view, String resultVisibility) {
+    private SubmissionView maskSubmissionView(SubmissionView view, boolean resultHidden) {
         if (view == null) return null;
-        String visibility = resultVisibility == null ? "full" : resultVisibility;
-        return switch (visibility) {
-            case "submitted" -> new SubmissionView(
+        if (resultHidden) {
+            return new SubmissionView(
                     view.id(), view.userId(), view.problemId(), view.problemTitle(), view.problemDifficulty(),
                     view.contextType(), view.contextId(), view.language(), view.code(),
                     "SUBMITTED", null, null, null, List.of(), view.submittedAt(), null, null, null,
                     null, null, null
             );
-            case "summary" -> new SubmissionView(
-                    view.id(), view.userId(), view.problemId(), view.problemTitle(), view.problemDifficulty(),
-                    view.contextType(), view.contextId(), view.language(), view.code(),
-                    view.verdict(), view.score(), view.timeMs(), view.memoryKb(), List.of(), view.submittedAt(), null, view.judgeStatus(), view.judgedAt(),
-                    null, null, null
-            );
-            default -> view;
-        };
+        }
+        return view;
     }
 
     private SubmissionView redactContestListing(SubmissionView view) {
@@ -1494,10 +1481,13 @@ public class SubmissionService {
     }
 
     private void applyContestSubmissionKind(SubmissionEntity submission, String contextType, ContextPolicy policy) {
+        // practice 追加（docs/23）：练习场提交需 contestRunKind/contestScoreEligible 以区分
+        // 管理员 admin_test 验题提交（不计进度）；仅扩充允许的 contextType，不影响既有行为。
         if (!"contest".equalsIgnoreCase(contextType)
                 && !"homework".equalsIgnoreCase(contextType)
-                && !"exam".equalsIgnoreCase(contextType)) return;
-        // 比赛与作业/考试提交都计入榜单（作业/考试由 course 模块按 assignmentId→activityId 归集）
+                && !"exam".equalsIgnoreCase(contextType)
+                && !"practice".equalsIgnoreCase(contextType)) return;
+        // 比赛/作业/考试/练习场提交都计入各自榜单/进度（练习场由 practice 模块按 contextId 归集）
         submission.setContestRunKind(policy == null || policy.getContestRunKind() == null ? "official" : policy.getContestRunKind());
         submission.setContestScoreEligible(policy == null || policy.getContestRunKind() == null ? true : policy.isContestScoreEligible());
     }
