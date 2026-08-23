@@ -393,7 +393,8 @@ export function PracticeDetailPage({ user, toast, practiceId }: { user: User | n
             ) : null}
           </div>
           <h1>{practice.title}</h1>
-          <p className="muted">{practice.tagline || practice.description || '暂无简介'} · {practice.problemCount ?? practice.problems?.length ?? 0} 题{practice.difficultyHint?.text ? ` · ${practice.difficultyHint.text}` : ''}{practice.startAt && practice.endAt ? ` · ${formatContestPeriod(practice.startAt, practice.endAt)}` : ''}</p>
+          {practice.tagline ? <p className="muted">{practice.tagline}</p> : null}
+          <p className="muted">{practice.problemCount ?? practice.problems?.length ?? 0} 题{practice.difficultyHint?.text ? ` · ${practice.difficultyHint.text}` : ''}{practice.startAt && practice.endAt ? ` · ${formatContestPeriod(practice.startAt, practice.endAt)}` : ''}</p>
           <div className="hero-actions">
             {firstProblem ? (
               loggedIn && practice.joined === false && practice.visibility !== 'private' && !canManage ? (
