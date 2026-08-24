@@ -187,7 +187,7 @@ export function PracticeListPage({ user, toast }: { user: User | null; toast: To
                       ? <span className="pr-prog-tag done">已完成</span>
                       : solved > 0
                         ? <span className="pr-prog-tag">进行中 {percent}%</span>
-                        : <span className="pr-prog-tag todo">未开始</span>
+                        : <span className="pr-prog-tag todo">未做题</span>
                   ) : null}
                 </div>
                 {p.tagline ? <p className="pr-desc">{p.tagline}</p> : null}

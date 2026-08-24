@@ -319,12 +319,14 @@ public class PracticeCollectionService {
     /** 合集内练习（按 sort_order 有序）→ 有效 + 当前用户可见过滤 → 练习卡片（口径复用练习列表） */
     private List<PracticeListItemView> visiblePractices(Long userId, boolean canManageAll, List<String> practiceIds) {
         if (practiceIds.isEmpty()) return List.of();
-        List<String> visibleIds = contestMapper.selectList(Wrappers.lambdaQuery(ContestEntity.class)
+        Set<String> visibleIds = contestMapper.selectList(Wrappers.lambdaQuery(ContestEntity.class)
                         .eq(ContestEntity::getOrigin, ORIGIN)
                         .in(ContestEntity::getId, practiceIds))
                 .stream().filter(e -> isPracticeVisible(userId, canManageAll, e))
-                .map(ContestEntity::getId).toList();
-        return practiceService.listByIds(userId, canManageAll, visibleIds);
+                .map(ContestEntity::getId).collect(Collectors.toSet());
+        // 保持合集编排顺序：IN 查询不保证顺序，以 sort_order 有序的 practiceIds 为基准过滤
+        List<String> ordered = practiceIds.stream().filter(visibleIds::contains).toList();
+        return practiceService.listByIds(userId, canManageAll, ordered);
     }
 
     /** 壳语义：练习可见性独立于合集（!private 可见；private 仅创建者/超管可见） */

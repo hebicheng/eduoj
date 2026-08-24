@@ -1147,6 +1147,10 @@ span.identity-pill{cursor:default;background:#f7f8fa;border-color:var(--border);
 /* 练习表格：宽容器占满、窄容器按内容宽横向滚动（桌面/移动一致） */
 .practice-tbl{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
 .practice-tbl .table{width:100%;min-width:max-content}
+/* 合集练习配置拖拽排序：目标行高亮 + 插入线 */
+.practice-tbl .table tr[draggable="true"]{cursor:grab}
+.practice-tbl .table tr.drag-over{box-shadow:inset 0 2px 0 var(--brand);background:rgba(74,99,240,.06)}
+.practice-tbl .table tr.drag-over td:first-child{border-radius:6px}
 /* 练习提交记录（复用共享 SubmissionTable）：表格不压缩，靠容器横向滚动 */
 .practice-submissions .sub-table-scroller .sub-table{min-width:max-content}
 /* 已登录未参加标志（列表进度环 / 总览进度卡共用）：浅灰小胶囊，不突兀 */

@@ -108,8 +108,20 @@ function RoleMultiSelect({ value, onChange }: { value: Role[]; onChange: (roles:
   );
 }
 
-const fmtDate = (iso?: string) => (iso ? iso.slice(0, 10) : '-');
-const fmtDateTime = (iso?: string) => (iso ? iso.slice(0, 16).replace('T', ' ') : '-');
+const pad2 = (n: number) => String(n).padStart(2, '0');
+/** 时间戳转浏览器本地时区显示（后端返回 UTC ISO，不能原样截取） */
+const fmtDate = (iso?: string) => {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+};
+const fmtDateTime = (iso?: string) => {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 16).replace('T', ' ');
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
 
 /** 表头列名 → 内部字段名（大小写别名兼容，旧「学号/工号」等写法） */
 const IMPORT_COL_ALIAS: Record<string, string> = {

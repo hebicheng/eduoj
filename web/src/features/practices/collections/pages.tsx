@@ -140,7 +140,7 @@ function CollectionPracticeRow({ p, index, last, loggedIn, toast }: { p: Practic
                 ? <span className="pr-prog-tag done">已完成</span>
                 : started
                   ? <span className="pr-prog-tag">进行中 {percent}%</span>
-                  : <span className="pr-prog-tag todo">未开始</span>
+                  : <span className="pr-prog-tag todo">未做题</span>
             ) : null}
           </div>
           {p.tagline ? <p className="pr-desc">{p.tagline}</p> : null}
@@ -263,7 +263,7 @@ export function PracticeCollectionDetailPage({ user, toast, collectionId }: { us
             ) : totalCount > 0 ? (
               <b>{done ? '已完成' : `${percent}%`}<small> · {collection.solved ?? 0}/{totalCount}</small></b>
             ) : (
-              <b className="cs-hint">未开始</b>
+              <b className="cs-hint">未做题</b>
             )}
           </span>
           {loggedIn && totalCount > 0 ? (

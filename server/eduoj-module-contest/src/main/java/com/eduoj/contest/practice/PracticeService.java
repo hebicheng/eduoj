@@ -682,7 +682,11 @@ public class PracticeService {
         List<ContestEntity> entities = contestMapper.selectList(Wrappers.lambdaQuery(ContestEntity.class)
                 .eq(ContestEntity::getOrigin, ORIGIN)
                 .in(ContestEntity::getId, ids));
-        return toListItems(entities, userId, canManageAll);
+        List<PracticeListItemView> views = toListItems(entities, userId, canManageAll);
+        // IN 查询不保证返回顺序，按传入 ids 重排（合集编排顺序 / 收藏时间倒序等）
+        Map<String, PracticeListItemView> byId = views.stream()
+                .collect(Collectors.toMap(PracticeListItemView::getId, Function.identity(), (a, b) -> a));
+        return ids.stream().map(byId::get).filter(Objects::nonNull).toList();
     }
 
     // ── 我的进度 ──

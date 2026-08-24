@@ -371,6 +371,8 @@ function CollectionItemsEditor({
   const [libPage, setLibPage] = useState(1);
   const [libKeyword, setLibKeyword] = useState('');
   const [working, setWorking] = useState<string | null>(null);
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [overIdx, setOverIdx] = useState<number | null>(null);
   const PAGE_SIZE = 8;
 
   const loadLibrary = () => {
@@ -430,6 +432,27 @@ function CollectionItemsEditor({
     }
   };
 
+  // 拖拽排序：原生 HTML5 DnD，drop 时按目标位置插入并持久化
+  const drop = async (target: number) => {
+    if (dragIdx === null || working) { setDragIdx(null); setOverIdx(null); return; }
+    const from = dragIdx;
+    setDragIdx(null);
+    setOverIdx(null);
+    if (from === target) return;
+    const next = [...practices];
+    const [moved] = next.splice(from, 1);
+    next.splice(target, 0, moved);
+    setWorking(moved.id);
+    try {
+      const saved = await api.reorderPracticeCollectionPractices(collection.id, next.map((p) => p.id));
+      onChange(saved);
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : String(e));
+    } finally {
+      setWorking(null);
+    }
+  };
+
   return (
     <div className="flex col gap-16">
       <Card>
@@ -459,7 +482,20 @@ function CollectionItemsEditor({
                 {practices.map((p, idx) => {
                   const meta = practiceStatusMeta(p.status);
                   return (
-                    <tr key={p.id}>
+                    <tr
+                      key={p.id}
+                      draggable={!working}
+                      onDragStart={(e) => {
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', p.id);
+                        setDragIdx(idx);
+                      }}
+                      onDragOver={(e) => { e.preventDefault(); setOverIdx(idx); }}
+                      onDrop={(e) => { e.preventDefault(); void drop(idx); }}
+                      onDragEnd={() => { setDragIdx(null); setOverIdx(null); }}
+                      className={dragIdx !== null && overIdx === idx && dragIdx !== idx ? 'drag-over' : ''}
+                      title={working ? undefined : '拖拽调整排序'}
+                    >
                       <td>
                         <div className="row-actions" style={{ justifyContent: 'flex-start' }}>
                           <GripVertical size={14} className="muted" />

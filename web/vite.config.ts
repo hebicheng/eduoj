@@ -48,6 +48,8 @@ export default defineConfig({
       '/api/practices': { target: 'http://localhost:8081', changeOrigin: true },
       // 练习合集模块:后端已就绪(docs/24),与练习模块同源,MSW 无 handler,加代理即走真实后端。
       '/api/practice-collections': { target: 'http://localhost:8081', changeOrigin: true },
+      // 旧教师作业页:MSW 关闭后直连真实后端（待批次 7 删 demo 页后随 handlers 一并清理）
+      '/api/homeworks': { target: 'http://localhost:8081', changeOrigin: true },
     },
   },
 });
