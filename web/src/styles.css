@@ -1154,14 +1154,7 @@ span.identity-pill{cursor:default;background:#f7f8fa;border-color:var(--border);
 /* 管理员验题模式：品牌色浅底，区别于普通"未参加" */
 .pr-join-tag.mgr{color:var(--brand-ink);background:var(--brand-soft);border-color:var(--brand-soft-2)}
 
-/* 练习列表手机适配：搜索/难度/进度筛选强制一行；卡片转纵向 */
-@media (max-width:768px){
-  .sec-h.practice-toolbar{flex-wrap:nowrap}
-  .sec-h.practice-toolbar > span:first-child{display:none}
-  .sec-h.practice-toolbar .searchbox{display:flex;flex:1 1 auto;min-width:80px;width:auto}
-  .sec-h.practice-toolbar .searchbox .sb-input,.sec-h.practice-toolbar .searchbox input{min-width:0;flex:1}
-  .sec-h.practice-toolbar .filter-select{flex:0 0 auto;width:auto}
-}
+/* 练习列表手机适配：卡片转纵向 */
 @media (max-width:640px){
   .practice-row{flex-direction:column;align-items:stretch;gap:14px;padding:14px 16px}
   .pr-top{flex-wrap:wrap}
@@ -1476,6 +1469,13 @@ span.identity-pill{cursor:default;background:#f7f8fa;border-color:var(--border);
 .course-hero .hero-main p{color:var(--ink-2);max-width:560px}
 .course-hero .hero-actions{display:flex;gap:10px;margin-top:16px}
 .course-hero .hero-stats{display:flex;gap:14px}
+/* 合集详情 hero（对齐课程布局）：封面固定高度，右侧信息纵向铺满对齐，meta 行填充右侧空白 */
+.course-hero.collection-hero{padding:24px;gap:22px}
+.course-hero.collection-hero .hero-cover{width:280px;height:160px;aspect-ratio:auto}
+.course-hero.collection-hero .hero-main{display:flex;flex-direction:column;justify-content:center;gap:5px}
+.course-hero.collection-hero .hero-main h1{margin:4px 0 2px}
+.course-hero.collection-hero .hero-main .collection-hero-meta{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;margin:2px 0 4px}
+.course-hero.collection-hero .hero-actions{margin-top:10px}
 .course-hero .stat{background:#fff;border:1px solid var(--border);border-radius:12px;padding:14px 16px;min-width:130px}
 .course-hero .stat .top{display:flex;align-items:center;gap:8px;color:var(--ink-2);font-size:12.5px;font-weight:600}
 .course-hero .stat .top .ico{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:var(--brand-soft);color:var(--brand)}
@@ -1495,6 +1495,7 @@ span.identity-pill{cursor:default;background:#f7f8fa;border-color:var(--border);
   .course-hero{flex-wrap:wrap}
   .course-hero .hero-main{flex:1 1 100%}
   .course-hero .hero-stats{flex-wrap:wrap}
+  .course-hero.collection-hero .hero-cover{width:100%;height:auto;aspect-ratio:16/9}
   .course-grid{grid-template-columns:1fr}
 }
 
@@ -3050,6 +3051,105 @@ body.has-modal .contest-manage-table .row-actions .btn:active{
   .act-hero-cta{justify-content:center}
   .act-hero-title{font-size:22px;white-space:normal}
   .act-hero-nav{display:none}
+}
+
+/* ===== 练习合集（docs/24）===== */
+
+/* 模式 tab（练习/合集）：极简下划线（docs/24 §7.1 方案 C），底线仅覆盖 tab 区域，不延长到整行 */
+.mode-head{display:flex;align-items:center;gap:14px;margin-bottom:16px;flex-wrap:wrap}
+/* 筛选器放入标题行（title 行右对齐）时允许换行 */
+.page-head.filter-in-head{flex-wrap:wrap}
+.mode-tabs{display:flex;gap:2px;border-bottom:1px solid var(--line)}
+.mode-tab{display:inline-flex;align-items:center;gap:7px;padding:10px 14px 11px;border:none;background:transparent;cursor:pointer;font:inherit;color:#5f646f;transition:.15s;border-bottom:2px solid transparent;margin-bottom:-2px;white-space:nowrap}
+.mode-tab:hover{color:var(--ink)}
+.mode-tab.active{color:#2d3df0;border-bottom-color:#4a63f0}
+.mode-ic{display:inline-grid;place-items:center;color:inherit;flex:none}
+.mode-ic svg{width:15px;height:15px}
+.mode-t{font-size:13px;font-weight:650}
+.mode-cnt{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 6px;border-radius:999px;font-size:11px;font-weight:700;line-height:1;background:#e6e8ee;color:#5f646f}
+.mode-tab.active .mode-cnt{background:rgba(74,99,240,.12);color:#4a63f0}
+
+/* 合集卡片（课程卡片骨架 + 完成度进度条 + 聚合统计） */
+.collection-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.collection-card{position:relative;display:flex;flex-direction:column;align-items:stretch;text-align:left;width:100%;background:#fff;border:1px solid var(--border);border-radius:14px;overflow:hidden;transition:.15s;box-shadow:var(--shadow-sm);cursor:pointer}
+.collection-card:hover{border-color:var(--brand);box-shadow:var(--shadow-md);transform:translateY(-2px)}
+.collection-card .cc-cover{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;background:var(--panel-2);flex:none}
+.collection-card .cc-cover.placeholder{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;padding:0 20px;text-align:center;line-height:1.5;background:linear-gradient(135deg,#4a63f0 0%,#6d72ff 55%,#8b96f5 100%)}
+.collection-card .cc-cover.placeholder::before{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.2) 1px,transparent 1px);background-size:16px 16px;pointer-events:none}
+.collection-card .cc-cover.placeholder .ph-dot{position:absolute;right:-28px;top:-40px;width:140px;height:140px;border-radius:50%;background:rgba(255,255,255,.12);pointer-events:none}
+.collection-card .cc-cover.placeholder .ph-text{position:relative;z-index:1;font-size:18px;font-weight:700;color:#fff;text-shadow:0 1px 4px rgba(20,25,45,.18)}
+.collection-card .cc-vis{position:absolute;top:10px;right:10px;z-index:2;display:inline-flex;align-items:center;gap:5px;background:rgba(255,255,255,.88);border-radius:999px;padding:3px 10px;font-size:12px;font-weight:650;color:#185fa5}
+.collection-card .cc-vis svg{width:12px;height:12px}
+.collection-card .cc-vis.private{background:rgba(20,24,40,.62);color:#fff}
+.collection-card .cc-body{padding:14px 16px;display:flex;flex-direction:column;gap:7px;flex:1;min-width:0;width:100%}
+.collection-card .cc-title-row{display:flex;align-items:center;gap:9px;min-width:0}
+.collection-card .cc-title-row .bar{width:4px;height:17px;border-radius:2px;background:linear-gradient(180deg,#6d72ff,#4b4fd6);flex:none}
+.collection-card .cc-title-row h3{font-size:16px;font-weight:750;margin:0;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.collection-card .cc-meta{font-size:12px;color:var(--ink-2)}
+.collection-card .cc-desc{color:var(--ink-3);font-size:13px;line-height:1.6;min-height:38px;margin:0}
+.collection-card .cc-progress{margin-top:auto}
+.collection-card .cc-progress-hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.collection-card .cc-progress-hd>span:first-child{font-size:12px;color:var(--ink-2)}
+.collection-card .cc-progress-hd>span:last-child{font-size:12px;font-weight:700;color:#4a63f0}
+.collection-card .cc-progress-hd>span:last-child.done{color:#0f8f7c}
+.collection-card .cc-bar{height:6px;border-radius:999px;background:var(--panel-2);overflow:hidden}
+.collection-card .cc-bar-fill{height:100%;border-radius:999px;background:linear-gradient(90deg,#4a63f0,#6d72ff);transition:width .3s}
+.collection-card .cc-foot{display:flex;align-items:center;gap:12px;padding-top:11px;margin-top:2px;flex-wrap:wrap}
+.collection-card .cc-solved{font-size:12px;color:var(--ink-2)}
+.collection-card .cc-users{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--ink-3)}
+.collection-card .cc-users svg{width:13px;height:13px}
+/* 管理端卡片 */
+.collection-card.admin{cursor:default}
+.collection-card.admin .cc-admin-meta{display:flex;align-items:center;gap:14px;font-size:12px;color:var(--ink-2);min-width:0;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:10px;margin-top:auto}
+.collection-card.admin .row-actions{margin-top:8px;justify-content:flex-end}
+
+/* 合集详情：course-hero（左封面 + 右信息）+ KPI 统计条 + 练习列表 */
+.collection-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:16px 0 20px}
+.collection-stats .cs-stat{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px 18px;min-width:0}
+.collection-stats .cs-ico{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;background:var(--panel-2);color:var(--ink-3);flex:none}
+.collection-stats .cs-ico.on{background:rgba(74,99,240,.1);color:#4a63f0}
+.collection-stats .cs-stat>span:last-child{display:grid;gap:1px;min-width:0}
+.collection-stats .cs-stat i{font-style:normal;font-size:12px;color:var(--ink-2)}
+.collection-stats .cs-stat b{font-size:19px;font-weight:700}
+.collection-stats .cs-stat b small{font-size:12px;font-weight:400;color:var(--ink-3)}
+.collection-stats .cs-progress-cell{flex:1}
+.collection-stats .cs-hint{font-size:13px;color:var(--ink-3);font-weight:500}
+.collection-stats .cs-minibar{flex:1 1 auto;min-width:80px;max-width:160px;height:6px;border-radius:999px;background:var(--panel-2);overflow:hidden}
+.collection-stats .cs-minibar span{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#4a63f0,#6d72ff)}
+/* 管理端合集网格在列表 Card 内的留白（.card 本身无 padding） */
+.card-list-card .collection-grid{padding:16px}
+.collection-list-head{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.collection-list-head>span:first-child{font-size:13px;font-weight:700}
+.collection-list-head .sp{flex:1}
+
+/* 合集详情练习时间线（docs/24 §7.4）：左节点列（完成态圆点）+ 右练习卡 */
+.collection-timeline{display:flex;flex-direction:column}
+.tl-item{display:flex;align-items:stretch;gap:12px}
+.tl-node{width:40px;flex:none;display:flex;flex-direction:column;align-items:center}
+.tl-node .tl-line{width:2px;background:#d3d7e2}
+.tl-node .tl-line.top{height:14px;margin-bottom:4px;flex:none}
+.tl-node .tl-line.bottom{flex:1;min-height:8px;margin-top:4px}
+.tl-node .tl-gap{width:2px;height:14px;flex:none}
+.tl-dot{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;color:#8a8f9c;background:#fff;border:2px solid #b9bfcc;flex:none;z-index:1}
+.tl-node.active .tl-dot{background:linear-gradient(135deg,#4a63f0,#6d72ff);border-color:transparent;color:#fff}
+.tl-node.done .tl-dot{background:#14b8a6;border-color:transparent;color:#fff}
+.tl-card{flex:1;min-width:0;display:flex;align-items:center;gap:14px;cursor:pointer;transition:.15s;margin-bottom:14px;padding:16px 18px;background:#fff;border:1px solid var(--border);border-radius:14px;box-shadow:0 1px 3px rgba(16,22,40,.05)}
+.tl-card:hover{border-color:var(--brand);box-shadow:var(--shadow-md)}
+.tl-card .pr-main{flex:1;min-width:0}
+.tl-card .pr-side{flex:none}
+@media (max-width:640px){
+  .tl-node{width:30px}
+  .tl-dot{width:22px;height:22px;font-size:11px}
+  .tl-card{align-items:stretch;flex-direction:column;gap:12px}
+}
+
+@media (max-width:980px){
+  .collection-grid{grid-template-columns:1fr 1fr}
+  .collection-stats{grid-template-columns:1fr 1fr}
+}
+@media (max-width:640px){
+  .collection-grid{grid-template-columns:1fr}
+  .collection-stats{grid-template-columns:1fr}
 }
 
 

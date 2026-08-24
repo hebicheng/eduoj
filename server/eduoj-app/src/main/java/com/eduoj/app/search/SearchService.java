@@ -1,6 +1,9 @@
 package com.eduoj.app.search;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.eduoj.contest.collection.PracticeCollectionEntity;
+import com.eduoj.contest.collection.PracticeCollectionService;
+import com.eduoj.contest.mapper.PracticeCollectionMapper;
 import com.eduoj.contest.entity.ContestEntity;
 import com.eduoj.contest.entity.ContestRegistrationEntity;
 import com.eduoj.contest.mapper.ContestMapper;
@@ -41,12 +44,15 @@ public class SearchService {
     private final AnnouncementMapper announcementMapper;
     private final TagMapper tagMapper;
     private final ContestRegistrationMapper registrationMapper;
+    private final PracticeCollectionMapper collectionMapper;
+    private final PracticeCollectionService collectionService;
 
     public Map<String, Object> search(Long userId, boolean canManageAll, String q, int limit) {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("problems", searchProblems(userId, canManageAll, q, limit));
         result.put("contests", searchContests(userId, canManageAll, q, limit));
         result.put("practices", searchPractices(userId, canManageAll, q, limit));
+        result.put("collections", searchCollections(userId, canManageAll, q, limit));
         result.put("courses", searchCourses(userId, canManageAll, q, limit));
         result.put("users", searchUsers(q, limit));
         result.put("announcements", searchAnnouncements(userId, q, limit));
@@ -119,6 +125,23 @@ public class SearchService {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", c.getId());
             m.put("title", c.getTitle());
+            rows.add(m);
+        }
+        return rows;
+    }
+
+    // ── 练习合集（docs/24）：public + published；name/brief 匹配；统计按当前用户可见练习聚合 ──
+
+    private List<Map<String, Object>> searchCollections(Long userId, boolean canManageAll, String q, int limit) {
+        LambdaQueryWrapper<PracticeCollectionEntity> w = new LambdaQueryWrapper<PracticeCollectionEntity>()
+                .eq(PracticeCollectionEntity::getVisibility, "public")
+                .eq(PracticeCollectionEntity::getStatus, "published")
+                .and(x -> x.apply("name ILIKE {0}", "%" + q + "%")
+                        .or().apply("brief ILIKE {0}", "%" + q + "%"))
+                .last("limit " + limit);
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (PracticeCollectionEntity c : collectionMapper.selectList(w)) {
+            Map<String, Object> m = collectionService.searchSummary(userId, canManageAll, String.valueOf(c.getId()));
             rows.add(m);
         }
         return rows;

@@ -1027,6 +1027,36 @@ export interface ApiErrorBody {
   details?: Record<string, unknown>;
 }
 
+// ───────── 练习合集（docs/24：练习的引用容器"壳"，统计口径复用练习，不新增判题上下文）─────────
+export interface PracticeCollectionListItem {
+  id: string;
+  name: string;
+  brief?: string | null;
+  coverUrl?: string | null;
+  /** 合集壳可见性（只决定合集本身对谁可见，不改变其中练习的可见性） */
+  visibility: 'public' | 'private';
+  status: 'published' | 'archived';
+  /** 合集内当前用户可见的有效练习数（已删除练习不计入） */
+  practiceCount: number;
+  /** 题目数 = Σ 各练习题目数（只统计当前用户可见练习） */
+  problemCount: number;
+  /** 参与人次 = Σ 各练习 participants */
+  participants: number;
+  /** 我的进度：已解/总题 */
+  solved?: number | null;
+  total?: number | null;
+  canManage?: boolean;
+  favorited?: boolean;
+  ownerName?: string | null;
+  createdAt?: string;
+}
+
+export interface PracticeCollection extends PracticeCollectionListItem {
+  description?: string | null;
+  /** 合集内当前用户可见的练习（卡片口径与练习列表一致） */
+  practices: PracticeListItem[];
+}
+
 export interface ApiEnvelope<T = unknown, M = Record<string, unknown>> {
   data: T;
   meta?: M;
@@ -1600,11 +1630,11 @@ export interface RankingBoard {
 }
 
 /** 收藏目标类型 */
-export type FavoriteTargetType = 'problem' | 'course' | 'contest' | 'practice';
+export type FavoriteTargetType = 'problem' | 'course' | 'contest' | 'practice' | 'practice_collection';
 
 /** 我的收藏分页结果（items 为目标对象视图，按收藏时间倒序） */
 export interface FavoritePageResult {
-  items: Problem[] | Contest[] | Course[];
+  items: Problem[] | Contest[] | Course[] | PracticeListItem[] | PracticeCollectionListItem[];
   total: number;
   pageNo: number;
   pageSize: number;

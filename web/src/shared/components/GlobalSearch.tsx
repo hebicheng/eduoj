@@ -1,15 +1,16 @@
-import { BookOpen, Loader2, Megaphone, Search, Tag as TagIcon, Target, Trophy, UserRound } from 'lucide-react';
+import { BookOpen, FolderKanban, Loader2, Megaphone, Search, Tag as TagIcon, Target, Trophy, UserRound } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, type GlobalSearchResult } from '../api';
 import { navigate } from '../lib/router';
 import type { User } from '../types';
 
-type GroupKey = 'problems' | 'contests' | 'practices' | 'courses' | 'users' | 'announcements' | 'tags';
+type GroupKey = 'problems' | 'contests' | 'practices' | 'collections' | 'courses' | 'users' | 'announcements' | 'tags';
 
 const GROUP_META: Array<{ key: GroupKey; label: string; icon: React.ReactNode }> = [
   { key: 'problems', label: '题目', icon: <BookOpen /> },
   { key: 'contests', label: '比赛', icon: <Trophy /> },
   { key: 'practices', label: '练习', icon: <Target /> },
+  { key: 'collections', label: '合集', icon: <FolderKanban /> },
   { key: 'courses', label: '课程', icon: <Megaphone /> },
   { key: 'users', label: '用户', icon: <UserRound /> },
   { key: 'announcements', label: '公告', icon: <Megaphone /> },
@@ -24,7 +25,7 @@ interface Row {
   href: string;
 }
 
-const EMPTY: GlobalSearchResult = { problems: [], contests: [], practices: [], courses: [], users: [], announcements: [], tags: [] };
+const EMPTY: GlobalSearchResult = { problems: [], contests: [], practices: [], collections: [], courses: [], users: [], announcements: [], tags: [] };
 
 /** 匹配片段高亮（大小写不敏感，仅首个匹配） */
 function highlight(text: string, q: string) {
@@ -71,6 +72,7 @@ export function GlobalSearch({ user }: { user: User | null }) {
     d.problems.forEach((p) => push('problems', String(p.id), p.title, p.difficulty ? `难度 ${p.difficulty}` : undefined, `/problems/${p.id}`));
     d.contests.forEach((c) => push('contests', c.id, c.title, c.format ? `${c.format} 赛制` : undefined, `/contests/${c.id}`));
     d.practices.forEach((p) => push('practices', p.id, p.title, undefined, `/practices/${p.id}`));
+    d.collections.forEach((c) => push('collections', c.id, c.name, `${c.practiceCount} 个练习 · ${c.problemCount} 题`, `/collections/${c.id}`));
     d.courses.forEach((c) => push('courses', c.id, c.name, undefined, user ? `/courses/${c.id}` : `/courses/browse?keyword=${encodeURIComponent(c.name)}`));
     d.users.forEach((u) => push('users', String(u.id), u.realName || u.username, u.className || u.role, `/profile?userId=${u.id}`));
     d.announcements.forEach((a) => push('announcements', String(a.id), a.title, `公告`, announceHref(a.scope, a.targetId)));
@@ -129,7 +131,7 @@ export function GlobalSearch({ user }: { user: User | null }) {
         <Search />
         <input
           ref={inputRef}
-          placeholder="搜索题目、比赛、练习、课程、用户、公告…"
+          placeholder="搜索题目、比赛、练习、合集、课程、用户、公告…"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onFocus={() => { if (debounced && rows.length) setOpen(true); }}

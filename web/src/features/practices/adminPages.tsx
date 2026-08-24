@@ -1,12 +1,12 @@
-import { CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, FilePlus2, GripVertical, History, Info, LibraryBig, ListPlus, Lock, Megaphone, Pencil, Plus, Save, SearchX, Settings, Target, Trash2, Trophy } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink, FilePlus2, GripVertical, History, LibraryBig, ListChecks, ListPlus, Lock, Megaphone, Pencil, Plus, Save, SearchX, Settings, Target, Trash2, Trophy } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../shared/api';
 import { forceNavigate, navigate } from '../../shared/lib/router';
 import { useLeaveGuard } from '../../shared/hooks/useLeaveGuard';
 import { AnnouncementManagePanel, type AnnouncementRow } from '../../shared/components/AnnouncementManagePanel';
-import { Badge, Button, Card, CardHeader, ConfirmDialog, DateTimePicker, Drawer, EmptyState, MarkdownToolbarEditor, Modal, Pagination, SearchBox, Switch, diffName, useSearchKeywordState } from '../../shared/ui';
-import { FilterSelect } from '../../shared/components/FilterSelect';
+import { Badge, Button, Card, CardHeader, ConfirmDialog, DateTimePicker, Drawer, EmptyState, MarkdownToolbarEditor, Modal, Pagination, SearchBox, Switch, useSearchKeywordState } from '../../shared/ui';
 import { CreateFirstCard } from '../../shared/components/CreateFirstCard';
+import { ModeTabs, type PracticeMode } from '../../shared/components/ModeTabs';
 import { problemHref } from '../problems/utils/routing';
 import { buildPracticeProblemCreatePath, buildPracticeProblemEditPath } from '../problems/editorRoutes';
 import { nextProblemLabel } from '../contests/edit/utils/draft';
@@ -21,6 +21,7 @@ export function PracticeAdminPage({ user, toast, superMode = false }: { user: Us
   const [items, setItems] = useState<PracticeListItem[]>([]);
   const [total, setTotal] = useState(0);
   const [counts, setCounts] = useState<Record<string, number>>({ all: 0, open: 0, notopen: 0 });
+  const [collectionTotal, setCollectionTotal] = useState<number | undefined>(undefined);
   const [page, setPage] = useState(1);
   const [pageSize] = useState(20);
   const [tab, setTab] = useState<'all' | 'open' | 'notopen'>('all');
@@ -44,6 +45,14 @@ export function PracticeAdminPage({ user, toast, superMode = false }: { user: Us
       .catch((e) => toast('error', `加载失败：${e instanceof Error ? e.message : String(e)}`));
   };
   useEffect(() => { refresh(); }, [user.id, superMode, tab, keyword, page]);
+
+  // 合集 tab 计数（docs/24：轻量只取 total）
+  useEffect(() => {
+    const ownerParam = superMode ? ({ scope: 'manage' } as const) : ({ owner: 'mine' } as const);
+    api.listPracticeCollections({ ...ownerParam, pageNo: 1, pageSize: 1 })
+      .then((res) => setCollectionTotal(res.total))
+      .catch(() => setCollectionTotal(undefined));
+  }, [user.id, superMode]);
 
   const remove = async () => {
     if (!deleteTarget) return;
@@ -72,33 +81,24 @@ export function PracticeAdminPage({ user, toast, superMode = false }: { user: Us
         ) : null}
       </div>
 
-      <div className="metric-grid">
-        <div className="metric">
-          <div className="label"><Target />练习</div>
-          <div className="value">{counts.all}</div>
-        </div>
-        <div className="metric">
-          <div className="label"><CheckCircle2 />开放中</div>
-          <div className="value">{counts.open}</div>
-        </div>
-        <div className="metric">
-          <div className="label"><Info />未开放</div>
-          <div className="value">{counts.notopen}</div>
-        </div>
-      </div>
-
-      <div className="toolbar contest-manage-toolbar">
+      <div className="mode-head">
+        <ModeTabs
+          mode="practices"
+          practiceCount={counts.all}
+          collectionCount={collectionTotal}
+          onChange={(m: PracticeMode) => navigate(m === 'practices' ? `${superMode ? '/super' : '/admin'}/practices` : `${superMode ? '/super' : '/admin'}/collections`)}
+        />
+        <div className="sp" />
+        <SearchBox value={keywordInput} onChange={setKeywordInput} onSearch={(kw) => { commitKeyword(kw); setPage(1); }} live placeholder="搜索练习…" />
         <div className="tabs contest-manage-tabs">
           <button className={tab === 'all' ? 'active' : ''} onClick={() => { setTab('all'); setPage(1); }}>全部<span className="cnt">{counts.all}</span></button>
           <button className={tab === 'open' ? 'active' : ''} onClick={() => { setTab('open'); setPage(1); }}>开放中<span className="cnt">{counts.open}</span></button>
           <button className={tab === 'notopen' ? 'active' : ''} onClick={() => { setTab('notopen'); setPage(1); }}>未开放<span className="cnt">{counts.notopen}</span></button>
         </div>
-        <div className="toolbar-right">
-          <SearchBox value={keywordInput} onChange={setKeywordInput} onSearch={(kw) => { commitKeyword(kw); setPage(1); }} live placeholder="搜索练习…" />
-        </div>
       </div>
 
       <Card className="card-list-card">
+        <CardHeader title="练习列表" icon={<ListChecks style={{ color: 'var(--brand)' }} />} />
         <div className="practice-tbl">
           <table className="table">
             <thead>
@@ -156,7 +156,7 @@ export function PracticeAdminPage({ user, toast, superMode = false }: { user: Us
         ) : null}
       </Card>
 
-      <Pagination page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} total={total} pageSize={pageSize} onChange={setPage} className="mt-24" />
+      <Pagination page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} total={total} pageSize={pageSize} onChange={setPage} />
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

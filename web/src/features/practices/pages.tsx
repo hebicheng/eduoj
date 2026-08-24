@@ -2,9 +2,10 @@ import { BarChart3, CheckCircle2, CircleDot, Clock, Flag, Globe, History, Layers
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
-import { Badge, Button, Card, CardHeader, EmptyState, Modal, Pagination, RichText, SearchBox, diffName, useSearchKeywordState } from '../../shared/ui';
+import { Badge, Button, Card, EmptyState, Modal, Pagination, RichText, SearchBox, diffName, useSearchKeywordState } from '../../shared/ui';
 import { FilterSelect } from '../../shared/components/FilterSelect';
 import { FavoriteButton } from '../../shared/components/FavoriteButton';
+import { ModeTabs, type PracticeMode } from '../../shared/components/ModeTabs';
 import { problemHref } from '../problems/utils/routing';
 import { formatContestPeriod } from '../contests/utils/contest';
 import { ResourceNotFound } from '../../shared/components/ResourceNotFound';
@@ -62,12 +63,20 @@ export function PracticeListPage({ user, toast }: { user: User | null; toast: To
   const [filter, setFilter] = useState<ListFilter>('all');
   const [difficulty, setDifficulty] = useState<'all' | 'easy' | 'mid' | 'hard'>('all');
   const [progressFilter, setProgressFilter] = useState<'all' | 'ongoing' | 'done'>('all');
+  const [collectionTotal, setCollectionTotal] = useState<number | undefined>(undefined);
   const [page, setPage] = useState(1);
   const [pageSize] = useState(12);
   const { inputValue: keywordInput, keyword, setInputValue: setKeywordInput, commitKeyword } = useSearchKeywordState();
   const loggedIn = Boolean(user && user.id !== '__guest__');
 
   useEffect(() => { setPage(1); }, [filter, keyword, difficulty, progressFilter]);
+
+  // 合集 tab 计数（docs/24：轻量只取 total）
+  useEffect(() => {
+    api.listPracticeCollections({ pageNo: 1, pageSize: 1 })
+      .then((res) => setCollectionTotal(res.total))
+      .catch(() => setCollectionTotal(undefined));
+  }, [user?.id]);
 
   useEffect(() => {
     api.listPractices({
@@ -105,14 +114,14 @@ export function PracticeListPage({ user, toast }: { user: User | null; toast: To
 
   return (
     <div>
-      <div className="page-head">
+      <div className="page-head filter-in-head">
         <div>
           <h2>练习</h2>
           <p>共 {total} 个练习 · 无时间限制，按通过题数查看练习进度</p>
         </div>
         <div className="sp" />
         <div className="segmented tab-hscroll">
-          {([['all', '全部'], ['mine', '我的练习'], ['favorite', '已收藏']] as Array<[ListFilter, string]>).map(([key, label]) => (
+          {([['all', '全部'], ...(loggedIn ? [['mine', '我的练习'] as [ListFilter, string]] : [])] as Array<[ListFilter, string]>).map(([key, label]) => (
             <button key={key} className={filter === key ? 'active' : ''} onClick={() => setFilter(key)}>
               {label}
             </button>
@@ -120,9 +129,14 @@ export function PracticeListPage({ user, toast }: { user: User | null; toast: To
         </div>
       </div>
 
-      <div className="sec-h mb-16 practice-toolbar">
-        <span>练习</span>
-        <span className="sp" />
+      <div className="mode-head">
+        <ModeTabs
+          mode="practices"
+          practiceCount={total}
+          collectionCount={collectionTotal}
+          onChange={(m: PracticeMode) => navigate(m === 'practices' ? '/practices' : '/collections')}
+        />
+        <div className="sp" />
         <SearchBox value={keywordInput} onChange={setKeywordInput} onSearch={(kw) => { commitKeyword(kw); setPage(1); }} live placeholder="搜索练习…" />
         <FilterSelect
           icon={<Layers />}
@@ -168,7 +182,7 @@ export function PracticeListPage({ user, toast }: { user: User | null; toast: To
                       {p.difficultyHint.text || diffName(p.difficultyHint.level === 1 ? 'easy' : p.difficultyHint.level === 2 ? 'mid' : 'hard')}
                     </span>
                   ) : null}
-                  {loggedIn && totalCount > 0 ? (
+                  {loggedIn ? (
                     solved >= totalCount && solved > 0
                       ? <span className="pr-prog-tag done">已完成</span>
                       : solved > 0
@@ -185,7 +199,7 @@ export function PracticeListPage({ user, toast }: { user: User | null; toast: To
                 </div>
               </div>
                 <div className="pr-side">
-                {loggedIn && totalCount > 0 ? (
+                {loggedIn ? (
                   <div className="pr-progress">
                     <div className="pr-progress-ring" style={{ ['--p' as never]: `${percent}%` }}>
                       <span>{percent}%</span>
@@ -211,7 +225,7 @@ export function PracticeListPage({ user, toast }: { user: User | null; toast: To
           icon={keyword || difficulty !== 'all' ? <SearchX /> : <Target />}
         />
       ) : null}
-      <Pagination page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} total={total} pageSize={pageSize} onChange={setPage} className="mt-24" />
+      <Pagination page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} total={total} pageSize={pageSize} onChange={setPage} />
     </div>
   );
 }
@@ -392,7 +406,10 @@ export function PracticeDetailPage({ user, toast, practiceId }: { user: User | n
               </span>
             ) : null}
           </div>
-          <h1>{practice.title}</h1>
+          <div className="flex items-center gap-8 wrap">
+            <h1>{practice.title}</h1>
+            <FavoriteButton type="practice" targetId={practice.id} favorited={Boolean(practice.favorited)} toast={toast} size={17} />
+          </div>
           {practice.tagline ? <p className="muted">{practice.tagline}</p> : null}
           <p className="muted">{practice.problemCount ?? practice.problems?.length ?? 0} 题{practice.difficultyHint?.text ? ` · ${practice.difficultyHint.text}` : ''}{practice.startAt && practice.endAt ? ` · ${formatContestPeriod(practice.startAt, practice.endAt)}` : ''}</p>
           <div className="hero-actions">
@@ -416,7 +433,6 @@ export function PracticeDetailPage({ user, toast, practiceId }: { user: User | n
                 </Button>
               ) : null
             ) : null}
-            <FavoriteButton type="practice" targetId={practice.id} favorited={Boolean(practice.favorited)} toast={toast} size={17} />
           </div>
         </div>
         <div className="hero-stats">

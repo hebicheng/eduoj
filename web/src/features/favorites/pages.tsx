@@ -1,4 +1,4 @@
-import { Bookmark, Calendar, Clock, GraduationCap, ListChecks, Play, Target, Trophy, Users } from 'lucide-react';
+import { Bookmark, Calendar, Clock, FolderKanban, GraduationCap, ListChecks, Play, Target, Trophy, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
@@ -6,7 +6,7 @@ import { problemCanonicalId, problemPublicCode } from '../../shared/lib/problemI
 import { Badge, Button, Card, CardHeader, diffName, EmptyState, Pagination } from '../../shared/ui';
 import { FavoriteButton } from '../../shared/components/FavoriteButton';
 import { formatContestPeriod, contestDuration } from '../contests/utils/contest';
-import type { Contest, Course, FavoriteTargetType, PracticeListItem, Problem, User } from '../../shared/types';
+import type { Contest, Course, FavoriteTargetType, PracticeCollectionListItem, PracticeListItem, Problem, User } from '../../shared/types';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
 
@@ -15,6 +15,7 @@ const TABS: Array<{ key: FavoriteTargetType; label: string; icon: React.ReactNod
   { key: 'course', label: '课程', icon: <GraduationCap /> },
   { key: 'contest', label: '比赛', icon: <Trophy /> },
   { key: 'practice', label: '练习', icon: <Target /> },
+  { key: 'practice_collection', label: '合集', icon: <FolderKanban /> },
 ];
 
 const CONTEST_STATUS_LABEL: Record<string, { label: string; tone: string }> = {
@@ -27,11 +28,11 @@ const CONTEST_STATUS_LABEL: Record<string, { label: string; tone: string }> = {
 /** 我的收藏：题目/课程/比赛 分 tab，前后端分页 */
 export function FavoritesPage({ user, toast }: { user: User; toast: ToastFn }) {
   const [tab, setTab] = useState<FavoriteTargetType>('problem');
-  const [items, setItems] = useState<Array<Problem | Course | Contest | PracticeListItem>>([]);
+  const [items, setItems] = useState<Array<Problem | Course | Contest | PracticeListItem | PracticeCollectionListItem>>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
-  const [counts, setCounts] = useState<Record<FavoriteTargetType, number>>({ problem: 0, course: 0, contest: 0, practice: 0 });
+  const [counts, setCounts] = useState<Record<FavoriteTargetType, number>>({ problem: 0, course: 0, contest: 0, practice: 0, practice_collection: 0 });
   const pageSize = 10;
 
   useEffect(() => { setPage(1); }, [tab]);
@@ -40,7 +41,7 @@ export function FavoritesPage({ user, toast }: { user: User; toast: ToastFn }) {
     setLoading(true);
     api.listFavorites(tab, { pageNo: page, pageSize })
       .then((res) => {
-        setItems((res.items ?? []) as Array<Problem | Course | Contest | PracticeListItem>);
+        setItems(res.items ?? []);
         setTotal(res.total ?? 0);
       })
       .catch(() => toast('error', '收藏加载失败'))
@@ -53,7 +54,7 @@ export function FavoritesPage({ user, toast }: { user: User; toast: ToastFn }) {
     api.favoriteCounts()
       .then((res) => {
         if (!alive) return;
-        setCounts({ problem: res.problem ?? 0, course: res.course ?? 0, contest: res.contest ?? 0, practice: res.practice ?? 0 });
+        setCounts({ problem: res.problem ?? 0, course: res.course ?? 0, contest: res.contest ?? 0, practice: res.practice ?? 0, practice_collection: res.practice_collection ?? 0 });
       })
       .catch(() => { /* 数量加载失败不阻塞页面 */ });
     return () => { alive = false; };
@@ -92,7 +93,7 @@ export function FavoritesPage({ user, toast }: { user: User; toast: ToastFn }) {
         <Card className="card-pad">
           <EmptyState
             title="暂无收藏"
-            detail={tab === 'problem' ? '在解题页点击收藏图标，把想做的题目收进来。' : tab === 'course' ? '在课程详情页或课程广场点击收藏图标。' : tab === 'contest' ? '在比赛列表点击收藏图标，关注感兴趣的比赛。' : '在练习列表或详情页点击收藏图标，收藏想练的题单。'}
+            detail={tab === 'problem' ? '在解题页点击收藏图标，把想做的题目收进来。' : tab === 'course' ? '在课程详情页或课程广场点击收藏图标。' : tab === 'contest' ? '在比赛列表点击收藏图标，关注感兴趣的比赛。' : tab === 'practice_collection' ? '在合集列表或详情页点击收藏图标，收藏想练的合集。' : '在练习列表或详情页点击收藏图标，收藏想练的题单。'}
             icon={<Bookmark />}
           />
         </Card>
@@ -193,6 +194,29 @@ export function FavoritesPage({ user, toast }: { user: User; toast: ToastFn }) {
               </div>
             );
           })}
+        </div>
+      ) : tab === 'practice_collection' ? (
+        <div className="collection-grid">
+          {(items as PracticeCollectionListItem[]).map((c) => (
+            <div key={c.id} className="collection-card" style={{ cursor: 'pointer' }} onClick={() => navigate(`/collections/${c.id}`)}>
+              {c.coverUrl ? (
+                <img className="cc-cover" src={c.coverUrl} alt={c.name} loading="lazy" />
+              ) : (
+                <div className="cc-cover placeholder">
+                  <span className="ph-dot" aria-hidden="true" />
+                  <span className="ph-text">{c.name || '未命名合集'}</span>
+                </div>
+              )}
+              <div className="cc-body">
+                <div className="cc-title-row"><span className="bar" /><h3>{c.name}</h3><span className="sp" /><FavoriteButton type="practice_collection" targetId={c.id} favorited toast={toast} onChanged={() => removeItem(c.id)} /></div>
+                <div className="cc-meta">{c.practiceCount} 个练习 · {c.problemCount} 题</div>
+                <p className="cc-desc">{c.brief || '暂无简介'}</p>
+                <div className="cc-foot">
+                  <span className="cc-users"><Users size={13} />{c.participants} 人练习</span>
+                </div>
+              </div>
+            </div>
+          ))}
         </div>
       ) : (
         <div className="card-stack">

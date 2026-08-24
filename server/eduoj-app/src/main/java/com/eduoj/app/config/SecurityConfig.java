@@ -83,6 +83,8 @@ public class SecurityConfig {
                                 "/api/practices", "/api/practices/*",
                                 "/api/practices/*/problems",
                                 "/api/practices/*/announcements",
+                                // 练习合集（docs/24）：列表/详情匿名可浏览（统计按当前用户可见练习过滤，游客按公开合集+可见练习计算）
+                                "/api/practice-collections", "/api/practice-collections/*",
                                 "/api/problems", "/api/problems/*", "/api/problems/random",
                                 "/api/problems/*/solve", "/api/problems/*/solution", "/api/problems/*/discussions",
                                 "/api/discussions/*/comments", "/api/solutions/*/comments",

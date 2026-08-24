@@ -1,4 +1,4 @@
-import { FileText, LogIn } from 'lucide-react';
+import { BookOpen, LogIn } from 'lucide-react';
 import { Button, Card, CardHeader, RichText } from '../../../shared/ui';
 import { navigate } from '../../../shared/lib/router';
 import type { Practice } from '../../../shared/types';
@@ -55,7 +55,7 @@ export function PracticeOverview({ practice, loggedIn }: { practice: Practice; l
         </div>
       </Card>
       <Card>
-        <CardHeader title="练习介绍" icon={<FileText style={{ color: 'var(--brand)' }} />} />
+        <CardHeader title="练习介绍" icon={<BookOpen style={{ color: 'var(--brand)' }} />} />
         <div className="card-bd"><RichText text={practice.description ?? ''} className="overview-desc" /></div>
       </Card>
     </div>
