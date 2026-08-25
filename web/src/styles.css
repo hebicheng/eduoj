@@ -3170,3 +3170,27 @@ body.has-modal .contest-manage-table .row-actions .btn:active{
   .collection-grid{grid-template-columns:1fr}
   .collection-stats{grid-template-columns:1fr}
 }
+
+/* =========================================================
+   iOS 修复：输入框聚焦导致整页被放大
+   iOS Safari/WKWebView 对 font-size < 16px 的 input/textarea/select
+   聚焦时会自动放大整页(zoom)；且 SPA(history.pushState) 路由切换后该缩放
+   状态会残留，表现为「登录/退出跳转后整页被放大、捏合缩放无效、再次导航才恢复」。
+   触屏设备(含 iOS/Android)统一把输入框字体抬到 16px 阈值，iOS 不再自动放大。
+   仅作用于 (hover:none) and (pointer:coarse) 的触屏设备，桌面鼠标端保持 13.5px 设计稿。
+   ========================================================= */
+@media (hover: none) and (pointer: coarse) {
+  input,
+  textarea,
+  select,
+  .input,
+  .select,
+  .textarea,
+  .ant-input,
+  .ant-input-affix-wrapper,
+  .ant-input-number-input,
+  .ant-picker-input > input,
+  .ant-select-selection-search-input {
+    font-size: 16px !important;
+  }
+}

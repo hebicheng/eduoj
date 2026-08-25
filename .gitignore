@@ -23,3 +23,6 @@ backups/
 # Python
 __pycache__/
 *.pyc
+
+# 题目测试数据（题面样例/输入输出，体积大且不入库）
+problems/

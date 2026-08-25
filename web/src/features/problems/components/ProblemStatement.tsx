@@ -33,13 +33,13 @@ export const ProblemStatement = memo(function ProblemStatement({ problem, proble
         <TagLabel difficulty={problem.difficulty}>{diffName(problem.difficulty)}</TagLabel>
         {isBlank ? <TagLabel variant="brand">填空题</TagLabel> : null}
         {problem.tags.map((tagName) => <TagLabel variant="brand" key={tagName}>{tagName}</TagLabel>)}
-        {problem.source ? <span className="muted t-xs">{problem.source}</span> : null}
       </div>
       {isBlank ? (
         <div className="stat-line">
           <span className="seg"><CheckCircle2 />通过率 <b>{problem.acceptance}%</b></span>
           <span className="seg"><Send />提交 <b>{formatSubmissionCount(problem.submissions)}</b></span>
           <span className="seg"><NotebookPen />直接填写答案</span>
+          {problem.source ? <span className="seg">来源 <b>{problem.source}</b></span> : null}
         </div>
       ) : (
         <div className="stat-line">
@@ -47,6 +47,7 @@ export const ProblemStatement = memo(function ProblemStatement({ problem, proble
           <span className="seg"><Send />提交 <b>{formatSubmissionCount(problem.submissions)}</b></span>
           <span className="seg"><Timer />时限 <b>{problem.timeLimitMs}ms</b></span>
           <span className="seg"><HardDrive />内存 <b>{problem.memoryLimitMb}MB</b></span>
+          {problem.source ? <span className="seg">来源 <b>{problem.source}</b></span> : null}
         </div>
       )}
 
