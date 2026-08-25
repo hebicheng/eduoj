@@ -47,7 +47,7 @@ public class PublicProblemSolveContextHandler implements ProblemSolveContextHand
                 .and(x -> x.eq(ProblemEntity::getAssetScope, "public")
                         .or(y -> y.isNull(ProblemEntity::getAssetScope)
                                 .eq(ProblemEntity::getVisibility, "public")))
-                .orderByAsc(ProblemEntity::getDisplayIndex);
+                .orderByAsc(ProblemEntity::getDisplayIndex).orderByAsc(ProblemEntity::getId);
         List<ProblemEntity> list = problemMapper.selectList(w);
 
         int total = list.size();
