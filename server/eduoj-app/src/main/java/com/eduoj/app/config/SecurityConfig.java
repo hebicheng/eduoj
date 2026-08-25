@@ -63,7 +63,7 @@ public class SecurityConfig {
                         // 公开访问白名单（无登录态可访问）
                         .requestMatchers(
                                 "/api/auth/login", "/api/auth/forgot-password", "/api/auth/reset-password",
-                                "/api/auth/register", "/api/auth/activate",
+                                "/api/auth/refresh", "/api/auth/register", "/api/auth/activate",
                                 // 滑动验证码（AJ-Captcha）：获取/校验均匿名，需放行
                                 "/api/captcha/get", "/api/captcha/check",
                                 "/api/auth/sso/**", "/api/auth/2fa/verify",

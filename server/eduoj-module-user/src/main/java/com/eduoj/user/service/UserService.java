@@ -201,6 +201,8 @@ public class UserService {
         }
         u.setStatus(disabled ? "disabled" : "active");
         userMapper.updateById(u);
+        // 禁用：作废该用户全部会话（含 refresh），禁用立即生效，防止其用 refresh 续期存活
+        if (disabled) tokenService.revokeAllForUser(id);
         return UserView.from(u);
     }
 
@@ -241,6 +243,8 @@ public class UserService {
         String pwd = randomPassword();
         u.setPasswordHash(passwordEncoder.encode(pwd));
         userMapper.updateById(u);
+        // 重置密码：作废该用户全部会话，强制使用新密码重新登录
+        tokenService.revokeAllForUser(id);
         return Map.of("id", String.valueOf(id), "username", u.getUsername(), "password", pwd);
     }
 

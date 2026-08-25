@@ -29,6 +29,8 @@ public class AuthController {
     public record LoginRequest(@NotBlank String username, @NotBlank String password, Boolean remember,
                                @NotBlank String captchaVerification) {}
 
+    public record RefreshRequest(@NotBlank String refreshToken) {}
+
     public record ForgotPasswordRequest(@NotBlank String account) {}
 
     public record ResetPasswordRequest(@NotBlank String token, @NotBlank String password) {}
@@ -48,12 +50,25 @@ public class AuthController {
                 clientIp(request), deviceOf(request), req.captchaVerification());
         return ApiResponse.ok(Map.of(
                 "token", result.token(),
+                "refreshToken", result.refreshToken(),
                 "user", UserView.from(result.user())));
     }
 
+    @PostMapping("/api/auth/refresh")
+    public ApiResponse<Map<String, Object>> refresh(@RequestBody @jakarta.validation.Valid RefreshRequest req,
+                                                    HttpServletRequest request) {
+        TokenService.RefreshResult result = tokenService.refreshAccess(req.refreshToken(), deviceOf(request), clientIp(request));
+        if (result == null) throw ApiException.unauthorized();
+        return ApiResponse.ok(Map.of("token", result.accessToken(), "refreshToken", result.refreshToken()));
+    }
+
     @PostMapping("/api/auth/logout")
-    public ApiResponse<Boolean> logout(@AuthenticationPrincipal AuthPrincipal principal) {
+    public ApiResponse<Boolean> logout(@AuthenticationPrincipal AuthPrincipal principal,
+                                       @RequestBody(required = false) RefreshRequest refresh) {
         if (principal != null) tokenService.revokeById(principal.userId(), principal.tokenId());
+        if (refresh != null && refresh.refreshToken() != null) {
+            tokenService.revokeRefresh(refresh.refreshToken());
+        }
         return ApiResponse.okTrue();
     }
 

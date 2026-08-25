@@ -45,6 +45,9 @@ import { parseProblemEditorRoute } from '../features/problems/editorRoutes';
 
 type PageMeta = { title: string; crumb: string; capability?: Capability };
 
+/** 登录态失效时记录来源页，登录成功后回跳（做题/比赛途中被踢时找回现场） */
+const AUTH_REDIRECT_KEY = 'auth_redirect_after_login';
+
 export function App() {
   const [route, setRoute] = useState(currentAppRoute());
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -124,6 +127,23 @@ export function App() {
       navigate('/login', { replace: true });
     });
   };
+
+  // 静默续期彻底失败（refresh 明确失效）时由 http 层广播 auth:expired：
+  // 同步 currentUser、提示并记录来源页跳登录，避免 http 层直接跳转造成登录态与 UI 不同步。
+  useEffect(() => {
+    const onAuthExpired = () => {
+      setCurrentUser(null);
+      const id = Date.now() + Math.random();
+      setToasts((items) => [...items, { id, type: 'error', message: '登录已过期，请重新登录' }]);
+      window.setTimeout(() => setToasts((items) => items.filter((t) => t.id !== id)), 4000);
+      if (!window.location.pathname.startsWith('/login')) {
+        sessionStorage.setItem(AUTH_REDIRECT_KEY, currentAppRoute());
+        navigate('/login', { replace: true });
+      }
+    };
+    window.addEventListener('auth:expired', onAuthExpired);
+    return () => window.removeEventListener('auth:expired', onAuthExpired);
+  }, []);
 
   if (!authChecked) return <RouteLoading />;
 
@@ -614,6 +634,7 @@ function LoginPage({ onLogin, toast, site }: {
   const [loading, setLoading] = useState(false);
   const [captchaVerification, setCaptchaVerification] = useState('');
   const [captchaReset, setCaptchaReset] = useState(0);
+  const [remember, setRemember] = useState(false);
   const brandName = site?.siteName?.trim() || 'EduOJ';
   const brandParts = splitBrand(brandName);
   const brandNameRef = useRef<HTMLSpanElement>(null);
@@ -644,9 +665,16 @@ function LoginPage({ onLogin, toast, site }: {
     }
     setLoading(true);
     try {
-      const user = await session.login(username.trim(), password, captchaVerification);
+      const user = await session.login(username.trim(), password, captchaVerification, remember);
       onLogin(user);
       toast('success', `已登录：${displayName(user)}`);
+      // 登录态失效时记录了来源页则回跳（做题/比赛途中被踢时找回现场）
+      const redirectTo = sessionStorage.getItem(AUTH_REDIRECT_KEY);
+      if (redirectTo) {
+        sessionStorage.removeItem(AUTH_REDIRECT_KEY);
+        navigate(redirectTo, { replace: true });
+        return;
+      }
       redirectForRole((user.roles && user.roles[0]) || 'user');
     } catch (error) {
       // 登录失败（含验证码过期/已用）刷新滑块，作废上一次结果
@@ -662,19 +690,26 @@ function LoginPage({ onLogin, toast, site }: {
     <div className="login-page">
       <div className="login-card">
         <section className="login-intro">
-          <div className="brand">
+          <a
+            className="brand"
+            href="/"
+            onClick={(e) => { e.preventDefault(); navigate('/'); }}
+          >
             <span className="mark">{site?.logoUrl ? <img src={site.logoUrl} alt="logo" /> : <Braces />}</span>
             {site === undefined ? <span className="brand-skeleton" aria-hidden /> : (
               <span className="name" ref={brandNameRef} style={{ fontSize: brandSize }}>
                 {brandParts.accent ? <><span>{brandParts.prefix}</span><span>{brandParts.accent}</span></> : brandParts.prefix}
               </span>
             )}
-          </div>
+          </a>
           <h1>{site?.subtitle?.trim() || '在线评测与教学一体化平台'}</h1>
           <p>从公开刷题、课程作业、比赛训练到教学统计，统一账号和统一权限边界。</p>
         </section>
         <section className="login-form">
-          <h2>登录</h2>
+          <div className="login-title">
+            <h2>登录</h2>
+            <a className="skip-login" href="/problems" onClick={(e) => { e.preventDefault(); navigate('/problems'); }}>暂不登录 ›</a>
+          </div>
           <div className="field">
             <label>账号</label>
             <div className="input-suffix">
@@ -691,6 +726,20 @@ function LoginPage({ onLogin, toast, site }: {
               </button>
             </div>
           </div>
+          <label className="login-remember">
+            <input
+              type="checkbox"
+              className="login-remember-input"
+              checked={remember}
+              onChange={(e) => setRemember(e.target.checked)}
+            />
+            <span className="login-remember-box" aria-hidden="true">
+              <svg className="login-remember-check" viewBox="0 0 12 10" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M1.5 5.5 4.5 8.5 10.5 2" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </span>
+            <span className="login-remember-text">记住我（30 天免登录）</span>
+          </label>
           <SliderCaptcha onSuccess={setCaptchaVerification} resetKey={captchaReset} />
           <Button className="btn-primary btn-lg btn-block" disabled={loading} icon={<LogIn />} onClick={login}>{loading ? '登录中' : '登录'}</Button>
           <Button className="btn-ghost btn-lg btn-block mt-12" icon={<Shield />} onClick={() => toast('info','SSO 接入开发中,请使用账号密码登录')}>使用校园统一身份认证登录</Button>

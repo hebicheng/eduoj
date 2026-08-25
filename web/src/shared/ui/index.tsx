@@ -547,7 +547,15 @@ export function AppShell({
     <div className={`app${fullscreen ? ' app-fullscreen' : ''}${navOpen ? ' nav-open' : ''}`}>
       {fullscreen ? null : (
         <aside className="sidebar" onClick={() => setNavOpen(false)}>
-          <a className="brand" href="/">
+          <a
+            className="brand"
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              setNavOpen(false);
+              navigate('/');
+            }}
+          >
             <span className="mark">{siteInfo?.logoUrl ? <img src={siteInfo.logoUrl} alt="logo" /> : <Braces />}</span>
             {siteInfo === undefined ? <span className="brand-skeleton" aria-hidden /> : (
               <span className="name" ref={brandNameRef} style={{ fontSize: brandSize }}>

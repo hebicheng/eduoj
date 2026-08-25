@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ShieldCheck, ChevronRight, Check } from 'lucide-react';
 
 /**
  * 滑动验证码（AJ-Captcha / com.xingyuv:captcha-plus）React 封装。
@@ -146,7 +147,7 @@ export function SliderCaptcha({ onSuccess, resetKey, className }: SliderCaptchaP
 
   return (
     <>
-      {/* 验证条：自绘，带水波扩散动效；成功后显示对勾；点击打开弹框 */}
+      {/* 验证条：自绘卡片式（截图样式）；点击打开弹框，成功后变绿底对勾 */}
       <div
         className={'cap-trigger' + (verified ? ' is-success' : '') + (className ? ' ' + className : '')}
         role="button"
@@ -163,19 +164,17 @@ export function SliderCaptcha({ onSuccess, resetKey, className }: SliderCaptchaP
       >
         <span className="cap-iconbox" aria-hidden>
           <span className="cap-icon">
-            {verified ? (
-              <svg className="cap-check" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <path d="M4 12.5l5 5L20 6.5" />
-              </svg>
-            ) : (
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <path d="M12 2.5l8 3.2v6.2c0 4.7-3.4 8.9-8 9.6-4.6-.7-8-4.9-8-9.6V5.7l8-3.2z" />
-                <path d="M8.5 12.2l2.6 2.6 4.4-4.7" />
-              </svg>
-            )}
+            {verified ? <Check size={20} /> : <ShieldCheck size={20} />}
           </span>
         </span>
-        <span className="cap-trigger-text">{verified ? '验证成功' : '点击完成安全验证'}</span>
+        <span className="cap-trigger-text">
+          <span className="cap-trigger-title">{verified ? '验证成功' : '点击完成安全验证'}</span>
+        </span>
+        {!verified && (
+          <span className="cap-trigger-arrow" aria-hidden>
+            <ChevronRight size={18} />
+          </span>
+        )}
       </div>
 
       {/* 自绘弹框：遮罩 + 卡片。点遮罩或关闭按钮关闭；卡片内点击不冒泡 */}

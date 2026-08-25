@@ -54,7 +54,7 @@ public class AuthService {
     private final MailService mailService;
     private final CaptchaService captchaService;
 
-    public record LoginResult(String token, UserEntity user) {}
+    public record LoginResult(String token, String refreshToken, UserEntity user) {}
 
     /** 注册结果：activation = none（无需激活）/ email（激活邮件已发送）/ manual（需管理员手动激活） */
     public record RegisterResult(UserEntity user, String activation) {}
@@ -99,8 +99,8 @@ public class AuthService {
 
         user.setLastLoginAt(OffsetDateTime.now());
         userMapper.updateById(user);
-        String token = tokenService.issue(user.getId(), user.getRoles(), remember, device, ip);
-        return new LoginResult(token, user);
+        TokenService.Tokens tokens = tokenService.issueWithRefresh(user.getId(), user.getRoles(), remember, device, ip);
+        return new LoginResult(tokens.accessToken(), tokens.refreshToken(), user);
     }
 
     public UserEntity requireUser(Long userId) {

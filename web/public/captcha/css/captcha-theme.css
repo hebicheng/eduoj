@@ -11,24 +11,24 @@
  *   图片与滑块条之间的视觉间距必须由 vSpace 控制，CSS 不能动 bar-area 的 margin-top。
  */
 
-/* ============ 1. 验证条（reCAPTCHA 风格 + 盾牌 + 水波聚集扩散 + 精致成功态） ============ */
+/* ============ 1. 验证条（reCAPTCHA 风格：盾牌呼吸 + 水波扩散 + 标题/副标题 + 右侧箭头） ============ */
 .cap-trigger {
   position: relative;
   width: 100%;
-  height: 44px;
+  height: 44px;              /* 原高度 */
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
+  padding: 0 14px;
   box-sizing: border-box;
   margin-bottom: 14px; /* 与下方按钮的间隙 */
   border: 1px solid var(--line, #e3e6ec);
   border-radius: 10px;
   background: #fff;
-  color: #6b7280;
+  color: #6b7280;            /* 原灰色字体 */
   font-size: 14px;
   cursor: pointer;
   user-select: none;
-  overflow: hidden;
   transition: border-color .18s ease, background-color .18s ease, color .18s ease, box-shadow .18s ease, transform .12s ease;
 }
 .cap-trigger:hover {
@@ -44,75 +44,92 @@
 }
 .cap-trigger:active { transform: scale(.995); }
 
-/* 文字：全宽水平居中，左右对称留白（给绝对定位的图标让位），物理居中绝不歪 */
-.cap-trigger-text {
-  position: relative;
-  z-index: 3;
-  flex: none;
-  width: 100%;
-  box-sizing: border-box;
-  padding: 0 48px; /* 左右对称：既避开左侧图标区，又不破坏水平居中 */
-  text-align: center;
-  font-weight: 500;
-  letter-spacing: .2px;
-}
-
-/* 左侧图标区：绝对定位固定在左缘垂直居中，不参与文字居中布局 */
+/* 图标区：实心品牌紫圆底白标（盾牌呼吸缩放），收紧与文字的间隔 */
 .cap-trigger .cap-iconbox {
-  position: absolute;
-  left: 12px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1;
-}
-/* 中心图标（盾牌/对勾） */
-.cap-trigger .cap-icon {
   position: relative;
-  z-index: 3;
-  width: 24px;
-  height: 24px;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--brand, #2f6bff);
-  /* 轻微缩放呼吸：让图标看起来"活的"，配合水波形成聚集感 */
+  margin-right: 12px;
+  background: var(--brand, #2f6bff);
+  color: #fff;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--brand, #2f6bff) 32%, transparent);
+}
+/* 中心图标（盾牌/对勾）：呼吸缩放，让图标看起来"活的" */
+.cap-trigger .cap-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   animation: cap-icon-breathe 2.4s ease-in-out infinite;
-  transition: color .25s ease;
 }
 @keyframes cap-icon-breathe {
   0%, 100% { transform: scale(1); }
   50%      { transform: scale(1.08); }
 }
-/* 两道水波圆环：从内向外扩散+淡出，错开 1.2s 形成"水波涌出-聚集又散开"的持续韵律 */
+/* 盾牌外微弱的晕染光（模糊填充圆向外扩散淡出，仅点缀不抢视觉） */
 .cap-trigger .cap-iconbox::before,
 .cap-trigger .cap-iconbox::after {
   content: "";
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 24px;
-  height: 24px;
-  margin: -12px 0 0 -12px;
+  width: 30px;
+  height: 30px;
+  margin: -15px 0 0 -15px;
   border-radius: 50%;
-  background: var(--brand, #2f6bff);
+  background: color-mix(in srgb, var(--brand, #2f6bff) 45%, transparent);
+  filter: blur(5px);
   opacity: 0;
-  z-index: 2;
   pointer-events: none;
-  animation: cap-ripple 2.4s ease-out infinite;
+  animation: cap-ripple-soft 2.4s ease-out infinite;
 }
 .cap-trigger .cap-iconbox::after { animation-delay: 1.2s; }
-@keyframes cap-ripple {
-  0%   { transform: scale(.7);  opacity: .45; }
-  60%  {                         opacity: .10; }
-  100% { transform: scale(2.4);  opacity: 0;    }
+@keyframes cap-ripple-soft {
+  0%   { transform: scale(.7);  opacity: .22; }
+  70%  {                        opacity: .05; }
+  100% { transform: scale(2.2); opacity: 0;   }
 }
 
-/* === 已验证成功态：淡绿渐变底 + 绿色描边 + 绿色对勾，停止水波呼吸，绝不变成实心按钮 === */
+/* 文字区：标题 + 副标题上下排列（小字号以适配 44px 高度） */
+.cap-trigger-text {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;       /* 文字水平居中 */
+  text-align: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  transform: translateY(1px); /* 视觉中心略下移，与紫圆标对齐 */
+}
+.cap-trigger-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: #6b7280;
+  line-height: 1.25;
+}
+.cap-trigger-subtitle {
+  font-size: 11px;
+  font-weight: 400;
+  color: #9ca3af;
+  line-height: 1.25;
+}
+
+/* 右侧箭头 */
+.cap-trigger-arrow {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--brand, #2f6bff);
+  margin-left: 6px;
+}
+
+/* === 已验证成功态：淡绿渐变底 + 绿色描边 + 绿色对勾，停止呼吸/水波 === */
 .cap-trigger.is-success {
   background: linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%);
   border-color: #86efac;
@@ -125,15 +142,17 @@
   60%  { transform: scale(1.01); }
   100% { transform: scale(1); }
 }
-/* 成功态悬停保持绿色语义，不变蓝 */
 .cap-trigger.is-success:hover {
   background: linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%);
   border-color: #86efac;
   color: #15803d;
   box-shadow: none;
 }
+.cap-trigger.is-success .cap-iconbox {
+  background: #22c55e;
+  box-shadow: 0 2px 8px rgba(34, 197, 94, .25);
+}
 .cap-trigger.is-success .cap-icon {
-  color: #16a34a;
   animation: none;
   transform: scale(1);
 }
@@ -142,17 +161,11 @@
   animation: none;
   opacity: 0;
 }
-/* 对勾描边动画：path 总长 ~24，从 24 dashoffset 收到 0 */
-.cap-trigger .cap-check {
-  display: block;
+.cap-trigger.is-success .cap-trigger-title {
+  color: #15803d;
 }
-.cap-trigger .cap-check path {
-  stroke-dasharray: 24;
-  stroke-dashoffset: 24;
-  animation: cap-check-draw .5s ease-out forwards;
-}
-@keyframes cap-check-draw {
-  to { stroke-dashoffset: 0; }
+.cap-trigger.is-success .cap-trigger-subtitle {
+  display: none;
 }
 
 /* ============ 2. 自绘弹框遮罩与卡片 ============ */
