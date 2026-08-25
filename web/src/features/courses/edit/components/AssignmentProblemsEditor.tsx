@@ -1,8 +1,8 @@
-import { ChevronLeft, ChevronRight, FilePlus2, ListPlus, Pencil, Plus, SearchX, Trash2 } from 'lucide-react';
+import { FilePlus2, ListPlus, Pencil, Plus, SearchX, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../../../shared/api';
 import { navigate } from '../../../../shared/lib/router';
-import { Badge, Button, Card, CardHeader, ConfirmDialog, Drawer, EmptyState, Switch } from '../../../../shared/ui';
+import { Badge, Button, Card, CardHeader, ConfirmDialog, Drawer, EmptyState, Pagination, Switch } from '../../../../shared/ui';
 import type { AssignmentProblem, Problem } from '../../../../shared/types';
 import { buildAssignmentProblemCreatePath, buildAssignmentProblemEditPath } from '../../../problems/editorRoutes';
 import type { ToastFn } from '../types';
@@ -15,11 +15,6 @@ function nextLabel(index: number) {
 
 function totalPagesOf(total: number) {
   return Math.max(1, Math.ceil(total / PAGE_SIZE));
-}
-
-function paginationItems(page: number, totalPages: number): Array<number | 'ellipsis'> {
-  if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
-  return [1, 2, 3, 'ellipsis' as const, totalPages];
 }
 
 /** 计分模式徽标：OI=按测试点部分分，ACM=全对满分/否则 0 分 */
@@ -256,8 +251,7 @@ export function AssignmentProblemsEditor({
                 <div className="skel-block skel-io" /><div className="skel-block skel-io" /><div className="skel-block skel-io" />
               </div>
             ) : items.length > 0 ? (
-              <>
-                <div className="contest-bank-list contest-library-list mt-16">
+              <div className="contest-bank-list contest-library-list mt-16">
                   {items.map((problem) => {
                     const idInt = problem.idInt ?? (Number(problem.id.replace(/\D/g, '')) || 0);
                     const imported = Boolean(idInt && existingIds.has(idInt));
@@ -277,19 +271,6 @@ export function AssignmentProblemsEditor({
                     );
                   })}
                 </div>
-                <div className="contest-library-pagination">
-                  <span className="muted t-sm">第 {total ? ((page - 1) * PAGE_SIZE + 1) : 0}–{Math.min(page * PAGE_SIZE, total)} 条，共 {total} 条</span>
-                  <div className="row-actions">
-                    <Button className="btn-sm btn-ghost btn-icon" icon={<ChevronLeft />} disabled={page <= 1} onClick={() => setPage((v) => Math.max(1, v - 1))} />
-                    {paginationItems(page, totalPages).map((item, index) => item === 'ellipsis' ? (
-                      <span key={`e-${index}`} className="muted t-sm">...</span>
-                    ) : (
-                      <Button key={item} className={page === item ? 'btn-sm btn-primary' : 'btn-sm btn-ghost'} onClick={() => setPage(item)}>{item}</Button>
-                    ))}
-                    <Button className="btn-sm btn-ghost btn-icon" icon={<ChevronRight />} disabled={page >= totalPages} onClick={() => setPage((v) => Math.min(totalPages, v + 1))} />
-                  </div>
-                </div>
-              </>
             ) : (
               <EmptyState
                 title={modeFilter === 'all' ? (libraryTab === 'public' ? '公共题库暂无可导入题目' : '私有题库暂无可导入题目') : `暂无可导入的 ${modeFilter === 'oi' ? 'OI' : 'ACM'} 题目`}
@@ -298,6 +279,14 @@ export function AssignmentProblemsEditor({
               />
             )}
           </Card>
+          <Pagination
+            className="mt-0"
+            page={page}
+            totalPages={totalPages}
+            total={total}
+            pageSize={PAGE_SIZE}
+            onChange={setPage}
+          />
         </div>
       </Drawer>
       <ConfirmDialog

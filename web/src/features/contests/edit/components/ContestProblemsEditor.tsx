@@ -1,8 +1,8 @@
-import { ChevronLeft, ChevronRight, FilePlus2, GripVertical, LibraryBig, ListPlus, Loader2, Plus, Pencil, Trophy, Trash2 } from 'lucide-react';
+import { FilePlus2, GripVertical, LibraryBig, ListPlus, Loader2, Plus, Pencil, Trophy, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../../../shared/api';
 import { navigate } from '../../../../shared/lib/router';
-import { Badge, Button, Card, CardHeader, ConfirmDialog, Drawer, EmptyState, Switch, diffName } from '../../../../shared/ui';
+import { Badge, Button, Card, CardHeader, ConfirmDialog, Drawer, EmptyState, Pagination, Switch, diffName } from '../../../../shared/ui';
 import type { Contest, ContextProblemRef, Problem } from '../../../../shared/types';
 import { buildContestProblemCreatePath, buildContestProblemEditPath } from '../../../problems/editorRoutes';
 import type { ToastFn } from '../types';
@@ -300,8 +300,7 @@ export function ContestProblemsEditor({
                 <div className="skel-block skel-io" /><div className="skel-block skel-io" /><div className="skel-block skel-io" />
               </div>
             ) : currentLibrary.items.length > 0 ? (
-              <>
-                <div className="contest-bank-list contest-library-list mt-16">
+              <div className="contest-bank-list contest-library-list mt-16">
                   {currentLibrary.items.map((problem) => {
                     const imported = Boolean(problem.idInt && existingOriginIds.has(problem.idInt));
                     const busy = workingProblemId === problem.id;
@@ -327,35 +326,6 @@ export function ContestProblemsEditor({
                     );
                   })}
                 </div>
-                <div className="contest-library-pagination">
-                  <span className="muted t-sm">第 {currentLibrary.total ? ((currentLibrary.pageNo - 1) * currentLibrary.pageSize + 1) : 0}–{Math.min(currentLibrary.pageNo * currentLibrary.pageSize, currentLibrary.total)} 条，共 {currentLibrary.total} 条</span>
-                  <div className="row-actions">
-                    <Button
-                      className="btn-sm btn-ghost btn-icon"
-                      icon={<ChevronLeft />}
-                      disabled={currentLibrary.pageNo <= 1}
-                      onClick={() => setLibraryPages((current) => ({ ...current, [libraryTab]: Math.max(1, current[libraryTab] - 1) }))}
-                    />
-                    {paginationItems(currentLibrary.pageNo, totalPages).map((item, index) => item === 'ellipsis' ? (
-                      <span key={`ellipsis-${index}`} className="muted t-sm">...</span>
-                    ) : (
-                      <Button
-                        key={`${libraryTab}-${item}`}
-                        className={currentLibrary.pageNo === item ? 'btn-sm btn-primary' : 'btn-sm btn-ghost'}
-                        onClick={() => setLibraryPages((current) => ({ ...current, [libraryTab]: item }))}
-                      >
-                        {item}
-                      </Button>
-                    ))}
-                    <Button
-                      className="btn-sm btn-ghost btn-icon"
-                      icon={<ChevronRight />}
-                      disabled={currentLibrary.pageNo >= totalPages}
-                      onClick={() => setLibraryPages((current) => ({ ...current, [libraryTab]: Math.min(totalPages, current[libraryTab] + 1) }))}
-                    />
-                  </div>
-                </div>
-              </>
             ) : (
               <EmptyState
                 title={libraryTab === 'public' ? '公共题库暂无可导入题目' : '私有题库暂无可导入题目'}
@@ -363,6 +333,14 @@ export function ContestProblemsEditor({
               />
             )}
           </Card>
+          <Pagination
+            className="mt-0"
+            page={currentLibrary.pageNo}
+            totalPages={totalPages}
+            total={currentLibrary.total}
+            pageSize={currentLibrary.pageSize}
+            onChange={(p) => setLibraryPages((current) => ({ ...current, [libraryTab]: p }))}
+          />
         </div>
       </Drawer>
       <ConfirmDialog
@@ -384,12 +362,3 @@ export function ContestProblemsEditor({
   );
 }
 
-function paginationItems(page: number, totalPages: number) {
-  if (totalPages <= 5) return Array.from({ length: totalPages }, (_, index) => index + 1);
-  return [1, page - 1, page, page + 1, totalPages]
-    .filter((item, index, list) => item > 0 && item <= totalPages && list.indexOf(item) === index)
-    .flatMap((item, index, list) => {
-      const prev = list[index - 1];
-      return index > 0 && prev !== undefined && item - prev > 1 ? ['ellipsis', item] : [item];
-    }) as Array<number | 'ellipsis'>;
-}

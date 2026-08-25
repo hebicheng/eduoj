@@ -134,6 +134,7 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [tagsExpanded, setTagsExpanded] = useState(false);
   const [totalPages, setTotalPages] = useState(1);
+  const [realTotal, setRealTotal] = useState(0);
   const pageSize = 12;
 
   useEffect(() => {
@@ -141,6 +142,7 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
       setProblems(res.data);
       setProblemMeta(res.meta ?? { summary: { total: 0, solvedByMe: 0, knowledgePointCount: 0 }, topicTags: [], topicTagMoreCount: 0 });
       setTotalPages(Math.max(1, Math.ceil((res.page?.total ?? 0) / (res.page?.pageSize || pageSize))));
+      setRealTotal(res.page?.total ?? 0);
     });
   }, [user?.id, type, search, difficulty, tag, status, page]);
 
@@ -154,6 +156,8 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
 
   const totalBankCount = progress.total;
   const solvedBankCount = progress.solved;
+  // 个人覆盖的知识点数：仅统计"已做对至少一题"的标签（byKnowledge 聚合的是全题库标签，solved 为当前用户在该标签下的做对数）
+  const coveredKnowledgeCount = progress.byKnowledge.filter((k) => k.solved > 0).length;
   const solvedPercent = Math.round(progress.percent * 100);
   const topicTags = useMemo(() => problemMeta.topicTags.map((item) => item.label), [problemMeta.topicTags]);
   const allTags = useMemo(() => ['all', ...new Set([...topicTags, ...progress.byKnowledge.map((item) => item.tag)])], [topicTags, progress.byKnowledge]);
@@ -198,7 +202,7 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
         <div className="bank-head">
           <div>
             <h2>题库</h2>
-            <p>共 {totalBankCount.toLocaleString()} 道题 · 已通过 {solvedBankCount} 道 · 覆盖 {progress.byKnowledge.length} 个知识点</p>
+            <p>共 {totalBankCount.toLocaleString()} 道题 · {progress.byKnowledge.length} 个知识点 / 已通过 {solvedBankCount} 道 · 覆盖 {coveredKnowledgeCount} 个知识点</p>
           </div>
           <div className="sp" />
           <div className="segmented tab-hscroll">
@@ -306,7 +310,7 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
         <Pagination
           page={page}
           totalPages={totalPages}
-          total={problemMeta.summary.total || 0}
+          total={realTotal}
           pageSize={pageSize}
           onChange={setPage}
           className="problem-pager"

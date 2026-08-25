@@ -247,7 +247,8 @@ export function ProfilePage({ user, toast, onUserChanged }: { user: User; toast:
   useEffect(() => {
     if (!topicChartRef.current) return;
     if (topicChartInstance.current) topicChartInstance.current.destroy();
-    const radarItems = topicMastery.slice(0, 6);
+    // 仅展示个人已覆盖（做对至少一题）的知识点；后端按全库标签聚合，solved=0 的标签不属于"掌握"
+    const radarItems = topicMastery.filter((t) => (t.solved ?? 0) > 0).slice(0, 6);
     topicChartInstance.current = new Chart(topicChartRef.current, {
       type: 'radar',
       data: { labels: radarItems.map((item) => item.tag), datasets: [{ label: '掌握度', data: radarItems.map((item) => item.mastery), borderColor: '#5a5fe0', borderWidth: 2, pointBackgroundColor: '#5a5fe0', pointRadius: 3, backgroundColor: 'rgba(90,95,224,.16)' }] },

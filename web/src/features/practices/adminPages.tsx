@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, ExternalLink, FilePlus2, GripVertical, History, LibraryBig, ListChecks, ListPlus, Lock, Megaphone, Pencil, Plus, Save, SearchX, Settings, Target, Trash2, Trophy } from 'lucide-react';
+import { ExternalLink, FilePlus2, GripVertical, History, LibraryBig, ListChecks, ListPlus, Lock, Megaphone, Pencil, Plus, Save, SearchX, Settings, Target, Trash2, Trophy } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../shared/api';
 import { forceNavigate, navigate } from '../../shared/lib/router';
@@ -760,8 +760,7 @@ function PracticeProblemsEditor({
             {currentLibrary.loading ? (
               <div className="sub-drawer-loading"><div className="skel-block skel-hd" /><div className="skel-row"><div className="skel-block skel-kpi" /><div className="skel-block skel-kpi" /></div><div className="skel-block skel-io" /><div className="skel-block skel-io" /><div className="skel-block skel-io" /></div>
             ) : currentLibrary.items.length > 0 ? (
-              <>
-                <div className="contest-bank-list contest-library-list mt-16">
+              <div className="contest-bank-list contest-library-list mt-16">
                   {currentLibrary.items.map((problem) => {
                     const imported = Boolean(existingOriginIds.has(problem.idInt ?? Number(problem.id.replace(/\D/g, ''))));
                     const busy = workingProblemId === problem.id;
@@ -782,35 +781,21 @@ function PracticeProblemsEditor({
                     );
                   })}
                 </div>
-                <div className="contest-library-pagination">
-                  <span className="muted t-sm">第 {currentLibrary.total ? ((currentLibrary.pageNo - 1) * currentLibrary.pageSize + 1) : 0}–{Math.min(currentLibrary.pageNo * currentLibrary.pageSize, currentLibrary.total)} 条，共 {currentLibrary.total} 条</span>
-                  <div className="row-actions">
-                    <Button className="btn-sm btn-ghost btn-icon" icon={<ChevronLeft />} disabled={currentLibrary.pageNo <= 1} onClick={() => setLibraryPages((current) => ({ ...current, [libraryTab]: Math.max(1, current[libraryTab] - 1) }))} />
-                    {paginationItems(currentLibrary.pageNo, totalPages).map((item, index) => item === 'ellipsis' ? (
-                      <span key={`ellipsis-${index}`} className="muted t-sm">...</span>
-                    ) : (
-                      <Button key={`${libraryTab}-${item}`} className={currentLibrary.pageNo === item ? 'btn-sm btn-primary' : 'btn-sm btn-ghost'} onClick={() => setLibraryPages((current) => ({ ...current, [libraryTab]: item }))}>{item}</Button>
-                    ))}
-                    <Button className="btn-sm btn-ghost btn-icon" icon={<ChevronRight />} disabled={currentLibrary.pageNo >= totalPages} onClick={() => setLibraryPages((current) => ({ ...current, [libraryTab]: Math.min(totalPages, current[libraryTab] + 1) }))} />
-                  </div>
-                </div>
-              </>
             ) : (
               <EmptyState title={libraryTab === 'public' ? '公共题库暂无可导入题目' : '私有题库暂无可导入题目'} detail={libraryTab === 'public' ? '公开审核通过并发布的题目会出现在这里。' : '先在我的题目中准备私有资产题，再导入到练习。'} icon={<SearchX />} />
             )}
           </Card>
+          <Pagination
+            className="mt-0"
+            page={currentLibrary.pageNo}
+            totalPages={totalPages}
+            total={currentLibrary.total}
+            pageSize={currentLibrary.pageSize}
+            onChange={(p) => setLibraryPages((current) => ({ ...current, [libraryTab]: p }))}
+          />
         </div>
       </Drawer>
     </div>
   );
 }
 
-function paginationItems(page: number, totalPages: number) {
-  if (totalPages <= 5) return Array.from({ length: totalPages }, (_, index) => index + 1);
-  return [1, page - 1, page, page + 1, totalPages]
-    .filter((item, index, list) => item > 0 && item <= totalPages && list.indexOf(item) === index)
-    .flatMap((item, index, list) => {
-      const prev = list[index - 1];
-      return index > 0 && prev !== undefined && item - prev > 1 ? ['ellipsis', item] : [item];
-    }) as Array<number | 'ellipsis'>;
-}

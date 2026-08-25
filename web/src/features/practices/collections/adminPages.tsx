@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FolderKanban, Globe, GripVertical, Info, ListPlus, Lock, Plus, Save, SearchX, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, FolderKanban, Globe, GripVertical, Info, ListPlus, Lock, Plus, Save, SearchX, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../../shared/api';
 import { forceNavigate, navigate } from '../../../shared/lib/router';
@@ -561,14 +561,15 @@ function CollectionItemsEditor({
             ) : (
               <EmptyState title="暂无可添加的练习" detail={superMode ? '全站还没有可用的练习。' : '先创建练习，再把它加入合集。'} icon={<SearchX />} />
             )}
-            <div className="contest-library-pagination">
-              <span className="muted t-sm">共 {libTotal} 条</span>
-              <div className="row-actions">
-                <Button className="btn-sm btn-ghost btn-icon" icon={<ChevronLeft />} disabled={libPage <= 1} onClick={() => setLibPage((p) => Math.max(1, p - 1))} />
-                <Button className="btn-sm btn-ghost btn-icon" icon={<ChevronRight />} disabled={libPage * PAGE_SIZE >= libTotal} onClick={() => setLibPage((p) => p + 1)} />
-              </div>
-            </div>
           </Card>
+          <Pagination
+            className="mt-0"
+            page={libPage}
+            totalPages={Math.max(1, Math.ceil(libTotal / PAGE_SIZE))}
+            total={libTotal}
+            pageSize={PAGE_SIZE}
+            onChange={setLibPage}
+          />
         </div>
       </Drawer>
     </div>

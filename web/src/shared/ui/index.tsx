@@ -108,7 +108,7 @@ export { MarkdownToolbarEditor } from './MarkdownToolbarEditor';
 export { CodeEditor } from './CodeEditor';
 export { Tag, TagLabel } from './Tag';
 export { ErrorBoundary } from './ErrorBoundary';
-export { Pagination } from './Pagination';
+export { Pagination, paginationItems } from './Pagination';
 export { SearchBox, type SearchOption } from './SearchBox';
 export { useSearchKeywordState } from './useSearchKeywordState';
 export { Avatar } from './Avatar';
