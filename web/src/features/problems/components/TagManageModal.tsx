@@ -147,7 +147,7 @@ export function TagManageModal({ open, onClose, toast }: {
               {creating ? '创建中…' : '新建标签'}
             </Button>
           </div>
-          <span className="muted t-sm hint">新建即通过审核，立即生效</span>
+          <span className="muted t-sm">新建即通过审核，立即生效</span>
           <div className="close-row">
             <Button className="btn-ghost" onClick={onClose}>关闭</Button>
           </div>
