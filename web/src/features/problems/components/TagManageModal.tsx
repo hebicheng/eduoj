@@ -133,25 +133,28 @@ export function TagManageModal({ open, onClose, toast }: {
   return (
     <Modal title="标签管理" open={open} onClose={onClose} wide
       footer={(
-        <div className="flex items-center gap-8" style={{ width: '100%' }}>
-          <input
-            className="input"
-            style={{ maxWidth: 240 }}
-            value={newName}
-            placeholder="输入新标签名，回车添加"
-            onChange={(e) => setNewName(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) create(); }}
-          />
-          <Button className="btn-primary btn-sm" icon={<Plus size={13} />} disabled={creating || !newName.trim()} onClick={create}>
-            {creating ? '创建中…' : '新建标签'}
-          </Button>
-          <span className="muted t-sm">新建即通过审核，立即生效</span>
-          <div className="sp" />
-          <Button className="btn-ghost" onClick={onClose}>关闭</Button>
+        <div className="tag-manage-footer">
+          <div className="create-row">
+            <input
+              className="input"
+              style={{ maxWidth: 240 }}
+              value={newName}
+              placeholder="输入新标签名，回车添加"
+              onChange={(e) => setNewName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) create(); }}
+            />
+            <Button className="btn-primary btn-sm" icon={<Plus size={13} />} disabled={creating || !newName.trim()} onClick={create}>
+              {creating ? '创建中…' : '新建标签'}
+            </Button>
+          </div>
+          <span className="muted t-sm hint">新建即通过审核，立即生效</span>
+          <div className="close-row">
+            <Button className="btn-ghost" onClick={onClose}>关闭</Button>
+          </div>
         </div>
       )}>
-      {/* 状态 tabs（与全站题目管理一致）+ 搜索 */}
-      <div className="flex items-center gap-8">
+      {/* 状态 tabs（与全站题目管理一致）+ 搜索（手机端各一行） */}
+      <div className="tag-manage-controls">
         <div className="tabs problem-manage-tabs tab-wrap" style={{ marginBottom: 0 }}>
           {TABS.map((t) => (
             <button key={t.key} className={status === t.key ? 'active' : ''} onClick={() => setStatus(t.key)}>
@@ -160,7 +163,6 @@ export function TagManageModal({ open, onClose, toast }: {
             </button>
           ))}
         </div>
-        <div className="sp" />
         <SearchBox
           value={searchInput}
           onChange={setSearchInput}

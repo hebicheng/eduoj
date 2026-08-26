@@ -475,6 +475,14 @@
 .modal-hd-extra + .btn-icon{margin-left:0}
 .modal-bd{padding:18px;overflow:auto}
 .modal-ft{display:flex;justify-content:flex-end;gap:10px;padding:14px 18px;border-top:1px solid var(--line);background:var(--panel-2)}
+
+/* 标签管理弹框：状态筛选 + 搜索（桌面端同一行，搜索靠右） */
+.tag-manage-controls{display:flex;align-items:center;justify-content:space-between;gap:8px}
+/* 标签管理弹框底部：新建(输入框+按钮) · 提示 · 关闭（桌面端同一行） */
+.tag-manage-footer{display:flex;align-items:center;gap:8px;width:100%}
+.tag-manage-footer .create-row{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+.tag-manage-footer .create-row .input{width:240px;max-width:240px;flex:0 0 auto}
+.tag-manage-footer .close-row{margin-left:auto}
 .drawer-overlay{place-items:stretch end;padding:0}
 .drawer{width:min(520px,100vw);height:100vh;background:#fff;border-left:1px solid var(--border);box-shadow:var(--shadow-lg);display:flex;flex-direction:column}
 .drawer-bd{padding:18px;overflow:auto;flex:1}
@@ -2557,6 +2565,16 @@ body.has-modal .contest-manage-table .row-actions .btn:active{
   .problem-toolbar .filter-pill{flex:0 0 auto;order:3}  /* 随机一题：紧跟难度/状态之后 */
   .problem-toolbar .problem-searchbox{flex:1 1 100%;order:4}  /* 搜索框：整行在下方 */
   /* 分页器：移动端 compact（上一页 / 当前页 / 下一页 一行，隐藏中间页码与省略号，无需横滑） */
+
+  /* ---------- 标签管理弹框：手机端重排 ---------- */
+  .tag-manage-controls{flex-direction:column;align-items:stretch;gap:10px}
+  .tag-manage-controls .tabs{flex-shrink:0}   /* 筛选器不压缩 */
+  .tag-manage-controls .searchbox{flex-shrink:0;width:100%}
+  .tag-manage-footer{flex-direction:column;align-items:stretch;gap:10px}
+  .tag-manage-footer .create-row{width:100%;align-items:stretch}   /* 输入框 2/3 + 新建按钮 1/3，一行；按钮撑满与输入框等高 */
+  .tag-manage-footer .create-row .input{flex:2 1 0;width:auto;max-width:none;min-width:0}
+  .tag-manage-footer .create-row .btn{flex:1 1 0;min-width:0}
+  .tag-manage-footer .close-row{margin-left:0;display:flex;justify-content:flex-end}  /* 关闭按钮单起一行右对齐 */
   /* 题库/提交列表已统一到 <Pagination>，由 .pager 接管，不再各自写一套 */
   .pager{flex-direction:row;flex-wrap:nowrap;align-items:center;gap:12px;justify-content:flex-start}
   .pager > span{flex:0 0 auto;white-space:nowrap}
