@@ -1,4 +1,4 @@
-import { Eye, EyeOff, FileText, FolderOpen, Info, Layers, Link2, Plus, SearchX, Send, ShieldCheck, Pencil, Tags, TrendingUp, Upload, CheckCircle2, XCircle, UserRound, Copy } from 'lucide-react';
+import { Eye, EyeOff, FileText, FolderOpen, Info, Layers, Link2, Plus, SearchX, Send, ShieldCheck, Pencil, Tags, TrendingUp, Upload, CheckCircle2, XCircle, UserRound, Copy, Download} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
@@ -251,7 +251,7 @@ export function ManageProblems({ config, user, toast }: Props) {
             live
             placeholder="搜索题目 / 题号…"
           />
-          <span className="muted t-sm">{logic.totalCount} 道</span>
+          <span className="muted t-sm">{logic.total} 道</span>
         </div>
       </div>
 
@@ -319,7 +319,8 @@ export function ManageProblems({ config, user, toast }: Props) {
             )}
           </div>
         </Card>
-        <Pagination page={page} totalPages={Math.max(1, Math.ceil(logic.totalCount / pageSize))} total={logic.totalCount} pageSize={pageSize} onChange={setPage} />
+        {/* 分页用当前查询的筛选后 total（logic.total），KPI 的 totalCount 是全量聚合、不带搜索/难度筛选 */}
+        <Pagination page={page} totalPages={Math.max(1, Math.ceil(logic.total / pageSize))} total={logic.total} pageSize={pageSize} onChange={setPage} />
       </div>
 
       <TagManageModal open={tagManageOpen} onClose={() => setTagManageOpen(false)} toast={toast} />
@@ -349,6 +350,14 @@ function ProblemActions({
   return (
     <>
       <div className="row-actions">
+        {problem.testcaseId ? (
+          <Button className="btn-sm btn-ghost" icon={<Download />}
+            title="下载测试样例包（.in/.out + mate.json）"
+            onClick={async () => {
+              try { await api.downloadTestcase(problem.testcaseId!); toast('success', '测试样例包已开始下载'); }
+              catch (e) { toast('error', (e as Error).message); }
+            }}>下载样例</Button>
+        ) : null}
         {problem.kind === 'context' && config.manageScope ? (
           <Button className="btn-sm btn-ghost" icon={<Copy />}
             onClick={() => runAction(

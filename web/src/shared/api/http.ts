@@ -81,7 +81,7 @@ async function attemptRefresh(): Promise<RefreshResult> {
 }
 
 // 真实的请求基地址；留空表示同源相对路径（由 MSW 拦截，或部署时由反向代理转发到后端）。
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+export const BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 
 export class ApiError extends Error {
   code: string;

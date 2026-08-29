@@ -1,0 +1,1516 @@
+{
+  "total": 213,
+  "order": [
+    "1002",
+    "1003",
+    "1004",
+    "1005",
+    "1006",
+    "1008",
+    "1009",
+    "1010",
+    "1011",
+    "1012",
+    "1013",
+    "1014",
+    "1015",
+    "1016",
+    "1017",
+    "1018",
+    "1019",
+    "1020",
+    "1021",
+    "1022",
+    "1023",
+    "1024",
+    "1025",
+    "1026",
+    "1027",
+    "1028",
+    "1029",
+    "1030",
+    "1031",
+    "1032",
+    "1033",
+    "1034",
+    "1035",
+    "1036",
+    "1037",
+    "1038",
+    "1039",
+    "1040",
+    "1041",
+    "1042",
+    "1043",
+    "1044",
+    "1045",
+    "1046",
+    "1047",
+    "1048",
+    "1049",
+    "1050",
+    "1051",
+    "1052",
+    "1053",
+    "1054",
+    "1055",
+    "1056",
+    "1057",
+    "1058",
+    "1059",
+    "1060",
+    "1061",
+    "1062",
+    "1063",
+    "1064",
+    "1065",
+    "1066",
+    "1067",
+    "1068",
+    "1069",
+    "1070",
+    "1071",
+    "1072",
+    "1073",
+    "1074",
+    "1075",
+    "1076",
+    "1077",
+    "1078",
+    "1079",
+    "1080",
+    "1081",
+    "1082",
+    "1083",
+    "1084",
+    "1085",
+    "1086",
+    "1087",
+    "1088",
+    "1089",
+    "1090",
+    "1091",
+    "1092",
+    "1093",
+    "1094",
+    "1095",
+    "1096",
+    "1097",
+    "1098",
+    "1099",
+    "1125",
+    "1149",
+    "1155",
+    "1158",
+    "1179",
+    "1190",
+    "1199",
+    "1307",
+    "1308",
+    "1309",
+    "1310",
+    "1311",
+    "1312",
+    "1313",
+    "1314",
+    "1315",
+    "1328",
+    "1351",
+    "1514",
+    "1525",
+    "1540",
+    "1541",
+    "1548",
+    "1549",
+    "1563",
+    "1600",
+    "1850",
+    "1909",
+    "1941",
+    "1965",
+    "1966",
+    "1967",
+    "1969",
+    "1970",
+    "1979",
+    "1980",
+    "1981",
+    "1982",
+    "1983",
+    "2010",
+    "2038",
+    "2058",
+    "2118",
+    "2119",
+    "2141",
+    "2196",
+    "2239",
+    "2241",
+    "2258",
+    "2296",
+    "2312",
+    "2347",
+    "2540",
+    "2615",
+    "2661",
+    "2668",
+    "2669",
+    "2670",
+    "2671",
+    "2672",
+    "2678",
+    "2679",
+    "2680",
+    "2822",
+    "2827",
+    "2831",
+    "3951",
+    "3952",
+    "3953",
+    "3954",
+    "3955",
+    "3956",
+    "3957",
+    "3958",
+    "3959",
+    "3960",
+    "5015",
+    "5016",
+    "5017",
+    "5018",
+    "5019",
+    "5020",
+    "5021",
+    "5022",
+    "5023",
+    "5024",
+    "5049",
+    "6033",
+    "7113",
+    "7114",
+    "7115",
+    "7116",
+    "7960",
+    "7961",
+    "7962",
+    "7963",
+    "8865",
+    "8866",
+    "8867",
+    "8868",
+    "9117",
+    "9118",
+    "9119",
+    "9120",
+    "9868",
+    "9869",
+    "9870",
+    "9871",
+    "11361",
+    "11362",
+    "11363",
+    "11364",
+    "14635",
+    "14636",
+    "14637",
+    "14638"
+  ],
+  "info": {
+    "1002": {
+      "name": "[NOIP 2002 普及组] 过河卒",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1003": {
+      "name": "[NOIP 2011 提高组] 铺地毯",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1004": {
+      "name": "[NOIP 2000 提高组] 方格取数",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1005": {
+      "name": "[NOIP 2007 提高组] 矩阵取数游戏",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1006": {
+      "name": "[NOIP 2008 提高组] 传纸条",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1008": {
+      "name": "[NOIP 1998 普及组] 三连击",
+      "diff": 2,
+      "blank": true,
+      "floatish": false
+    },
+    "1009": {
+      "name": "[NOIP 1998 普及组] 阶乘之和",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1010": {
+      "name": "[NOIP 1998 普及组] 幂次方",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1011": {
+      "name": "[NOIP 1998 提高组] 车站",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1012": {
+      "name": "[NOIP 1998 提高组] 拼数",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1013": {
+      "name": "[NOIP 1998 提高组] 进制位",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1014": {
+      "name": "[NOIP 1999 普及组] Cantor 表",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1015": {
+      "name": "[NOIP 1999 普及组] 回文数",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1016": {
+      "name": "[NOIP 1999 普及组/提高组] 旅行家的预算",
+      "diff": 3,
+      "blank": false,
+      "floatish": true
+    },
+    "1017": {
+      "name": "[NOIP 2000 提高组] 进制转换",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1018": {
+      "name": "[NOIP 2000 提高组] 乘积最大",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1019": {
+      "name": "[NOIP 2000 提高组] 单词接龙（疑似错题）",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1020": {
+      "name": "[NOIP 1999 提高组] 导弹拦截",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1021": {
+      "name": "[NOIP 1999 提高组] 邮票面值设计（疑似错题）",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1022": {
+      "name": "[NOIP 2000 普及组] 计算器的改良",
+      "diff": 3,
+      "blank": false,
+      "floatish": true
+    },
+    "1023": {
+      "name": "[NOIP 2000 普及组] 税收与补贴问题",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1024": {
+      "name": "[NOIP 2001 提高组] 一元三次方程求解",
+      "diff": 1,
+      "blank": false,
+      "floatish": true
+    },
+    "1025": {
+      "name": "[NOIP 2001 提高组] 数的划分",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1026": {
+      "name": "[NOIP 2001 提高组] 统计单词个数",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1027": {
+      "name": "[NOIP 2001 提高组] Car 的旅行路线",
+      "diff": 4,
+      "blank": false,
+      "floatish": true
+    },
+    "1028": {
+      "name": "[NOIP 2001 普及组] 数的计算",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1029": {
+      "name": "[NOIP 2001 普及组] 最大公约数和最小公倍数问题",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1030": {
+      "name": "[NOIP 2001 普及组] 求先序排列",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1031": {
+      "name": "[NOIP 2002 提高组] 均分纸牌",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1032": {
+      "name": "[NOIP 2002 提高组] 字串变换（疑似错题）",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1033": {
+      "name": "[NOIP 2002 提高组] 自由落体",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1034": {
+      "name": "[NOIP 2002 提高组] 矩形覆盖",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1035": {
+      "name": "[NOIP 2002 普及组] 级数求和",
+      "diff": 1,
+      "blank": false,
+      "floatish": false
+    },
+    "1036": {
+      "name": "[NOIP 2002 普及组] 选数",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1037": {
+      "name": "[NOIP 2002 普及组] 产生数",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1038": {
+      "name": "[NOIP 2003 提高组] 神经网络",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1039": {
+      "name": "[NOIP 2003 提高组] 侦探推理",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "1040": {
+      "name": "[NOIP 2003 提高组] 加分二叉树",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1041": {
+      "name": "[NOIP 2003 提高组] 传染病控制（疑似错题）",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "1042": {
+      "name": "[NOIP 2003 普及组] 乒乓球",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1043": {
+      "name": "[NOIP 2003 普及组] 数字游戏",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1044": {
+      "name": "[NOIP 2003 普及组] 栈",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1045": {
+      "name": "[NOIP 2003 普及组] 麦森数",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1046": {
+      "name": "[NOIP 2005 普及组] 陶陶摘苹果",
+      "diff": 1,
+      "blank": false,
+      "floatish": false
+    },
+    "1047": {
+      "name": "[NOIP 2005 普及组] 校门外的树",
+      "diff": 1,
+      "blank": false,
+      "floatish": false
+    },
+    "1048": {
+      "name": "[NOIP 2005 普及组] 采药",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1049": {
+      "name": "[NOIP 2001 普及组] 装箱问题",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1050": {
+      "name": "[NOIP 2005 普及组] 循环",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "1051": {
+      "name": "[NOIP 2005 提高组] 谁拿了最多奖学金",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1052": {
+      "name": "[NOIP 2005 提高组] 过河",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1053": {
+      "name": "[NOIP 2005 提高组] 篝火晚会",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "1054": {
+      "name": "[NOIP 2005 提高组] 等价表达式",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "1055": {
+      "name": "[NOIP 2008 普及组] ISBN 号码",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1056": {
+      "name": "[NOIP 2008 普及组] 排座椅",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1057": {
+      "name": "[NOIP 2008 普及组] 传球游戏",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1058": {
+      "name": "[NOIP 2008 普及组] 立体图",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1059": {
+      "name": "[NOIP 2006 普及组] 明明的随机数",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1060": {
+      "name": "[NOIP 2006 普及组] 开心的金明",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1061": {
+      "name": "[NOIP 2006 普及组] Jam 的计数法",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1062": {
+      "name": "[NOIP 2006 普及组] 数列",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1063": {
+      "name": "[NOIP 2006 提高组] 能量项链",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1064": {
+      "name": "[NOIP 2006 提高组] 金明的预算方案",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1065": {
+      "name": "[NOIP 2006 提高组] 作业调度方案",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1066": {
+      "name": "[NOIP 2006 提高组] 2^k 进制数",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "1067": {
+      "name": "[NOIP 2009 普及组] 多项式输出",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1068": {
+      "name": "[NOIP 2009 普及组] 分数线划定",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1069": {
+      "name": "[NOIP 2009 普及组] 细胞分裂",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1070": {
+      "name": "[NOIP 2009 普及组] 道路游戏",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "1071": {
+      "name": "[NOIP 2009 提高组] 潜伏者",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1072": {
+      "name": "[NOIP 2009 提高组] Hankson 的趣味题",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1073": {
+      "name": "[NOIP 2009 提高组] 最优贸易",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1074": {
+      "name": "[NOIP 2009 提高组] 靶形数独",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "1075": {
+      "name": "[NOIP 2012 普及组] 质因数分解",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1076": {
+      "name": "[NOIP 2012 普及组] 寻宝",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1077": {
+      "name": "[NOIP 2012 普及组] 摆花",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1078": {
+      "name": "[NOIP 2012 普及组] 文化之旅（疑似错题）",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1079": {
+      "name": "[NOIP 2012 提高组] Vigenère 密码",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1080": {
+      "name": "[NOIP 2012 提高组] 国王游戏",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "1081": {
+      "name": "[NOIP 2012 提高组] 开车旅行",
+      "diff": 6,
+      "blank": false,
+      "floatish": false
+    },
+    "1082": {
+      "name": "[NOIP 2012 提高组] 同余方程",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1083": {
+      "name": "[NOIP 2012 提高组] 借教室",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1084": {
+      "name": "[NOIP 2012 提高组] 疫情控制",
+      "diff": 7,
+      "blank": false,
+      "floatish": false
+    },
+    "1085": {
+      "name": "[NOIP 2004 普及组] 不高兴的津津",
+      "diff": 1,
+      "blank": false,
+      "floatish": false
+    },
+    "1086": {
+      "name": "[NOIP 2004 普及组] 花生采摘",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1087": {
+      "name": "[NOIP 2004 普及组] FBI 树",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1088": {
+      "name": "[NOIP 2004 普及组] 火星人",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1089": {
+      "name": "[NOIP 2004 提高组] 津津的储蓄计划",
+      "diff": 1,
+      "blank": false,
+      "floatish": false
+    },
+    "1090": {
+      "name": "[NOIP 2004 提高组] 合并果子",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1091": {
+      "name": "[NOIP 2004 提高组] 合唱队形",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1092": {
+      "name": "[NOIP 2004 提高组] 虫食算",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "1093": {
+      "name": "[NOIP 2007 普及组] 奖学金",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1094": {
+      "name": "[NOIP 2007 普及组] 纪念品分组",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1095": {
+      "name": "[NOIP 2007 普及组] 守望者的逃离",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1096": {
+      "name": "[NOIP 2007 普及组] Hanoi 双塔问题",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1097": {
+      "name": "[NOIP 2007 提高组] 统计数字",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1098": {
+      "name": "[NOIP 2007 提高组] 字符串的展开",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1099": {
+      "name": "[NOIP 2007 提高组] 树网的核",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "1125": {
+      "name": "[NOIP 2008 提高组] 笨小猴",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1149": {
+      "name": "[NOIP 2008 提高组] 火柴棒等式",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1155": {
+      "name": "[NOIP 2008 提高组] 双栈排序",
+      "diff": 6,
+      "blank": false,
+      "floatish": false
+    },
+    "1158": {
+      "name": "[NOIP 2010 普及组] 导弹拦截",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1179": {
+      "name": "[NOIP 2010 普及组] 数字统计",
+      "diff": 1,
+      "blank": false,
+      "floatish": false
+    },
+    "1190": {
+      "name": "[NOIP 2010 普及组] 接水问题",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1199": {
+      "name": "[NOIP 2010 普及组] 三国游戏",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1307": {
+      "name": "[NOIP 2011 普及组] 数字反转",
+      "diff": 1,
+      "blank": false,
+      "floatish": false
+    },
+    "1308": {
+      "name": "[NOIP 2011 普及组] 统计单词数",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1309": {
+      "name": "[NOIP 2011 普及组] 瑞士轮",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1310": {
+      "name": "[NOIP 2011 普及组] 表达式的值",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1311": {
+      "name": "[NOIP 2011 提高组] 选择客栈",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1312": {
+      "name": "[NOIP 2011 提高组] Mayan 游戏",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "1313": {
+      "name": "[NOIP 2011 提高组] 计算系数",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1314": {
+      "name": "[NOIP 2011 提高组] 聪明的质监员",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1315": {
+      "name": "[NOIP 2011 提高组] 观光公交",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "1328": {
+      "name": "[NOIP 2014 提高组] 生活大爆炸版石头剪刀布",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1351": {
+      "name": "[NOIP 2014 提高组] 联合权值",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1514": {
+      "name": "[NOIP 2010 提高组] 引水入城",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "1525": {
+      "name": "[NOIP 2010 提高组] 关押罪犯",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1540": {
+      "name": "[NOIP 2010 提高组] 机器翻译",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1541": {
+      "name": "[NOIP 2010 提高组] 乌龟棋",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1548": {
+      "name": "[NOIP 1997 普及组] 棋盘问题",
+      "diff": 1,
+      "blank": false,
+      "floatish": false
+    },
+    "1549": {
+      "name": "[NOIP 1997 提高组] 棋盘问题",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1563": {
+      "name": "[NOIP 2016 提高组] 玩具谜题",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1600": {
+      "name": "[NOIP 2016 提高组] 天天爱跑步",
+      "diff": 7,
+      "blank": false,
+      "floatish": false
+    },
+    "1850": {
+      "name": "[NOIP 2016 提高组] 换教室",
+      "diff": 5,
+      "blank": false,
+      "floatish": true
+    },
+    "1909": {
+      "name": "[NOIP 2016 普及组] 买铅笔",
+      "diff": 1,
+      "blank": false,
+      "floatish": false
+    },
+    "1941": {
+      "name": "[NOIP 2014 提高组] 飞扬的小鸟",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1965": {
+      "name": "[NOIP 2013 提高组] 转圈游戏",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1966": {
+      "name": "[NOIP 2013 提高组] 火柴排队",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "1967": {
+      "name": "[NOIP 2013 提高组] 货车运输",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "1969": {
+      "name": "[NOIP 2013 提高组] 积木大赛",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1970": {
+      "name": "[NOIP 2013 提高组] 花匠",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "1979": {
+      "name": "[NOIP 2013 提高组] 华容道",
+      "diff": 7,
+      "blank": false,
+      "floatish": false
+    },
+    "1980": {
+      "name": "[NOIP 2013 普及组] 计数问题",
+      "diff": 1,
+      "blank": false,
+      "floatish": false
+    },
+    "1981": {
+      "name": "[NOIP 2013 普及组] 表达式求值",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "1982": {
+      "name": "[NOIP 2013 普及组] 小朋友的数字",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "1983": {
+      "name": "[NOIP 2013 普及组] 车站分级",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "2010": {
+      "name": "[NOIP 2016 普及组] 回文日期",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "2038": {
+      "name": "[NOIP 2014 提高组] 无线网络发射器选址",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "2058": {
+      "name": "[NOIP 2016 普及组] 海港",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "2118": {
+      "name": "[NOIP 2014 普及组] 比例简化",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "2119": {
+      "name": "[NOIP 2016 普及组] 魔法阵",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "2141": {
+      "name": "[NOIP 2014 普及组] 珠心算测验",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "2196": {
+      "name": "[NOIP 1996 提高组] 挖地雷",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "2239": {
+      "name": "[NOIP 2014 普及组] 螺旋矩阵",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "2241": {
+      "name": "统计方形（数据加强版）",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "2258": {
+      "name": "[NOIP 2014 普及组] 子矩阵",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "2296": {
+      "name": "[NOIP 2014 提高组] 寻找道路",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "2312": {
+      "name": "[NOIP 2014 提高组] 解方程",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "2347": {
+      "name": "[NOIP 1996 提高组] 砝码称重",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "2540": {
+      "name": "[NOIP 2015 提高组] 斗地主 加强版",
+      "diff": 7,
+      "blank": false,
+      "floatish": false
+    },
+    "2615": {
+      "name": "[NOIP 2015 提高组] 神奇的幻方",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "2661": {
+      "name": "[NOIP 2015 提高组] 信息传递",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "2668": {
+      "name": "[NOIP 2015 提高组] 斗地主",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "2669": {
+      "name": "[NOIP 2015 普及组] 金币",
+      "diff": 1,
+      "blank": false,
+      "floatish": false
+    },
+    "2670": {
+      "name": "[NOIP 2015 普及组] 扫雷游戏",
+      "diff": 1,
+      "blank": false,
+      "floatish": false
+    },
+    "2671": {
+      "name": "[NOIP 2015 普及组] 求和",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "2672": {
+      "name": "[NOIP 2015 普及组] 推销员",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "2678": {
+      "name": "[NOIP 2015 提高组] 跳石头",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "2679": {
+      "name": "[NOIP 2015 提高组] 子串",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "2680": {
+      "name": "[NOIP 2015 提高组] 运输计划",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "2822": {
+      "name": "[NOIP 2016 提高组] 组合数问题",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "2827": {
+      "name": "[NOIP 2016 提高组] 蚯蚓",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "2831": {
+      "name": "[NOIP 2016 提高组] 愤怒的小鸟",
+      "diff": 5,
+      "blank": false,
+      "floatish": true
+    },
+    "3951": {
+      "name": "[NOIP 2017 提高组] 小凯的疑惑",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "3952": {
+      "name": "[NOIP 2017 提高组] 时间复杂度",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "3953": {
+      "name": "[NOIP 2017 提高组] 逛公园",
+      "diff": 6,
+      "blank": false,
+      "floatish": false
+    },
+    "3954": {
+      "name": "[NOIP 2017 普及组] 成绩",
+      "diff": 1,
+      "blank": false,
+      "floatish": false
+    },
+    "3955": {
+      "name": "[NOIP 2017 普及组] 图书管理员",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "3956": {
+      "name": "[NOIP 2017 普及组] 棋盘",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "3957": {
+      "name": "[NOIP 2017 普及组] 跳房子",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "3958": {
+      "name": "[NOIP 2017 提高组] 奶酪",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "3959": {
+      "name": "[NOIP 2017 提高组] 宝藏",
+      "diff": 7,
+      "blank": false,
+      "floatish": false
+    },
+    "3960": {
+      "name": "[NOIP 2017 提高组] 列队",
+      "diff": 7,
+      "blank": false,
+      "floatish": false
+    },
+    "5015": {
+      "name": "[NOIP 2018 普及组] 标题统计",
+      "diff": 1,
+      "blank": false,
+      "floatish": false
+    },
+    "5016": {
+      "name": "[NOIP 2018 普及组] 龙虎斗",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "5017": {
+      "name": "[NOIP 2018 普及组] 摆渡车",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "5018": {
+      "name": "[NOIP 2018 普及组] 对称二叉树",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "5019": {
+      "name": "[NOIP 2018 提高组] 铺设道路",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "5020": {
+      "name": "[NOIP 2018 提高组] 货币系统",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "5021": {
+      "name": "[NOIP 2018 提高组] 赛道修建",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "5022": {
+      "name": "[NOIP 2018 提高组] 旅行",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "5023": {
+      "name": "[NOIP 2018 提高组] 填数游戏",
+      "diff": 8,
+      "blank": false,
+      "floatish": false
+    },
+    "5024": {
+      "name": "[NOIP 2018 提高组] 保卫王国",
+      "diff": 7,
+      "blank": false,
+      "floatish": false
+    },
+    "5049": {
+      "name": "[NOIP 2018 提高组] 旅行 加强版",
+      "diff": 7,
+      "blank": false,
+      "floatish": false
+    },
+    "6033": {
+      "name": "[NOIP 2004 提高组] 合并果子 加强版",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "7113": {
+      "name": "[NOIP2020] 排水系统",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "7114": {
+      "name": "[NOIP2020] 字符串匹配",
+      "diff": 6,
+      "blank": false,
+      "floatish": false
+    },
+    "7115": {
+      "name": "[NOIP2020] 移球游戏",
+      "diff": 7,
+      "blank": false,
+      "floatish": false
+    },
+    "7116": {
+      "name": "[NOIP2020] 微信步数",
+      "diff": 7,
+      "blank": false,
+      "floatish": false
+    },
+    "7960": {
+      "name": "[NOIP2021] 报数",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "7961": {
+      "name": "[NOIP2021] 数列",
+      "diff": 6,
+      "blank": false,
+      "floatish": false
+    },
+    "7962": {
+      "name": "[NOIP2021] 方差",
+      "diff": 7,
+      "blank": false,
+      "floatish": false
+    },
+    "7963": {
+      "name": "[NOIP2021] 棋局",
+      "diff": 8,
+      "blank": false,
+      "floatish": false
+    },
+    "8865": {
+      "name": "[NOIP2022] 种花",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "8866": {
+      "name": "[NOIP2022] 喵了个喵",
+      "diff": 7,
+      "blank": false,
+      "floatish": false
+    },
+    "8867": {
+      "name": "[NOIP2022] 建造军营",
+      "diff": 6,
+      "blank": false,
+      "floatish": false
+    },
+    "8868": {
+      "name": "[NOIP2022] 比赛",
+      "diff": 7,
+      "blank": false,
+      "floatish": false
+    },
+    "9117": {
+      "name": "[春季测试 2023] 涂色游戏",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "9118": {
+      "name": "[春季测试 2023] 幂次",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "9119": {
+      "name": "[春季测试 2023] 圣诞树",
+      "diff": 6,
+      "blank": false,
+      "floatish": true
+    },
+    "9120": {
+      "name": "[春季测试 2023] 密码锁",
+      "diff": 6,
+      "blank": false,
+      "floatish": false
+    },
+    "9868": {
+      "name": "[NOIP2023] 词典",
+      "diff": 2,
+      "blank": false,
+      "floatish": false
+    },
+    "9869": {
+      "name": "[NOIP2023] 三值逻辑",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "9870": {
+      "name": "[NOIP2023] 双序列拓展",
+      "diff": 7,
+      "blank": false,
+      "floatish": false
+    },
+    "9871": {
+      "name": "[NOIP2023] 天天爱打卡",
+      "diff": 6,
+      "blank": false,
+      "floatish": false
+    },
+    "11361": {
+      "name": "[NOIP2024] 编辑字符串",
+      "diff": 5,
+      "blank": false,
+      "floatish": false
+    },
+    "11362": {
+      "name": "[NOIP2024] 遗失的赋值",
+      "diff": 4,
+      "blank": false,
+      "floatish": false
+    },
+    "11363": {
+      "name": "[NOIP2024] 树的遍历",
+      "diff": 7,
+      "blank": false,
+      "floatish": false
+    },
+    "11364": {
+      "name": "[NOIP2024] 树上查询",
+      "diff": 7,
+      "blank": false,
+      "floatish": false
+    },
+    "14635": {
+      "name": "[NOIP2025] 糖果店",
+      "diff": 3,
+      "blank": false,
+      "floatish": false
+    },
+    "14636": {
+      "name": "[NOIP2025] 清仓甩卖",
+      "diff": 7,
+      "blank": false,
+      "floatish": false
+    },
+    "14637": {
+      "name": "[NOIP2025] 树的价值",
+      "diff": 8,
+      "blank": false,
+      "floatish": false
+    },
+    "14638": {
+      "name": "[NOIP2025] 序列询问",
+      "diff": 8,
+      "blank": false,
+      "floatish": false
+    }
+  },
+  "done": [
+    "1002",
+    "1003",
+    "1008",
+    "1009",
+    "1010",
+    "1011",
+    "1012",
+    "1014",
+    "1015",
+    "1017",
+    "1018",
+    "1020",
+    "1036",
+    "1046",
+    "1059",
+    "1158"
+  ]
+}

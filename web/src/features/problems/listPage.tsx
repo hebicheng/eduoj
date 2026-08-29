@@ -15,11 +15,11 @@ import {
 } from 'lucide-react';
 import { formatDistanceStrict } from 'date-fns';
 import { zhCN } from 'date-fns/locale';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
 import { FilterSelect } from '../../shared/components/FilterSelect';
-import { Badge, Button, Card, CardHeader, diffName, EmptyState, Pagination, SearchBox, TagList, useSearchKeywordState } from '../../shared/ui';
+import { Badge, Button, Card, CardHeader, diffName, EmptyState, Pagination, SearchBox, TagList, TipLink, useSearchKeywordState } from '../../shared/ui';
 import type { Contest, Course, Homework, Problem, ProblemBankProgress, ProblemListMeta, Submission, User } from '../../shared/types';
 import { problemCanonicalId, problemPublicCode } from '../../shared/lib/problemIdentity';
 
@@ -33,7 +33,7 @@ function ProblemMini({ problem }: { problem: Problem }) {
   return (
     <div className="work-item">
       <div>
-        <a className="title" href={`/problems/${problemCanonicalId(problem)}`}>{problem.title}</a>
+        <TipLink className="title" href={`/problems/${problemCanonicalId(problem)}`} text={problem.title} />
         <p className="muted">{problem.tags.slice(0, 2).join(' · ')} · 通过率 {problem.acceptance}%</p>
       </div>
       <span className={`diff ${problem.difficulty}`}>{diffName(problem.difficulty)}</span>
@@ -69,7 +69,7 @@ function RecentPracticeCard({ user }: { user: User | null }) {
       setRecentPractice([]);
       return;
     }
-    api.getMyRecentProblems(5)
+    api.getMyRecentProblems(7)
       .then((items) => {
         const list = Array.isArray(items) ? items : [];
         // 按题去重：同一题多次提交只保留最新一次，避免近期练习被单题刷屏
@@ -136,6 +136,53 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
   const [totalPages, setTotalPages] = useState(1);
   const [realTotal, setRealTotal] = useState(0);
   const pageSize = 12;
+
+  // 标签列内容自适应：渲染后测量各行「标签 + +N」的自然单行宽度，取最大值作为列宽
+  // （展开查看全部标签的行不参与测量，展开态允许换行）。拖拽手柄可在此基础上手动微调。
+  const TAG_COL_MIN = 90;
+  const TAG_COL_MAX = 360;
+  const [tagColWidth, setTagColWidth] = useState(150);
+  const tableRef = useRef<HTMLTableElement>(null);
+  const dragState = useRef<{ startX: number; startW: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const tds = tableRef.current?.querySelectorAll('td.tag-cell');
+    if (!tds?.length) return;
+    let max = 0;
+    tds.forEach((td) => {
+      const list = td.querySelector<HTMLElement>('.tag-list');
+      if (!list || list.hasAttribute('data-expanded')) return;
+      const prev = list.style.cssText;
+      list.style.flexWrap = 'nowrap';
+      list.style.width = 'max-content';
+      max = Math.max(max, list.offsetWidth);
+      list.style.cssText = prev;
+    });
+    if (max) {
+      const needed = Math.min(TAG_COL_MAX, Math.max(TAG_COL_MIN, max + 30)); // +30 = 单元格左右 padding 及余量
+      setTagColWidth((w) => (w === needed ? w : needed));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [problems]);
+
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      if (!dragState.current) return;
+      // 向右拖 → 题目列变宽 → 标签列收窄
+      setTagColWidth(Math.min(TAG_COL_MAX, Math.max(TAG_COL_MIN, dragState.current.startW - (e.clientX - dragState.current.startX))));
+    };
+    const onUp = () => {
+      if (!dragState.current) return;
+      dragState.current = null;
+      document.body.classList.remove('col-resizing');
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, []);
 
   useEffect(() => {
     api.listProblemsPage({ type, search, difficulty, tag: tag === 'all' ? undefined : tag, status, pageNo: page, pageSize }).then((res) => {
@@ -266,13 +313,30 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
         <Card>
           <CardHeader title={`题目列表${tag !== 'all' ? ` · ${tag}` : ''}`} icon={<ListChecks style={{ color: 'var(--brand)' }} />} />
           <div className="scroll-x">
-            <table className="table problem-table">
+            <table className="table problem-table" ref={tableRef}>
             <thead>
               <tr>
-                <th className="row-status" />
-                <th style={{ width: 46 }}>#</th>
-                <th>题目</th>
-                <th style={{ width: 180 }}>标签</th>
+                <th className="row-status" style={{ width: 44 }} />
+                <th style={{ width: 84 }}>#</th>
+                <th className="col-resizable">
+                  题目
+                  <span
+                    className="col-resizer"
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="拖动调整题目列宽度"
+                    onMouseDown={(e) => {
+                      const th = e.currentTarget.closest('th');
+                      const tagTh = e.currentTarget.closest('tr')?.querySelector('th:nth-child(4)') as HTMLElement | null;
+                      if (!th || !tagTh) return;
+                      dragState.current = { startX: e.clientX, startW: tagTh.offsetWidth };
+                      document.body.classList.add('col-resizing');
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
+                  />
+                </th>
+                <th className="col-tag" style={{ width: tagColWidth }}>标签</th>
                 <th style={{ width: 90 }}>难度</th>
                 <th style={{ width: 150 }}>通过率</th>
                 <th style={{ width: 80 }} className="num">提交</th>
@@ -283,8 +347,8 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
                 <tr key={problem.id}>
                   <td className="row-status">{problem.solved ? <CheckCircle2 className="st-ac" /> : problem.tried ? <CircleDot className="st-try" /> : <Circle className="st-none" />}</td>
                   <td className="muted mono">{problemPublicCode(problem)}</td>
-                  <td><a className="title" href={`/problems/${problemCanonicalId(problem)}`}>{problem.title}</a></td>
-                  <td><TagList tags={problem.tags} /></td>
+                  <td><TipLink className="title" href={`/problems/${problemCanonicalId(problem)}`} text={problem.title} /></td>
+                  <td className="tag-cell"><TagList tags={problem.tags} max={1} /></td>
                   <td><span className={`diff ${problem.difficulty}`}>{diffName(problem.difficulty)}</span></td>
                   <td>
                     <span className="acc-mini">

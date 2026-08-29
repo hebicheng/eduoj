@@ -201,6 +201,14 @@ public class ProblemView {
      * 用于列表接口，避免匿名/普通用户从列表拖回完整题面与答案类数据。
      */
     public static ProblemView fromList(ProblemEntity p, Boolean solved, Boolean tried) {
+        return fromList(p, solved, tried, false);
+    }
+
+    /**
+     * withTestcaseId=true 时保留绑定的 testcaseId（管理端列表"下载样例"需要）。
+     * 下载接口自身有权限校验（超管/上传者/绑定题 owner），公开列表仍剥离。
+     */
+    public static ProblemView fromList(ProblemEntity p, Boolean solved, Boolean tried, boolean withTestcaseId) {
         ProblemView v = from(p, solved, tried);
         v.setStatement(null);
         v.setInputDescription(null);
@@ -217,7 +225,9 @@ public class ProblemView {
         v.setSpjCode(null);
         v.setFunctionTemplates(null);
         v.setBlankConfig(null);
-        v.setTestcaseId(null);
+        if (!withTestcaseId) {
+            v.setTestcaseId(null);
+        }
         return v;
     }
 

@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Database,
+  Eraser,
   Globe,
   ImagePlus,
   Loader2,
@@ -20,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../../shared/api';
+import { api, type UnusedTestcase } from '../../shared/api';
 import {
   Badge,
   Button,
@@ -137,6 +138,42 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
   const [danger, setDanger] = useState<null | 'queue' | 'rating'>(null);
   const [judge, setJudge] = useState<JudgeNodesData | null>(null);
   const [historyPage, setHistoryPage] = useState({ list: [] as AuditRecord[], total: 0, pageNo: 1, pageSize: 10, loading: false });
+  // 样例精简：未使用样例列表与多选
+  const [cleanupOpen, setCleanupOpen] = useState(false);
+  const [unused, setUnused] = useState<UnusedTestcase[] | null>(null);
+  const [cleanupSelected, setCleanupSelected] = useState<Set<string>>(new Set());
+  const [cleanupLoading, setCleanupLoading] = useState(false);
+  const [cleanupRunning, setCleanupRunning] = useState(false);
+  const [cleanupError, setCleanupError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.listUnusedTestcases().then(setUnused).catch(() => setUnused([]));
+  }, []);
+
+  const openCleanup = async () => {
+    setCleanupOpen(true);
+    setCleanupLoading(true);
+    setCleanupSelected(new Set());
+    setCleanupError(null);
+    try { setUnused(await api.listUnusedTestcases()); }
+    catch (e) {
+      setCleanupError((e as Error).message);
+      setUnused([]);
+    }
+    finally { setCleanupLoading(false); }
+  };
+
+  const runCleanup = async () => {
+    if (!cleanupSelected.size) return;
+    setCleanupRunning(true);
+    try {
+      const res = await api.cleanupTestcases([...cleanupSelected]);
+      toast('success', `已清理 ${res.deleted} 个未使用样例${res.skipped.length ? `，跳过 ${res.skipped.length} 个（刚被绑定）` : ''}`);
+      setCleanupOpen(false);
+      await openCleanup();
+    } catch (e) { toast('error', (e as Error).message); }
+    finally { setCleanupRunning(false); }
+  };
   const [mailTo, setMailTo] = useState(user.email ?? ''); // 测试收件邮箱：默认当前登录管理员邮箱，可改
   const [mailBusy, setMailBusy] = useState(false);
 
@@ -274,7 +311,65 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
   const totalQueued = judge?.judgeNodes.reduce((s, n) => s + (n.queued ?? 0), 0) ?? 0;
 
   return (
-    <div>
+      <>
+      {cleanupOpen ? (
+        <Modal title="样例精简 · 未使用的测试样例" open={cleanupOpen} onClose={() => setCleanupOpen(false)}>
+          {cleanupLoading ? (
+            <p className="muted t-sm">加载中…</p>
+          ) : cleanupError ? (
+            <p style={{ color: 'var(--wa)' }}>加载失败：{cleanupError}（请确认后端已更新并重启）</p>
+          ) : !unused || unused.length === 0 ? (
+            <EmptyState title="当前没有未使用的测试样例" detail="所有测试样例都已绑定题目。" />
+          ) : (
+            <>
+              <p className="muted t-sm mb-12">
+                共 {unused.length} 个未绑定样例（含题目已删除的孤儿），
+                已选 {cleanupSelected.size} 个 · 可释放约{' '}
+                {(unused.filter((u) => cleanupSelected.has(u.id)).reduce((acc, u) => acc + u.totalBytes, 0) / 1024 / 1024).toFixed(2)} MB
+              </p>
+              <div className="scroll-x" style={{ maxHeight: 360, overflowY: 'auto' }}>
+                <table className="table">
+                  <thead><tr>
+                    <th style={{ width: 40 }}></th>
+                    <th>样例 ID</th><th style={{ width: 80 }}>测试点</th><th style={{ width: 90 }}>大小</th>
+                    <th style={{ width: 150 }}>上传时间</th><th style={{ width: 110 }}>状态</th>
+                  </tr></thead>
+                  <tbody>
+                    {unused.map((u) => (
+                      <tr key={u.id}>
+                        <td>
+                          <input type="checkbox" checked={cleanupSelected.has(u.id)}
+                            onChange={(e) => {
+                              const next = new Set(cleanupSelected);
+                              if (e.target.checked) next.add(u.id); else next.delete(u.id);
+                              setCleanupSelected(next);
+                            }} />
+                        </td>
+                        <td className="mono t-sm">{u.id}</td>
+                        <td className="tabnum">{u.caseCount}</td>
+                        <td className="tabnum t-sm">{(u.totalBytes / 1024).toFixed(1)} KB</td>
+                        <td className="t-sm muted">{u.uploadedAt ? new Date(u.uploadedAt).toLocaleString() : '-'}</td>
+                        <td className="t-sm">{u.boundProblemId != null
+                          ? <span style={{ color: 'var(--wa)' }}>原绑定题目已删除/换绑</span>
+                          : <span className="muted">从未绑定</span>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="flex items-center justify-between mt-16">
+                <button className="btn btn-ghost btn-sm"
+                  onClick={() => setCleanupSelected(new Set(unused.map((u) => u.id)))}>全选</button>
+                <button className="btn btn-primary btn-sm" disabled={!cleanupSelected.size || cleanupRunning}
+                  onClick={runCleanup}>
+                  {cleanupRunning ? '清理中…' : `清理选中 ${cleanupSelected.size} 项`}
+                </button>
+              </div>
+            </>
+          )}
+        </Modal>
+      ) : null}
+      <div>
       <div className="page-head">
         <div className="copy">
           <h2>系统设置</h2>
@@ -309,9 +404,12 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
         )}
         {active === 'judge' && (
           <>
-            <JudgeSection judge={judge}
+            <JudgeSection judge={judge} onOpenCleanup={openCleanup}
               onRefresh={() => api.judgeNodes().then(setJudge).catch(() => toast('error', '刷新评测机状态失败'))}
               onTest={judgeTest} nodeOnline={nodeOnline} totalRunning={totalRunning} totalQueued={totalQueued} />
+            <CleanupSection onOpenCleanup={openCleanup}
+              unusedCount={unused == null ? null : unused.length}
+              unusedBytes={unused == null ? 0 : unused.reduce((acc, u) => acc + (u.totalBytes || 0), 0)} />
             <JudgeConfigSection data={data.judge} update={(p) => updateGroup('judge', p)} />
           </>
         )}
@@ -379,7 +477,8 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
         onCancel={() => setDanger(null)}
         onConfirm={doDanger}
       />
-    </div>
+      </div>
+      </>
   );
 }
 
@@ -568,10 +667,11 @@ function MailSection({ data, update, toast, mailTo, setMailTo, mailBusy, onTest 
 
 // ── 评测机状态 ──
 
-function JudgeSection({ judge, onRefresh, onTest, nodeOnline, totalRunning, totalQueued }: {
+function JudgeSection({ judge, onRefresh, onTest, onOpenCleanup, nodeOnline, totalRunning, totalQueued }: {
   judge: JudgeNodesData | null;
   onRefresh: () => void;
   onTest: (n: JudgeNode) => void;
+  onOpenCleanup: () => void;
   nodeOnline: JudgeNode | undefined;
   totalRunning: number;
   totalQueued: number;
@@ -636,6 +736,26 @@ function JudgeSection({ judge, onRefresh, onTest, nodeOnline, totalRunning, tota
           </div>
         </>
       )}
+      </Card>
+    </div>
+  );
+}
+
+
+// ── 样例精简 ──
+
+function CleanupSection({ onOpenCleanup, unusedCount, unusedBytes }: { onOpenCleanup: () => void; unusedCount: number | null; unusedBytes: number }) {
+  return (
+    <div className="setting-anchor">
+      <Card className="card-pad setting-section">
+        <SectionHead icon={<Eraser size={16} />} title="样例精简" sub="清理未被任何题目引用的测试样例 · 仅超管" />
+        <p className="t-sm muted mt-12">
+          以题目侧引用关系为唯一标准：只要没有题目绑定该样例，它就会出现在这里。上传、换绑或删除题目后产生的残留数据都会被扫出。点击下方按钮查看当前所有未被任何题目绑定的测试样例，
+          确认后可一键清理并同步删除判题机上的副本。
+        </p>
+        <Row label="未使用样例" desc={unusedCount == null ? '点击「查看并清理」加载' : `当前 ${unusedCount} 个 · 约 ${(unusedBytes / 1024 / 1024).toFixed(2)} MB`}>
+          <button className="btn btn-primary btn-sm" onClick={onOpenCleanup}><Eraser size={14} />查看并清理</button>
+        </Row>
       </Card>
     </div>
   );

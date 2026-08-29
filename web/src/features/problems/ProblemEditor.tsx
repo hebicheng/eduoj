@@ -6,8 +6,7 @@ import {
   Save,
   TriangleAlert,
   Upload,
-  X,
-} from 'lucide-react';
+  X, Download } from 'lucide-react';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { ChangeEvent, ForwardedRef } from 'react';
 import { api } from '../../shared/api';
@@ -464,12 +463,15 @@ const ProblemEditorImpl = ({
       // 保存成功后更新快照，清空 dirty（含测试点条目基准）
       setSavedForm(structuredClone(form));
       setTcSavedEntries(tcEntries.map((e) => ({ ...e })));
-      // 新标签提示：不在标签库（待审核）的标签将在审核通过后生效
+      // 新标签提示：不在标签库（待审核）的标签将在审核通过后生效。
+      // 用全量 statuses 接口判断；candidates 接口 LIMIT 20，approved 标签多于 20 个时会误报
       if (tags.length) {
-        api.listTagCandidates()
-          .then((list) => {
-            const approved = new Set(list.map((t) => t.name));
-            const pending = tags.filter((t) => !approved.has(t));
+        api.listTagStatuses()
+          .then((statuses) => {
+            const pending = tags.filter((t) => {
+              const st = statuses[t];
+              return st !== 'approved' && st !== 'rejected';
+            });
             if (pending.length) {
               toast('info', `标签「${pending.join('、')}」将在审核通过后生效`);
             }
@@ -731,6 +733,17 @@ const ProblemEditorImpl = ({
               <input ref={fileInputRef} type="file" accept=".zip,application/zip"
                 style={{ display: 'none' }} onChange={uploadFile} disabled={uploading} />
             </label>
+            {testcase ? (
+              <button type="button" className="btn btn-ghost btn-sm"
+                onClick={async () => {
+                  try {
+                    await api.downloadTestcase(testcase.id);
+                    toast('success', '测试样例包已开始下载');
+                  } catch (e) { toast('error', (e as Error).message); }
+                }}>
+                <Download />下载 ZIP
+              </button>
+            ) : null}
           </div>
         </div>
 

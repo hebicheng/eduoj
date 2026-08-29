@@ -86,7 +86,8 @@ public class ProblemService {
     /** 题库列表。query 参数对齐前端 ProblemQuery:owner/status/type/difficulty/tag/source/search/assetScope/ownerType/reviewStatus/pageNo/pageSize。
      *  管理端路径（无 solved/tried/todo 内存状态过滤）走 DB 层分页（业界最佳：LIMIT/OFFSET + total），
      *  学生端 solved 类状态过滤保持内存路径（依赖 solved 状态，数据量中等）。 */
-    public ProblemListResult list(Long userId, boolean canManageAll, java.util.Map<String, String> query) {
+    /** 列表查询的公共过滤条件（owner/contextType/manageScope/filters/ownerType/reviewStatus），不含排序与分页 */
+    private LambdaQueryWrapper<ProblemEntity> buildListWrapper(Long userId, boolean canManageAll, java.util.Map<String, String> query) {
         LambdaQueryWrapper<ProblemEntity> w = new LambdaQueryWrapper<>();
         String owner = query.get("owner");
         String manageScope = normalizeManageScope(query.get("manageScope"));
@@ -129,8 +130,13 @@ public class ProblemService {
         if (has(reviewStatus) && !"all".equals(reviewStatus)) {
             w.eq(ProblemEntity::getReviewStatus, reviewStatus);
         }
-        // display_index: 公共题库="" 按 id;比赛/作业有题号按题号(字母序 A/B/C)
-        // 排序在 count 之后追加（PG 的 COUNT 不允许带 ORDER BY）
+        return w;
+    }
+
+    public ProblemListResult list(Long userId, boolean canManageAll, java.util.Map<String, String> query) {
+        LambdaQueryWrapper<ProblemEntity> w = buildListWrapper(userId, canManageAll, query);
+        String owner = query.get("owner");
+        String manageScope = normalizeManageScope(query.get("manageScope"));
         boolean memoryStatusFilter = isMemoryStatusFilter(query.get("status"), userId != null);
         long pageNo = parsePositive(query.get("pageNo"), 1);
         long pageSize = has(query.get("pageNo")) || has(query.get("pageSize")) ? parsePositive(query.get("pageSize"), 12) : 0;
@@ -152,39 +158,80 @@ public class ProblemService {
             total = 0L; // 内存路径在过滤后重算
         }
         Map<Integer, Boolean> solvedMap = userId == null ? Collections.emptyMap() : batchSolveStatus(userId, problems);
+        // 管理端列表（owner=mine/all）保留 testcaseId 供"下载样例"；公开题库列表继续剥离（下载接口另有权限校验）
+        boolean manageList = "mine".equals(query.get("owner")) || "all".equals(query.get("owner"));
         List<ProblemView> views = problems.stream()
                 .map(p -> {
-                    ProblemView v = userId == null ? ProblemView.fromList(p, null, null)
-                            : ProblemView.fromList(p, solvedMap.get(p.getId()), solvedMap.containsKey(p.getId()));
+                    ProblemView v = userId == null ? ProblemView.fromList(p, null, null, manageList)
+                            : ProblemView.fromList(p, solvedMap.get(p.getId()), solvedMap.containsKey(p.getId()), manageList);
                     // 列表/筛选场景一律仅展示审核通过的标签（pending/rejected 仅在编辑页回显与标签管理中可见）
                     v.setTags(tagService.approvedNamesByIds(p.getTagIds()));
                     return v;
                 })
                 .toList();
-        List<ProblemView> filtered;
+        List<ProblemView> fullFiltered;   // 筛选后全量（内存路径可得；DB 分页路径仅当前页）
+        List<ProblemView> pageItems;      // 实际返回的当前页
         if (memoryStatusFilter) {
-            filtered = applyStatusFilter(views, query.get("status"), true);
-            total = filtered.size();
-            if (pageSize > 0) {
-                filtered = pageSlice(filtered, pageNo, pageSize);
-            }
+            fullFiltered = applyStatusFilter(views, query.get("status"), true);
+            total = fullFiltered.size();
+            pageItems = pageSize > 0 ? pageSlice(fullFiltered, pageNo, pageSize) : fullFiltered;
         } else {
-            filtered = views;
+            fullFiltered = views;
+            pageItems = views;
         }
-        enrichOwnerDisplay(filtered);
-        enrichContextSource(filtered);
-        decorateReferenceCounts(filtered);
-        if (userId != null && !filtered.isEmpty()) {
+        enrichOwnerDisplay(pageItems);
+        enrichContextSource(pageItems);
+        decorateReferenceCounts(pageItems);
+        if (userId != null && !pageItems.isEmpty()) {
             Set<String> favIds = favoriteService.favoritedIds(userId, "problem",
-                    filtered.stream().map(ProblemView::getIdInt).filter(java.util.Objects::nonNull).map(String::valueOf).toList());
-            filtered.forEach(v -> v.setFavorited(v.getIdInt() != null && favIds.contains(String.valueOf(v.getIdInt()))));
+                    pageItems.stream().map(ProblemView::getIdInt).filter(java.util.Objects::nonNull).map(String::valueOf).toList());
+            pageItems.forEach(v -> v.setFavorited(v.getIdInt() != null && favIds.contains(String.valueOf(v.getIdInt()))));
         } else {
-            filtered.forEach(v -> v.setFavorited(false));
+            pageItems.forEach(v -> v.setFavorited(false));
         }
-        Map<String, Object> meta = buildProblemListMeta(filtered);
+        // 标签筛选条必须基于全量筛选结果而非当前页：DB 分页路径的 views 已被 LIMIT，
+        // 按当前页统计会导致标签条只剩当前页碰巧出现的标签，需另查一次全量 tag_ids 聚合
+        Map<String, Object> meta = buildProblemListMeta(fullFiltered);
+        if (!memoryStatusFilter) {
+            Map<String, Object> bankStats = buildBankTopicStats(
+                    problemMapper.selectList(buildListWrapper(userId, canManageAll, query).select(ProblemEntity::getTagIds)));
+            meta.put("topicTags", bankStats.get("topicTags"));
+            meta.put("topicTagMoreCount", bankStats.get("topicTagMoreCount"));
+        }
         meta.put("counts", buildProblemTabCounts(userId, canManageAll, owner, manageScope));
-        if (pageSize <= 0) pageSize = Math.max(1, filtered.size());
-        return new ProblemListResult(filtered, pageNo, pageSize, total, meta);
+        if (pageSize <= 0) pageSize = Math.max(1, pageItems.size());
+        return new ProblemListResult(pageItems, pageNo, pageSize, total, meta);
+    }
+
+    /**
+     * 题库级标签聚合：基于全量题目的 tag_ids 统计 top7 已审核标签。
+     * 标签筛选条以全库为口径；同一题的重复标签只计一次。tagService.approvedIdNameMap 过滤未审核标签。
+     */
+    private Map<String, Object> buildBankTopicStats(List<ProblemEntity> rows) {
+        Map<Long, Integer> counts = new HashMap<>();
+        for (ProblemEntity p : rows) {
+            List<Long> ids = p.getTagIds();
+            if (ids == null || ids.isEmpty()) continue;
+            for (Long id : new java.util.HashSet<>(ids)) counts.merge(id, 1, Integer::sum);
+        }
+        Map<Long, String> approved = tagService.approvedIdNameMap();
+        List<Map.Entry<Long, Integer>> top = counts.entrySet().stream()
+                .filter(e -> approved.containsKey(e.getKey()))
+                .sorted(Map.Entry.<Long, Integer>comparingByValue().reversed().thenComparing(Map.Entry::getKey))
+                .limit(7)
+                .toList();
+        List<Map<String, Object>> topicTags = new java.util.ArrayList<>();
+        for (Map.Entry<Long, Integer> e : top) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("key", approved.get(e.getKey()));
+            row.put("label", approved.get(e.getKey()));
+            row.put("count", e.getValue());
+            topicTags.add(row);
+        }
+        Map<String, Object> meta = new LinkedHashMap<>();
+        meta.put("topicTags", topicTags);
+        meta.put("topicTagMoreCount", Math.max(0, approved.size() - topicTags.size()));
+        return meta;
     }
 
     /** 按 id 批量取题目视图（我的收藏页用；含 solved/tried/favorited 状态） */
@@ -961,6 +1008,8 @@ public class ProblemService {
             throw ApiException.conflict("题目已有提交或被引用,不能删除,请改为下架");
         }
         problemMapper.deleteById(id);
+        // 解绑题目关联的测试数据（bound_problem_id 置 null），避免产生指向已删题目的孤儿样例
+        testcaseBinder.unbindProblem(p.getTestcaseId(), id);
         return true;
     }
 

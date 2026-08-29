@@ -249,10 +249,13 @@ export function ProfilePage({ user, toast, onUserChanged }: { user: User; toast:
     if (topicChartInstance.current) topicChartInstance.current.destroy();
     // 仅展示个人已覆盖（做对至少一题）的知识点；后端按全库标签聚合，solved=0 的标签不属于"掌握"
     const radarItems = topicMastery.filter((t) => (t.solved ?? 0) > 0).slice(0, 6);
+    // 显示半径用 √比例：低掌握度（刚开始刷题）时点不会被挤在圆心，高掌握度仍以 100% 满格呈现；
+    // tooltip 始终展示真实掌握度
+    const displayScale = (v: number) => Math.round(Math.sqrt(Math.max(0, Math.min(100, v))) * 10);
     topicChartInstance.current = new Chart(topicChartRef.current, {
       type: 'radar',
-      data: { labels: radarItems.map((item) => item.tag), datasets: [{ label: '掌握度', data: radarItems.map((item) => item.mastery), borderColor: '#5a5fe0', borderWidth: 2, pointBackgroundColor: '#5a5fe0', pointRadius: 3, backgroundColor: 'rgba(90,95,224,.16)' }] },
-      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c: any) => `${c.label} ${c.parsed.r}%` } } }, scales: { r: { min: 0, max: 100, grid: { color: '#eef0f3' }, angleLines: { color: '#eef0f3' }, pointLabels: { color: '#5a6472', font: { size: 12 } }, ticks: { display: false, stepSize: 25 } } } },
+      data: { labels: radarItems.map((item) => item.tag), datasets: [{ label: '掌握度', data: radarItems.map((item) => displayScale(item.mastery)), borderColor: '#5a5fe0', borderWidth: 2, pointBackgroundColor: '#5a5fe0', pointRadius: 3, backgroundColor: 'rgba(90,95,224,.16)' }] },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c: any) => `${c.label} 真实掌握度 ${radarItems[c.dataIndex]?.mastery ?? 0}%` } } }, scales: { r: { min: 0, max: 100, grid: { color: '#eef0f3' }, angleLines: { color: '#eef0f3' }, pointLabels: { color: '#5a6472', font: { size: 12 } }, ticks: { display: false, stepSize: 25 } } } },
     });
     return () => { topicChartInstance.current?.destroy(); };
   }, [topicMastery]);
@@ -330,7 +333,7 @@ export function ProfilePage({ user, toast, onUserChanged }: { user: User; toast:
             <div className="card-bd"><div className="chart-box"><canvas ref={diffChartRef} /></div></div>
           </Card>
           <Card>
-            <CardHeader title="知识点掌握" icon={<Target style={{ color: 'var(--brand)' }} />} />
+            <CardHeader title="知识点掌握" icon={<Target style={{ color: 'var(--brand)' }} />} action={<span className="muted t-xs">半径按√比例放大显示，悬停看真实值</span>} />
             <div className="card-bd"><div className="chart-box tall"><canvas ref={topicChartRef} /></div></div>
           </Card>
         </div>
@@ -429,7 +432,7 @@ export function ProfilePage({ user, toast, onUserChanged }: { user: User; toast:
           <div className="card-bd"><div className="chart-box"><canvas ref={diffChartRef} /></div></div>
         </Card>
         <Card>
-          <CardHeader title="知识点掌握" icon={<Target style={{ color: 'var(--brand)' }} />} />
+          <CardHeader title="知识点掌握" icon={<Target style={{ color: 'var(--brand)' }} />} action={<span className="muted t-xs">半径按√比例放大显示，悬停看真实值</span>} />
           <div className="card-bd"><div className="chart-box tall"><canvas ref={topicChartRef} /></div></div>
         </Card>
       </div>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, Layers, RotateCcw, SearchX, X } from 'lucide-react';
 import type { Problem, Submission, User } from '../types';
-import { Avatar, Badge, Button, EmptyState, Pagination, SearchBox } from '../ui';
+import { Avatar, Badge, Button, EmptyState, Pagination, SearchBox, TipLink } from '../ui';
 import { FilterSelect } from './FilterSelect';
 import { hasCapability } from '../auth/policy';
 import { problemHref } from '../../features/problems/utils/routing';
@@ -246,7 +246,7 @@ export function SubmissionTable(props: {
                     <div className="sub-problem-cell">
                       <div className="sub-problem-title">
                         <span className="prob-label">{getProblemLabel(s.problemId)}</span>
-                        <a className="title" href={problemLink?.(s) ?? problemHref('public', String(s.problemId))} onClick={(event) => event.stopPropagation()}>{submissionTitle(s)}</a>
+                        <TipLink className="title" href={problemLink?.(s) ?? problemHref('public', String(s.problemId))} text={submissionTitle(s)} onClick={(event) => event.stopPropagation()} />
                       </div>
                     </div>
                   </td>

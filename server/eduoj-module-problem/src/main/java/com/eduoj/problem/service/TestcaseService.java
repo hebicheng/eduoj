@@ -321,6 +321,92 @@ public class TestcaseService {
         return true;
     }
 
+    /** 下载测试样例包（全部 .in/.out + mate.json）。权限：上传者本人 / 绑定题目 owner / 全域。 */
+    public DownloadZip downloadZip(Long userId, boolean canManageAll, String id) {
+        TestcaseEntity e = testcaseMapper.selectById(id);
+        if (e == null) throw ApiException.notFound("测试数据不存在");
+        boolean uploader = e.getUploadedBy() != null && e.getUploadedBy().equals(userId);
+        boolean ownerOfBound = false;
+        if (!canManageAll && !uploader && e.getBoundProblemId() != null) {
+            ProblemEntity bound = problemMapper.selectById(e.getBoundProblemId());
+            ownerOfBound = bound != null && bound.getOwnerId() != null && bound.getOwnerId().equals(userId);
+        }
+        if (!canManageAll && !uploader && !ownerOfBound) {
+            throw ApiException.forbidden("无权下载该测试数据");
+        }
+        Path dir = TESTCASE_DATA_DIR.resolve(id);
+        if (!Files.isDirectory(dir)) {
+            throw ApiException.notFound("样例文件缺失，请重新上传");
+        }
+        try {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(bos)) {
+                try (var walk = Files.list(dir)) {
+                    for (Path f : walk.sorted().toList()) {
+                        if (Files.isDirectory(f)) continue;
+                        zos.putNextEntry(new ZipEntry(f.getFileName().toString()));
+                        zos.write(Files.readAllBytes(f));
+                        zos.closeEntry();
+                    }
+                }
+                Map<String, Object> mate = new LinkedHashMap<>();
+                if (e.getMateJson() != null) mate.putAll(e.getMateJson());
+                mate.put("testcaseId", id);
+                mate.put("exportedAt", OffsetDateTime.now().toString());
+                zos.putNextEntry(new ZipEntry("mate.json"));
+                zos.write(objectMapper.writeValueAsBytes(mate));
+                zos.closeEntry();
+            }
+            return new DownloadZip(id + ".zip", bos.toByteArray());
+        } catch (IOException e2) {
+            throw new ApiException(ErrorCode.INTERNAL_ERROR, "打包测试样例失败: " + e2.getMessage());
+        }
+    }
+
+    /**
+     * 未使用的样例列表：以 problems.testcase_id 引用关系为唯一标准——
+     * 不被任何题目引用的样例即为未使用（含从未绑定、原题目已删除、复制题共享等一切情况）。
+     * 不依赖 testcases.bound_problem_id（复制题共享样例时该字段只记一个题目，会误判）。
+     */
+    public List<TestcaseEntity> listUnused() {
+        return testcaseMapper.selectList(
+                new LambdaQueryWrapper<TestcaseEntity>()
+                        .notInSql(TestcaseEntity::getId,
+                                "SELECT testcase_id FROM problems WHERE testcase_id IS NOT NULL AND testcase_id <> ''")
+                        .orderByDesc(TestcaseEntity::getUploadedAt));
+    }
+
+    /** 批量清理未使用样例：逐个重查（未绑定或孤儿）再删，防误删刚被绑定的包。 */
+    public Map<String, Object> cleanup(Long userId, boolean canManageAll, List<String> ids) {
+        if (!canManageAll) throw ApiException.forbidden("仅超管可清理测试样例");
+        int deleted = 0;
+        List<String> skipped = new ArrayList<>();
+        for (String id : ids) {
+            TestcaseEntity e = testcaseMapper.selectById(id);
+            if (e == null) continue;
+            Long refs = problemMapper.selectCount(new LambdaQueryWrapper<ProblemEntity>()
+                    .eq(ProblemEntity::getTestcaseId, id));
+            if (refs != null && refs > 0) {
+                skipped.add(id); // 刚被题目引用（竞态），跳过
+                continue;
+            }
+            if (delete(userId, true, id)) deleted++;
+        }
+        return Map.of("deleted", deleted, "skipped", skipped);
+    }
+
+    /** 题目删除时解绑其测试数据（bound_problem_id 置 null），避免产生指向已删题目的孤儿。 */
+    public void unbindProblem(String testcaseId, Integer problemId) {
+        if (testcaseId == null || testcaseId.isBlank()) return;
+        TestcaseEntity e = testcaseMapper.selectById(testcaseId);
+        if (e != null && problemId.equals(e.getBoundProblemId())) {
+            e.setBoundProblemId(null);
+            testcaseMapper.updateById(e);
+        }
+    }
+
+    public record DownloadZip(String fileName, byte[] bytes) {}
+
     /**
      * 把 testcase 绑到 problem 上：
      *   - newTcId 为 null：解绑（把老的 bound_problem_id 清）
@@ -358,8 +444,10 @@ public class TestcaseService {
 
     /** 从 ZIP 里挑出 *.in / *.out 成对文件；只按文件名（basename）匹配，忽略目录。 */
     private Extracted extractInOutPairs(byte[] zipBytes) {
-        Map<String, byte[]> ins = new TreeMap<>();
-        Map<String, byte[]> outs = new TreeMap<>();
+        // 自然序：数字段按数值比（1 < 2 < 10 < 27），否则 TreeMap 字典序会把 10~27 排到 2 前面，
+        // 导致重编号后判题机报的 case 号与原始文件名错位
+        Map<String, byte[]> ins = new TreeMap<>(TestcaseService::compareNatural);
+        Map<String, byte[]> outs = new TreeMap<>(TestcaseService::compareNatural);
         long total = 0;
         List<String> skipped = new ArrayList<>();
 
@@ -448,6 +536,43 @@ public class TestcaseService {
     }
 
     /**
+     * 自然序比较：按数字/非数字段切分，数字段比数值（不足位补零等价），非数字段按字典序。
+     * 数值相同时再比原文（"01" 与 "1" 都保留、顺序稳定），保证比较器全序、TreeMap key 不合并。
+     */
+    static int compareNatural(String a, String b) {
+        int i = 0, j = 0;
+        while (i < a.length() && j < b.length()) {
+            char ca = a.charAt(i), cb = b.charAt(j);
+            if (Character.isDigit(ca) && Character.isDigit(cb)) {
+                int si = i, sj = j;
+                while (i < a.length() && Character.isDigit(a.charAt(i))) i++;
+                while (j < b.length() && Character.isDigit(b.charAt(j))) j++;
+                int cmp = compareNumeric(a.substring(si, i), b.substring(sj, j));
+                if (cmp != 0) return cmp;
+            } else if (ca != cb) {
+                return ca - cb;
+            } else {
+                i++;
+                j++;
+            }
+        }
+        return Integer.compare(a.length() - i, b.length() - j);
+    }
+
+    /** 等值数值比较：去掉前导零后先比长度再比内容；全零视为相等时回退原文字典序 */
+    private static int compareNumeric(String a, String b) {
+        int za = 0, zb = 0;
+        while (za < a.length() - 1 && a.charAt(za) == '0') za++;
+        while (zb < b.length() - 1 && b.charAt(zb) == '0') zb++;
+        String sa = a.substring(za), sb = b.substring(zb);
+        int cmp = Integer.compare(sa.length(), sb.length());
+        if (cmp != 0) return cmp;
+        cmp = sa.compareTo(sb);
+        if (cmp != 0) return cmp;
+        return a.compareTo(b); // 数值相等（如 "01" vs "1"）：原文兜底，保持 key 互异
+    }
+
+    /**
      * 新上传的 testcase 默认单点分值：总分 100 等分，余数均分给前几个 case。
      * 教师可后续通过 TestcaseService.updateConfig(entries=[{index, score}]) 自定义单点分值。
      */
@@ -469,6 +594,8 @@ public class TestcaseService {
         }
         Map<String, Object> mate = new LinkedHashMap<>();
         mate.put("version", 1);
+        // 标记为自然序，供存量迁移脚本识别：无此标记的 N>=10 包是旧字典序产物，需要重排
+        mate.put("order", "natural");
         mate.put("testcases", tcs);
         // checker 节点移除 — mate.json 只保留 testcase 清单，checker 由接口传入
         return mate;

@@ -156,6 +156,13 @@ public class TagService {
         return ids.stream().map(byId::get).filter(java.util.Objects::nonNull).toList();
     }
 
+    /** 全部 approved 标签 id → 名字（题库级标签聚合用；标签表量小，直接全量查） */
+    public Map<Long, String> approvedIdNameMap() {
+        return tagMapper.selectList(new LambdaQueryWrapper<TagEntity>()
+                        .eq(TagEntity::getStatus, STATUS_APPROVED))
+                .stream().collect(Collectors.toMap(TagEntity::getId, TagEntity::getName, (a, b) -> a));
+    }
+
     /** 标签名 → id（仅 approved；筛选用，非 approved 返回 null 表示不可筛） */
     public Long approvedIdByName(String name) {
         if (name == null || name.isBlank()) return null;

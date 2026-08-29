@@ -1,9 +1,20 @@
-import { http } from './http';
+import { http, BASE_URL } from './http';
+import { getToken } from '../auth/token';
 import type { AckView, AuditLog, AuditLogPage, Comment, Contest, ContestListItem, ContestPersistPayload, Course, CourseAnnouncement, CourseStats, Discussion, Homework, JudgeNodesData, LanguageOption, Practice, PracticeCollection, PracticeCollectionListItem, PracticeListItem, PracticeProgress, PracticeProblemItem, PracticeStanding, Problem, ProblemBankProgress, ProblemListMeta, ProblemSolveEnvelope, PublicSiteInfo, Role, RunResult, Solution, Submission, SubmissionSummary, SystemConfigGroup, SystemData, Testcase, TestcaseEntry, User, UserActivityPoint, ImportResult, UserImportItem, UserListResult, UserRecentProblem, UserRecommendedProblem, UserStats, UserSubmissionActivity, UserTopicMastery, Assignment, AssignmentProblem, CourseMember } from '../types';
 import { normalizeProblemIdLike } from '../lib/problemIdentity';
 
 /** 用户管理列表查询参数 */
 type UserListQuery = { keyword?: string; role?: string; status?: string; pageNo?: number; pageSize?: number };
+
+/** 未使用（未绑定或孤儿）的测试样例（系统设置「样例精简」用） */
+export type UnusedTestcase = {
+  id: string;
+  caseCount: number;
+  totalBytes: number;
+  uploadedAt: string;
+  syncedAt: string | null;
+  boundProblemId: number | null; // 非空 = 原绑定题目已删除的孤儿
+};
 
 type ProblemPatch = Partial<Pick<Problem,
   'displayIndex' | 'title' | 'type' | 'difficulty' | 'tags' | 'statement' | 'source' | 'practiceMode'
@@ -238,6 +249,34 @@ export const api = {
   },
   getTestcase: (id: string) => http.get<Testcase>(`/api/testcases/${id}`),
   deleteTestcase: (id: string) => http.delete<boolean>(`/api/testcases/${id}`),
+  /** 下载测试样例包（全部 .in/.out + mate.json）并触发浏览器保存 */
+  downloadTestcase: async (id: string) => {
+    const res = await fetch(`${BASE_URL}/api/testcases/${id}/download`, {
+      headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    if (!res.ok) {
+      let message = `HTTP ${res.status}`;
+      try {
+        const body = await res.json();
+        message = body?.message ?? body?.data?.message ?? message;
+      } catch { /* 非 JSON 错误体，保留状态码信息 */ }
+      throw new Error(message);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${id}.zip`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+  /** 未使用（未绑定或绑定题目已删除）的样例列表。仅超管。 */
+  listUnusedTestcases: () => http.get<UnusedTestcase[]>('/api/testcases/unused'),
+  /** 批量清理未使用样例。仅超管。 */
+  cleanupTestcases: (ids: string[]) =>
+    http.post<{ deleted: number; skipped: string[] }>('/api/testcases/cleanup', { ids }),
   /** 更新测试点配置（isSample/score/checker） */
   updateTestcaseConfig: (id: string, config: { entries?: Partial<TestcaseEntry>[]; checker?: Record<string, unknown> }) =>
     http.patch<Testcase>(`/api/testcases/${id}`, config),

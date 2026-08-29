@@ -115,6 +115,7 @@ export { Avatar } from './Avatar';
 export { useUpload } from './useUpload';
 export { TagInput } from './TagInput';
 export { TagList } from './TagList';
+export { TipLink } from './TipLink';
 export { DateTimePicker } from './DateTimePicker';
 export { Select, type SelectOption } from './Select';
 export { SliderCaptcha } from './SliderCaptcha';
