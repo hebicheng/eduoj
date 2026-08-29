@@ -95,7 +95,10 @@ public record SubmissionView(
         List<Integer> ids = entities.stream().map(SubmissionEntity::getProblemId).distinct().toList();
         Map<Integer, ProblemEntity> pmap = ids.isEmpty()
                 ? Collections.emptyMap()
-                : pm.selectList(new LambdaQueryWrapper<ProblemEntity>().in(ProblemEntity::getId, ids))
+                // 列表只消费 title/difficulty，投影排除 statement/samples/hints 等大字段
+                : pm.selectList(new LambdaQueryWrapper<ProblemEntity>()
+                        .select(ProblemEntity::getId, ProblemEntity::getTitle, ProblemEntity::getDifficulty)
+                        .in(ProblemEntity::getId, ids))
                         .stream().collect(java.util.stream.Collectors.toMap(ProblemEntity::getId, x -> x));
         // 2. 逐个拼装(pmap 中无对应题时填 null — 已被删除的题)
         ProblemEntity placeholder = null;

@@ -209,8 +209,14 @@ public class AnnouncementController {
         AnnouncementEntity e = announcementService.create(scope, targetId, title, contentMd, pinned, me.userId());
         // 系统公告发布 → 全站推送站内通知（铃铛/通知中心可见；课程/比赛公告由各自模块推送）
         if ("system".equals(scope)) {
-            List<Long> allUserIds = userMapper.selectList(null).stream()
-                    .map(UserEntity::getId).filter(java.util.Objects::nonNull).distinct().toList();
+            // 只取 id 列，避免全表实体（含 password_hash 等敏感列）拉进内存
+            List<Long> allUserIds = userMapper.selectObjs(
+                            com.baomidou.mybatisplus.core.toolkit.Wrappers.<UserEntity>query().select("id"))
+                    .stream()
+                    .map(o -> o instanceof Number n ? n.longValue() : null)
+                    .filter(java.util.Objects::nonNull)
+                    .distinct()
+                    .toList();
             notificationService.notifyMany(allUserIds, "announce",
                     "系统公告：" + e.getTitle(),
                     contentMd == null ? "" : contentMd,

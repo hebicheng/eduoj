@@ -1,6 +1,8 @@
 package com.eduoj.problem.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.eduoj.common.error.ApiException;
+import com.eduoj.common.error.ErrorCode;
 import com.eduoj.common.security.ContextPolicy;
 import com.eduoj.common.security.ProblemNavigationView;
 import com.eduoj.common.security.ProblemSolveContextHandler;
@@ -29,8 +31,16 @@ public class PublicProblemSolveContextHandler implements ProblemSolveContextHand
 
     @Override
     public ProblemSolveContextResult resolveForSolve(Long userId, Integer problemId, String contextType, String contextId) {
-        ContextPolicy policy = publicResolver.resolveOrThrow(problemId);
+        // 单次 selectById 同时用于策略校验与导航定位（原实现 resolveOrThrow + selectById 连查两次同一题）；
+        // 校验语义与 PublicContextResolver.resolveOrThrow 一致：不存在/不可公开访问一律 NOT_FOUND
         ProblemEntity current = problemMapper.selectById(problemId);
+        if (current == null) {
+            throw new ApiException(ErrorCode.NOT_FOUND, "题目不存在");
+        }
+        ContextPolicy policy = publicResolver.resolvePolicy(current);
+        if (!policy.isCanSubmit()) {
+            throw new ApiException(ErrorCode.NOT_FOUND, "题目不存在");
+        }
         return ProblemSolveContextResult.builder()
                 .policy(policy)
                 .context(null)
@@ -40,6 +50,9 @@ public class PublicProblemSolveContextHandler implements ProblemSolveContextHand
 
     private ProblemNavigationView buildNavigation(ProblemEntity current) {
         LambdaQueryWrapper<ProblemEntity> w = new LambdaQueryWrapper<ProblemEntity>()
+                // 导航只需要 id/display_index/可见性判定列，投影排除题面大字段
+                .select(ProblemEntity::getId, ProblemEntity::getDisplayIndex, ProblemEntity::getKind,
+                        ProblemEntity::getStatus, ProblemEntity::getAssetScope, ProblemEntity::getVisibility)
                 .eq(ProblemEntity::getKind, "asset")
                 .eq(ProblemEntity::getStatus, "published")
                 // 注意：这里必须用 or(consumer) 保持 OR 语义；若写成 or().and(y->...)

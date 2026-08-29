@@ -504,10 +504,20 @@ public class AssignmentService {
         Set<String> present = sv.getRows() == null ? Set.of()
                 : sv.getRows().stream().map(StandingView.StandingRowView::getUserId).collect(Collectors.toSet());
         List<StandingView.StandingRowView> rows = new ArrayList<>(sv.getRows() == null ? List.of() : sv.getRows());
+        // 缺席（未提交）学生批量查一次用户信息，替代循环内逐条 selectById
+        List<Long> missingUserIds = students.stream()
+                .map(CourseMemberEntity::getUserId)
+                .filter(uid -> !present.contains(String.valueOf(uid)))
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, UserEntity> missingUsers = missingUserIds.isEmpty() ? Map.of()
+                : userMapper.selectBatchIds(missingUserIds).stream()
+                        .collect(Collectors.toMap(UserEntity::getId, u -> u, (x, y) -> x));
         for (CourseMemberEntity m : students) {
             String uid = String.valueOf(m.getUserId());
             if (present.contains(uid)) continue;
-            UserEntity u = userMapper.selectById(m.getUserId());
+            UserEntity u = missingUsers.get(m.getUserId());
             rows.add(StandingView.StandingRowView.builder()
                     .userId(uid)
                     .username(u == null ? null : u.getUsername())

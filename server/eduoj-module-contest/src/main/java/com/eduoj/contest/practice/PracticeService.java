@@ -845,6 +845,13 @@ public class PracticeService {
         Set<Long> submitterIds = entities.stream().map(SubmissionEntity::getUserId).filter(Objects::nonNull).collect(Collectors.toSet());
         Map<Long, UserEntity> users = submitterIds.isEmpty() ? Map.of()
                 : userMapper.selectBatchIds(submitterIds).stream().collect(Collectors.toMap(UserEntity::getId, Function.identity()));
+        // 批量取本页题目标题，替代逐行 problemTitle() 单查
+        List<Integer> pageProblemIds = entities.stream()
+                .map(SubmissionEntity::getProblemId).filter(java.util.Objects::nonNull).distinct().toList();
+        Map<Integer, String> titleByProblemId = pageProblemIds.isEmpty() ? Map.of()
+                : problemMapper.selectBatchIds(pageProblemIds).stream()
+                        .filter(p -> p.getTitle() != null)
+                        .collect(Collectors.toMap(ProblemEntity::getId, ProblemEntity::getTitle, (a, b) -> a));
         List<Map<String, Object>> items = entities.stream().map(s -> {
             UserEntity u = s.getUserId() == null ? null : users.get(s.getUserId());
             Map<String, Object> m = new LinkedHashMap<>();
@@ -855,7 +862,7 @@ public class PracticeService {
             m.put("avatarUrl", u == null ? null : u.getAvatarUrl());
             m.put("problemId", s.getProblemId() == null ? null : "P" + s.getProblemId());
             m.put("problemLabel", s.getProblemId() == null ? null : labels.get(s.getProblemId()));
-            m.put("problemTitle", s.getProblemId() == null ? null : problemTitle(s.getProblemId()));
+            m.put("problemTitle", s.getProblemId() == null ? null : titleByProblemId.get(s.getProblemId()));
             m.put("language", s.getLanguage());
             m.put("verdict", s.getVerdict());
             m.put("score", s.getScore());
@@ -887,7 +894,11 @@ public class PracticeService {
     }
 
     private List<SubmissionEntity> officialSubmissions(String id) {
+        // 榜单/进度聚合只用状态与时间字段，投影排除 code/testcase_results 大字段
         return submissionMapper.selectList(Wrappers.lambdaQuery(SubmissionEntity.class)
+.select(SubmissionEntity::getId, SubmissionEntity::getUserId, SubmissionEntity::getProblemId,
+                SubmissionEntity::getContestRunKind, SubmissionEntity::getRejudgeRunKind,
+                SubmissionEntity::getVerdict, SubmissionEntity::getScore, SubmissionEntity::getSubmittedAt)
                 .eq(SubmissionEntity::getContextType, ORIGIN)
                 .eq(SubmissionEntity::getContextId, id)
                 .eq(SubmissionEntity::getContestRunKind, "official")

@@ -43,6 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -944,6 +945,13 @@ public class SubmissionService {
         long total = submissionMapper.selectCount(w);
 
         // 2. 分页数据(order by + limit/offset)
+        // 列投影：列表视图不返回 code/answer/compile_output（build 硬编码 null），排除大字段；
+        // testcase_results 为逐点结果展示所需，保留
+        w.select(SubmissionEntity::getId, SubmissionEntity::getUserId, SubmissionEntity::getProblemId,
+                SubmissionEntity::getContextType, SubmissionEntity::getContextId, SubmissionEntity::getLanguage,
+                SubmissionEntity::getVerdict, SubmissionEntity::getScore, SubmissionEntity::getTimeMs,
+                SubmissionEntity::getMemoryKb, SubmissionEntity::getTestcaseResults, SubmissionEntity::getLate,
+                SubmissionEntity::getSubmittedAt, SubmissionEntity::getJudgeStatus, SubmissionEntity::getJudgedAt);
         w.orderByDesc(SubmissionEntity::getSubmittedAt);
         w.last("LIMIT " + pageSize + " OFFSET " + ((pageNo - 1) * pageSize));
         // 3. SELECT 已经在前面消费了 wrapper,这里需要复制一份用于取数据(避免 LIMIT 污染 count 环境已在前面)
@@ -972,7 +980,8 @@ public class SubmissionService {
     private void applySubmissionKeyword(LambdaQueryWrapper<SubmissionEntity> query, String keyword) {
         if (keyword == null || keyword.isBlank()) return;
         String trimmed = keyword.trim();
-        String match = "%" + trimmed.toLowerCase(Locale.ROOT) + "%";
+        String kwLower = trimmed.toLowerCase(Locale.ROOT);
+        String match = "%" + kwLower + "%";
         // 题号：支持 "P123" / "123"
         String problemNo = trimmed.toUpperCase(Locale.ROOT).startsWith("P") ? trimmed.substring(1) : trimmed;
         LinkedHashSet<Integer> problemIds = new LinkedHashSet<>();
@@ -994,9 +1003,18 @@ public class SubmissionService {
                                 .or().apply("LOWER(username) LIKE {0}", match))
                         .select(UserEntity::getId))
                 .stream().map(UserEntity::getId).filter(Objects::nonNull).toList();
+        // 语言：对「库内实际存在的语言全集」做子串匹配后转成精确 IN 查询，
+        // 与旧实现的存储值子串语义完全一致（含目录化之前的 legacy 值如 java17），
+        // 同时让整个 OR 链可走索引。全集走 language 索引的 index-only 扫描，带 5 分钟缓存。
+        List<String> langs = languageUniverse().stream()
+                .filter(k -> k.toLowerCase(Locale.ROOT).contains(kwLower))
+                .toList();
         query.and(w -> {
-            w.apply("LOWER(id) LIKE {0}", match)
-                    .or().apply("LOWER(language) LIKE {0}", match)
+            // 提交 ID：系统生成、粘贴精确值为主要场景，用前缀匹配（LOWER(id) LIKE 'kw%' 可走表达式索引）；
+            // 中心模糊匹配（%kw%）会强制整条 OR 链全表扫描。
+            // LIKE 通配符（\ % _）按字面量转义，避免用户输入被当通配符
+            w.apply("LOWER(id) LIKE {0}", likeEscape(kwLower) + "%")
+                    .or().in(SubmissionEntity::getLanguage, langs.isEmpty() ? List.of("-") : langs)
                     .or().in(SubmissionEntity::getProblemId, problemIds.isEmpty() ? List.of(-1) : problemIds)
                     .or().in(SubmissionEntity::getUserId, userIds.isEmpty() ? List.of(-1L) : userIds);
         });
@@ -1026,6 +1044,13 @@ public class SubmissionService {
         if (problemId != null) query.eq(SubmissionEntity::getProblemId, problemId);
         applySubmissionKeyword(query, keyword);
         long total = submissionMapper.selectCount(query);
+        // 列投影：排除 code/answer/compile_output 大字段（列表视图不返回），保留逐点结果
+        query.select(SubmissionEntity::getId, SubmissionEntity::getUserId, SubmissionEntity::getProblemId,
+                SubmissionEntity::getContextType, SubmissionEntity::getContextId, SubmissionEntity::getContestRunKind,
+                SubmissionEntity::getContestScoreEligible, SubmissionEntity::getLate, SubmissionEntity::getLanguage,
+                SubmissionEntity::getVerdict, SubmissionEntity::getScore, SubmissionEntity::getTimeMs,
+                SubmissionEntity::getMemoryKb, SubmissionEntity::getTestcaseResults,
+                SubmissionEntity::getSubmittedAt, SubmissionEntity::getJudgeStatus, SubmissionEntity::getJudgedAt);
         query.orderByDesc(SubmissionEntity::getSubmittedAt)
                 .last("LIMIT " + safePageSize + " OFFSET " + ((safePageNo - 1L) * safePageSize));
         List<SubmissionEntity> entities = submissionMapper.selectList(query);
@@ -1063,6 +1088,13 @@ public class SubmissionService {
         if (problemId != null) query.eq(SubmissionEntity::getProblemId, problemId);
         applySubmissionKeyword(query, keyword);
         long total = submissionMapper.selectCount(query);
+        // 列投影：排除 code/answer/compile_output 大字段（列表视图不返回），保留逐点结果
+        query.select(SubmissionEntity::getId, SubmissionEntity::getUserId, SubmissionEntity::getProblemId,
+                SubmissionEntity::getContextType, SubmissionEntity::getContextId, SubmissionEntity::getContestRunKind,
+                SubmissionEntity::getContestScoreEligible, SubmissionEntity::getLate, SubmissionEntity::getLanguage,
+                SubmissionEntity::getVerdict, SubmissionEntity::getScore, SubmissionEntity::getTimeMs,
+                SubmissionEntity::getMemoryKb, SubmissionEntity::getTestcaseResults,
+                SubmissionEntity::getSubmittedAt, SubmissionEntity::getJudgeStatus, SubmissionEntity::getJudgedAt);
         query.orderByDesc(SubmissionEntity::getSubmittedAt)
                 .last("LIMIT " + safePageSize + " OFFSET " + ((safePageNo - 1L) * safePageSize));
         List<SubmissionEntity> entities = submissionMapper.selectList(query);
@@ -1072,39 +1104,82 @@ public class SubmissionService {
         return java.util.Map.of("items", items, "total", total, "pageNo", safePageNo, "pageSize", safePageSize);
     }
 
+    /** 语言全集缓存（语言值近乎静态）；失效期 5 分钟，查询失败回退语言目录 */
+    private volatile java.util.Set<String> cachedLanguageUniverse = java.util.Set.of();
+    private volatile long languageUniverseAt = 0L;
+
+    private java.util.Set<String> languageUniverse() {
+        long now = System.currentTimeMillis();
+        java.util.Set<String> cached = cachedLanguageUniverse;
+        if (!cached.isEmpty() && now - languageUniverseAt < 5 * 60_000L) {
+            return cached;
+        }
+        try {
+            List<String> langs = submissionMapper.selectObjs(
+                            com.baomidou.mybatisplus.core.toolkit.Wrappers.<SubmissionEntity>query()
+                                    .select("DISTINCT language"))
+                    .stream()
+                    .filter(Objects::nonNull)
+                    .map(String::valueOf)
+                    .filter(s -> !s.isBlank())
+                    .toList();
+            if (!langs.isEmpty()) {
+                cachedLanguageUniverse = java.util.Set.copyOf(langs);
+                languageUniverseAt = now;
+                return cachedLanguageUniverse;
+            }
+        } catch (Exception ignored) {
+            // 查询失败沿用缓存/目录
+        }
+        if (cached.isEmpty()) {
+            return java.util.Set.copyOf(LanguageCatalog.keys());
+        }
+        return cached;
+    }
+
+    /** LIKE 模式转义：反斜杠、百分号、下划线按字面量匹配 */
+    private static String likeEscape(String s) {
+        return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
     public SubmissionSummaryView summary(Long userId, boolean canManageAll, Map<String, String> filter) {
         String scope = filter.getOrDefault("scope", "public");
         String userIdFilter = filter.get("userId");
         Long userIdFilterLong = parseNullableLong(userIdFilter);
         boolean isPublicGlobal = "public".equals(scope) && userIdFilterLong == null;
 
-        var w = new LambdaQueryWrapper<SubmissionEntity>();
-        applySummaryScope(w, scope);
-        if (userIdFilterLong != null) {
-            w.eq(SubmissionEntity::getUserId, userIdFilterLong);
-        } else if (!isPublicGlobal && !canManageAll) {
+        // scope → context_type 过滤（与 applySummaryScope 口径一致；null 表示 scope=all 不过滤）
+        String contextType = switch (scope) {
+            case "contest" -> "contest";
+            case "homework" -> "homework";
+            case "all" -> null;
+            default -> "public";
+        };
+        Long summaryUserId = userIdFilterLong;
+        if (summaryUserId == null && !isPublicGlobal && !canManageAll) {
             if (userId == null) throw ApiException.unauthorized();
-            w.eq(SubmissionEntity::getUserId, userId);
+            summaryUserId = userId;
         }
-        w.and(x -> x.eq(SubmissionEntity::getRejudgeRunKind, "submit").or().isNull(SubmissionEntity::getRejudgeRunKind));
-
-        List<SubmissionEntity> rows = submissionMapper.selectList(w);
-        int total = rows.size();
-        int accepted = (int) rows.stream().filter(item -> "AC".equals(item.getVerdict())).count();
-        OffsetDateTime now = OffsetDateTime.now();
-        int today = (int) rows.stream().filter(item -> sameDay(item.getSubmittedAt(), now)).count();
+        // 「今天」起点按 JVM 默认时区取，与原 sameDay(submittedAt, OffsetDateTime.now()) 口径一致
+        OffsetDateTime todayStart = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toOffsetDateTime();
+        // 数据库侧聚合：避免把整表（含 code/testcase_results 大字段）拉进内存计数
+        Map<String, Object> agg = submissionMapper.selectSummaryCount(contextType, summaryUserId, todayStart);
+        long total = ((Number) agg.getOrDefault("total", 0L)).longValue();
+        long accepted = ((Number) agg.getOrDefault("accepted", 0L)).longValue();
+        long today = ((Number) agg.getOrDefault("today", 0L)).longValue();
         double acceptanceRate = total == 0 ? 0 : Math.round((accepted * 1000.0) / total) / 10.0;
         return SubmissionSummaryView.builder()
-                .total(total)
-                .accepted(accepted)
+                .total((int) total)
+                .accepted((int) accepted)
                 .acceptanceRate(acceptanceRate)
-                .today(today)
+                .today((int) today)
                 .build();
     }
 
     public List<UserRecentProblemView> recentProblems(Long userId, int limit) {
         int safeLimit = Math.max(1, Math.min(limit, 20));
         var w = new LambdaQueryWrapper<SubmissionEntity>()
+                .select(SubmissionEntity::getProblemId, SubmissionEntity::getVerdict, SubmissionEntity::getSubmittedAt)
                 .eq(SubmissionEntity::getUserId, userId)
                 .eq(SubmissionEntity::getContextType, "public")
                 .and(x -> x.eq(SubmissionEntity::getRejudgeRunKind, "submit").or().isNull(SubmissionEntity::getRejudgeRunKind))
@@ -1113,6 +1188,7 @@ public class SubmissionService {
         List<SubmissionEntity> rows = submissionMapper.selectList(w);
         if (rows.isEmpty()) return List.of();
         Map<Integer, ProblemEntity> problemMap = problemMapper.selectList(new LambdaQueryWrapper<ProblemEntity>()
+                        .select(ProblemEntity::getId, ProblemEntity::getTitle, ProblemEntity::getDifficulty)
                         .in(ProblemEntity::getId, rows.stream().map(SubmissionEntity::getProblemId).distinct().toList()))
                 .stream()
                 .collect(java.util.stream.Collectors.toMap(ProblemEntity::getId, item -> item));
@@ -1134,16 +1210,17 @@ public class SubmissionService {
         int safeLimit = Math.max(1, Math.min(limit, 12));
 
         // 1. 全场景已解决：任意上下文中正式提交 AC 过的题，一律不再推荐
+        // groupBy 在 DB 侧去重，避免把用户全部 AC 提交逐行拉回
         List<Integer> solvedProblemIds = submissionMapper.selectList(new LambdaQueryWrapper<SubmissionEntity>()
                         .select(SubmissionEntity::getProblemId)
                         .eq(SubmissionEntity::getUserId, userId)
                         .eq(SubmissionEntity::getJudgeStatus, "finished")
                         .eq(SubmissionEntity::getVerdict, "AC")
-                        .and(x -> x.eq(SubmissionEntity::getRejudgeRunKind, "submit").or().isNull(SubmissionEntity::getRejudgeRunKind)))
+                        .and(x -> x.eq(SubmissionEntity::getRejudgeRunKind, "submit").or().isNull(SubmissionEntity::getRejudgeRunKind))
+                        .groupBy(SubmissionEntity::getProblemId))
                 .stream()
                 .map(SubmissionEntity::getProblemId)
                 .filter(java.util.Objects::nonNull)
-                .distinct()
                 .toList();
 
         LinkedHashSet<Integer> candidateIds = new LinkedHashSet<>();
@@ -1151,6 +1228,7 @@ public class SubmissionService {
         // 2. 最近尝试（全场景信号，只留题库题）：最近 200 条正式提交中未 AC 的题，
         //    先筛出题库题（public + published），再按尝试时间先后进候选
         List<SubmissionEntity> recentAttempts = submissionMapper.selectList(new LambdaQueryWrapper<SubmissionEntity>()
+                .select(SubmissionEntity::getProblemId)
                 .eq(SubmissionEntity::getUserId, userId)
                 .and(x -> x.eq(SubmissionEntity::getRejudgeRunKind, "submit").or().isNull(SubmissionEntity::getRejudgeRunKind))
                 .orderByDesc(SubmissionEntity::getSubmittedAt)
@@ -1180,6 +1258,7 @@ public class SubmissionService {
         // 3. 难度画像：最近 50 条 AC 提交对应题目的难度，取最高频难度作为偏好
         String preferredDifficulty = "mid";
         List<SubmissionEntity> recentAc = submissionMapper.selectList(new LambdaQueryWrapper<SubmissionEntity>()
+                .select(SubmissionEntity::getProblemId)
                 .eq(SubmissionEntity::getUserId, userId)
                 .eq(SubmissionEntity::getJudgeStatus, "finished")
                 .eq(SubmissionEntity::getVerdict, "AC")
@@ -1275,16 +1354,16 @@ public class SubmissionService {
         int safeDays = Math.max(1, Math.min(days, 30));
         LocalDate today = LocalDate.now(ZoneOffset.ofHours(8));
         OffsetDateTime from = today.minusDays(safeDays - 1L).atStartOfDay().atOffset(ZoneOffset.ofHours(8));
-        List<SubmissionEntity> rows = submissionMapper.selectList(new LambdaQueryWrapper<SubmissionEntity>()
-                .eq(SubmissionEntity::getUserId, userId)
-                .ge(SubmissionEntity::getSubmittedAt, from)
-                .and(x -> x.eq(SubmissionEntity::getRejudgeRunKind, "submit").or().isNull(SubmissionEntity::getRejudgeRunKind))
-                .orderByAsc(SubmissionEntity::getSubmittedAt));
+        // SQL 侧按天聚合（UTC+8 日界），避免把窗口内全部提交整行（含 code/testcase_results）拉回内存
         Map<LocalDate, Integer> counts = new HashMap<>();
-        for (SubmissionEntity row : rows) {
-            if (row.getSubmittedAt() == null) continue;
-            LocalDate day = row.getSubmittedAt().atZoneSameInstant(ZoneOffset.ofHours(8)).toLocalDate();
-            counts.merge(day, 1, Integer::sum);
+        for (Map<String, Object> row : submissionMapper.selectActivityDayCounts(userId, from)) {
+            Object day = row.get("day");
+            Object cnt = row.get("cnt");
+            if (day == null || cnt == null) continue;
+            LocalDate d = day instanceof java.sql.Date dd ? dd.toLocalDate()
+                    : day instanceof LocalDate ld ? ld
+                    : LocalDate.parse(String.valueOf(day));
+            counts.put(d, ((Number) cnt).intValue());
         }
         int peak = counts.values().stream().mapToInt(Integer::intValue).max().orElse(0);
         List<UserSubmissionActivityView> result = new ArrayList<>(safeDays);
@@ -1308,15 +1387,6 @@ public class SubmissionService {
         try { return Long.parseLong(s); } catch (NumberFormatException e) { return null; }
     }
 
-    private void applySummaryScope(LambdaQueryWrapper<SubmissionEntity> w, String scope) {
-        switch (scope) {
-            case "contest" -> w.eq(SubmissionEntity::getContextType, "contest");
-            case "homework" -> w.eq(SubmissionEntity::getContextType, "homework");
-            case "all" -> { }
-            default -> w.eq(SubmissionEntity::getContextType, "public");
-        }
-    }
-
     /** 解析 ISO 时间字符串（后端生成，解析失败返回 null 视为未逾期） */
     private OffsetDateTime parseIso(String value) {
         if (value == null || value.isBlank()) return null;
@@ -1325,16 +1395,6 @@ public class SubmissionService {
         } catch (Exception e) {
             return null;
         }
-    }
-
-    private boolean sameDay(OffsetDateTime value, OffsetDateTime now) {
-        if (value == null) return false;
-        return value.toLocalDate().equals(now.toLocalDate());
-    }
-
-    private boolean sameMonth(OffsetDateTime value, OffsetDateTime now) {
-        if (value == null) return false;
-        return value.getYear() == now.getYear() && value.getMonthValue() == now.getMonthValue();
     }
 
     private double acceptance(ProblemEntity problem) {
@@ -1523,13 +1583,46 @@ public class SubmissionService {
     public RejudgePreview previewProblemRejudge(boolean canManageAll, Integer problemId) {
         if (!canManageAll) throw ApiException.forbidden("需要超管/管理员权限");
 
-        var w = new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SubmissionEntity>()
-                .eq(SubmissionEntity::getProblemId, problemId)
-                .orderByDesc(SubmissionEntity::getSubmittedAt);
-        List<SubmissionEntity> all = submissionMapper.selectList(w);
-        if (all.isEmpty()) throw ApiException.notFound("该题目暂无提交");
+        // SQL 侧聚合（verdict 分布 + context 分组），避免把该题全部提交整行拉回内存
+        Long total = submissionMapper.selectCount(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SubmissionEntity>()
+                .eq(SubmissionEntity::getProblemId, problemId));
+        if (total == null || total == 0) throw ApiException.notFound("该题目暂无提交");
 
-        return buildProblemPreview(all);
+        Map<String, Long> byVerdict = new java.util.HashMap<>();
+        for (Map<String, Object> row : submissionMapper.selectVerdictDistribution(problemId)) {
+            String verdict = str(row, "verdict");
+            byVerdict.put(verdict, ((Number) row.get("cnt")).longValue());
+        }
+        long ac = byVerdict.getOrDefault("AC", 0L), wa = byVerdict.getOrDefault("WA", 0L),
+                tle = byVerdict.getOrDefault("TLE", 0L), mle = byVerdict.getOrDefault("MLE", 0L),
+                re = byVerdict.getOrDefault("RE", 0L), ce = byVerdict.getOrDefault("CE", 0L),
+                pa = byVerdict.getOrDefault("PA", 0L), pending = byVerdict.getOrDefault("PENDING", 0L);
+        // HashSet.contains 允许 null（verdict 为 NULL 的分组归入 other）
+        java.util.Set<String> knownVerdicts = new java.util.HashSet<>(
+                java.util.List.of("AC", "WA", "TLE", "MLE", "RE", "CE", "PA", "PENDING"));
+        long other = byVerdict.entrySet().stream()
+                .filter(e -> !knownVerdicts.contains(e.getKey()))
+                .mapToLong(Map.Entry::getValue).sum();
+
+        java.util.List<RejudgePreview.ContextGroup> groups = new java.util.ArrayList<>();
+        for (Map<String, Object> row : submissionMapper.selectContextGroups(problemId)) {
+            groups.add(RejudgePreview.ContextGroup.builder()
+                    .contextType(str(row, "contextType"))
+                    .contextId(str(row, "contextId"))
+                    .contextName(null)
+                    .submissionCount(((Number) row.get("cnt")).intValue())
+                    .build());
+        }
+
+        return RejudgePreview.builder()
+                .totalSubmissions(total.intValue())
+                .affectedContexts(groups.size())
+                .groups(groups)
+                .verdictDistribution(RejudgePreview.VerdictDistribution.builder()
+                        .ac((int) ac).wa((int) wa).tle((int) tle).mle((int) mle)
+                        .re((int) re).ce((int) ce).pa((int) pa).pending((int) pending).other((int) other)
+                        .build())
+                .build();
     }
 
     /**
@@ -1550,9 +1643,13 @@ public class SubmissionService {
     public int rejudgeProblem(boolean canManageAll, Integer problemId) {
         if (!canManageAll) throw ApiException.forbidden("需要超管/管理员权限");
 
-        var w = new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SubmissionEntity>()
-                .eq(SubmissionEntity::getProblemId, problemId);
-        List<SubmissionEntity> all = submissionMapper.selectList(w);
+        // 投影：doRejudge 只需要状态字段 + blank 题答案，排除 code/testcase_results 大字段
+        List<SubmissionEntity> all = submissionMapper.selectList(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SubmissionEntity>()
+                .select(SubmissionEntity::getId, SubmissionEntity::getUserId, SubmissionEntity::getProblemId,
+                        SubmissionEntity::getTestcaseVersion, SubmissionEntity::getVerdict, SubmissionEntity::getScore,
+                        SubmissionEntity::getJudgeStatus, SubmissionEntity::getRejudgeRunKind, SubmissionEntity::getAnswer,
+                        SubmissionEntity::getJudgedAt)
+                .eq(SubmissionEntity::getProblemId, problemId));
 
         // 题目重判版本 +1
         ProblemEntity p = problemMapper.selectById(problemId);
@@ -1561,10 +1658,12 @@ public class SubmissionService {
             problemMapper.updateById(p);
         }
 
+        // 题目 type 循环外查一次（原实现对每条提交重复 selectById）
+        String problemType = p == null ? "program" : p.getType();
         int count = 0;
         for (SubmissionEntity sub : all) {
             try {
-                doRejudge(sub);
+                doRejudge(sub, problemType);
                 count++;
             } catch (Exception e) {
                 log.warn("rejudge submission {} failed: {}", sub.getId(), e.getMessage());
@@ -1581,6 +1680,11 @@ public class SubmissionService {
      * 不新建记录,提交时间保持不变。
      */
     private void doRejudge(SubmissionEntity original) {
+        doRejudge(original, getProblemType(original.getProblemId()));
+    }
+
+    /** problemType 由调用方传入，批量重判场景避免循环内逐条 selectById */
+    private void doRejudge(SubmissionEntity original, String problemType) {
         // 重置原提交状态(原地更新)
         original.setVerdict("PENDING");
         original.setScore(0);
@@ -1594,7 +1698,7 @@ public class SubmissionService {
         submissionMapper.updateById(original);
 
         // blank 类型服务端直接重判
-        if ("blank".equals(getProblemType(original.getProblemId()))) {
+        if ("blank".equals(problemType)) {
             rejudgeBlankSync(original);
             return;
         }
@@ -1702,35 +1806,6 @@ public class SubmissionService {
                         .submissionCount(1)
                         .build()))
                 .verdictDistribution(dist)
-                .build();
-    }
-
-    private RejudgePreview buildProblemPreview(List<SubmissionEntity> all) {
-        // 按 context 分组统计
-        java.util.List<RejudgePreview.ContextGroup> groups = new java.util.ArrayList<>();
-        java.util.Map<String, Integer> counts = new java.util.HashMap<>();
-        for (SubmissionEntity s : all) {
-            String key = ((s.getContextType() == null ? "public" : s.getContextType())) + ":" + ((s.getContextId() == null ? "" : s.getContextId()));
-            counts.merge(key, 1, Integer::sum);
-        }
-        java.util.Set<String> seen = new java.util.LinkedHashSet<>();
-        for (SubmissionEntity s : all) {
-            String key = ((s.getContextType() == null ? "public" : s.getContextType())) + ":" + ((s.getContextId() == null ? "" : s.getContextId()));
-            if (seen.add(key)) {
-                groups.add(RejudgePreview.ContextGroup.builder()
-                        .contextType(s.getContextType())
-                        .contextId(s.getContextId())
-                        .contextName(null)
-                        .submissionCount(counts.get(key))
-                        .build());
-            }
-        }
-
-        return RejudgePreview.builder()
-                .totalSubmissions(all.size())
-                .affectedContexts(groups.size())
-                .groups(groups)
-                .verdictDistribution(countVerdicts(all))
                 .build();
     }
 

@@ -445,10 +445,12 @@ public class ContestStandingService {
             cells.put(label, cell);
         }
 
-        ContestStandingRowEntity row = standingRowMapper.selectOne(Wrappers.lambdaQuery(ContestStandingRowEntity.class)
+        // 单次 selectOne 同时用于"取行"与"判断 insert/update"（原实现连查两次同一行）
+        ContestStandingRowEntity existed = standingRowMapper.selectOne(Wrappers.lambdaQuery(ContestStandingRowEntity.class)
                 .eq(ContestStandingRowEntity::getContestId, contestId)
                 .eq(ContestStandingRowEntity::getUserId, userId)
                 .eq(ContestStandingRowEntity::getVirtual, virtual));
+        ContestStandingRowEntity row = existed;
         if (row == null) {
             row = new ContestStandingRowEntity();
             row.setContestId(contestId);
@@ -461,10 +463,6 @@ public class ContestStandingService {
         row.setScoreTimeMs(scoreTimeMs);
         row.setCellsJson(cells);
         row.setUpdatedAt(OffsetDateTime.now());
-        ContestStandingRowEntity existed = standingRowMapper.selectOne(Wrappers.lambdaQuery(ContestStandingRowEntity.class)
-                .eq(ContestStandingRowEntity::getContestId, contestId)
-                .eq(ContestStandingRowEntity::getUserId, userId)
-                .eq(ContestStandingRowEntity::getVirtual, virtual));
         if (existed == null) {
             standingRowMapper.insert(row);
         } else {
@@ -902,8 +900,13 @@ public class ContestStandingService {
         }
         OffsetDateTime freezeAt = meta.getFreezeAt();
 
-        // 1) 封榜时刻榜单（仅正式，不含虚拟）：以此作为滚榜初始榜单
-        StandingView frozen = buildFrozenBoard(contest, false, freezeAt);
+        // 1) 封榜时刻榜单（仅正式，不含虚拟）：以此作为滚榜初始榜单。
+        // 复用冻结快照缓存（与普通冻结榜同 key 同失效策略），避免每次滚榜全量重放榜单
+        StandingView frozen = contestStandingCache.getFrozen(contestId, false, freezeAt);
+        if (frozen == null) {
+            frozen = buildFrozenBoard(contest, false, freezeAt);
+            contestStandingCache.putFrozen(contestId, false, freezeAt, frozen);
+        }
         // 构建 rows 的 userId -> cells 索引，用于确定每个选手每题封榜前状态
         Map<String, Map<String, Object>> frozenCellsByUser = new HashMap<>();
         if (frozen.getRows() != null) {
@@ -1129,7 +1132,12 @@ public class ContestStandingService {
     /** 榜单提交查询：比赛(contest+活动id) 或 作业/考试(homework/exam+assignmentId) 都计入 */
     private List<SubmissionEntity> listSubmissionsForStanding(List<String> contextIds) {
         if (contextIds == null || contextIds.isEmpty()) return List.of();
+        // 榜单聚合只用状态/时间字段，投影排除 code/testcase_results 等大字段
         return submissionMapper.selectList(Wrappers.lambdaQuery(SubmissionEntity.class)
+.select(SubmissionEntity::getId, SubmissionEntity::getUserId, SubmissionEntity::getProblemId,
+                SubmissionEntity::getContestRunKind, SubmissionEntity::getContestScoreEligible,
+                SubmissionEntity::getRejudgeRunKind, SubmissionEntity::getVerdict, SubmissionEntity::getScore,
+                SubmissionEntity::getLate, SubmissionEntity::getSubmittedAt)
                 .in(SubmissionEntity::getContextType, List.of("contest", "homework", "exam"))
                 .in(SubmissionEntity::getContextId, contextIds)
                 .eq(SubmissionEntity::getContestScoreEligible, true));
@@ -1190,7 +1198,12 @@ public class ContestStandingService {
     }
 
     private List<SubmissionEntity> listContestSubmissions(String contestId) {
+        // 投影排除 code/testcase_results 等大字段（同 listSubmissionsForStanding）
         return submissionMapper.selectList(Wrappers.lambdaQuery(SubmissionEntity.class)
+.select(SubmissionEntity::getId, SubmissionEntity::getUserId, SubmissionEntity::getProblemId,
+                SubmissionEntity::getContestRunKind, SubmissionEntity::getContestScoreEligible,
+                SubmissionEntity::getRejudgeRunKind, SubmissionEntity::getVerdict, SubmissionEntity::getScore,
+                SubmissionEntity::getLate, SubmissionEntity::getSubmittedAt)
                 .eq(SubmissionEntity::getContextType, "contest")
                 .eq(SubmissionEntity::getContextId, contestId)
                 .eq(SubmissionEntity::getContestScoreEligible, true));
@@ -1209,7 +1222,12 @@ public class ContestStandingService {
 
     /** 榜单提交查询：比赛(contest+活动id) 或 作业/考试(homework/exam+assignmentId) 都计入 */
     private List<SubmissionEntity> listUserContestSubmissions(List<String> contextIds, Long userId) {
+        // 投影排除 code/testcase_results 等大字段（同 listSubmissionsForStanding）
         return submissionMapper.selectList(Wrappers.lambdaQuery(SubmissionEntity.class)
+.select(SubmissionEntity::getId, SubmissionEntity::getUserId, SubmissionEntity::getProblemId,
+                SubmissionEntity::getContestRunKind, SubmissionEntity::getContestScoreEligible,
+                SubmissionEntity::getRejudgeRunKind, SubmissionEntity::getVerdict, SubmissionEntity::getScore,
+                SubmissionEntity::getLate, SubmissionEntity::getSubmittedAt)
                 .in(SubmissionEntity::getContextType, List.of("contest", "homework", "exam"))
                 .in(SubmissionEntity::getContextId, contextIds)
                 .eq(SubmissionEntity::getContestScoreEligible, true)

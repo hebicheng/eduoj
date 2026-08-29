@@ -44,6 +44,7 @@ public class NotificationService {
                            String link, String bizType, String bizId, Long actorId) {
         if (userIds == null || userIds.isEmpty()) return;
         OffsetDateTime now = OffsetDateTime.now();
+        List<NotificationEntity> batch = new java.util.ArrayList<>();
         for (Long uid : userIds.stream().distinct().toList()) {
             if (uid == null) continue;
             NotificationEntity e = new NotificationEntity();
@@ -56,8 +57,13 @@ public class NotificationService {
             e.setBizId(bizId);
             e.setActorId(actorId);
             e.setCreatedAt(now);
-            notificationMapper.insert(e);
+            batch.add(e);
+            if (batch.size() >= 500) {
+                notificationMapper.insertBatch(batch);
+                batch.clear();
+            }
         }
+        if (!batch.isEmpty()) notificationMapper.insertBatch(batch);
     }
 
     /** 分页列表（filter: all | unread），含未读计数 */

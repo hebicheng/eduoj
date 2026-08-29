@@ -198,7 +198,7 @@ export function SubmissionTable(props: {
               onChange={setKeywordInput}
               onSearch={(next) => setKeyword(next.trim())}
               live
-              placeholder={showUser ? '搜索题目 / 提交者' : '搜索题目 / 语言 / 结果'}
+              placeholder={showUser ? '搜索题目 / 提交者 / 提交ID前缀' : '搜索题目 / 语言 / 结果'}
             />
           </div>
 

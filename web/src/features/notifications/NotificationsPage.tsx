@@ -136,7 +136,7 @@ export function NotificationsPage({ user, toast }: { user: User; toast: ToastFn 
       <div className="page-head">
         <div className="copy">
           <h2>通知中心</h2>
-          <p>{unreadCount > 0 ? `${unreadCount} 条未读` : '全部已读'} · 共 {total} 条通知</p>
+          <p>{unreadCount > 0 ? `${unreadCount} 条未读` : '全部已读'} · 共 {total} 条通知 · 已读通知保留 90 天，到期自动清理</p>
         </div>
         <div className="sp" />
         <Button className="btn-soft btn-sm" icon={<CheckCheck />} disabled={unreadCount === 0} onClick={markAllRead}>全部已读</Button>

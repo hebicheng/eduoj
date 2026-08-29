@@ -219,7 +219,11 @@ public class ContestBalloonService {
     }
 
     private List<SubmissionEntity> listOfficialAc(String contestId) {
+        // 气球只看 userId/problemId/submittedAt，投影排除 code/testcase_results 大字段
         return submissionMapper.selectList(Wrappers.lambdaQuery(SubmissionEntity.class)
+                .select(SubmissionEntity::getId, SubmissionEntity::getUserId, SubmissionEntity::getProblemId,
+                        SubmissionEntity::getContestRunKind, SubmissionEntity::getContestScoreEligible,
+                        SubmissionEntity::getVerdict, SubmissionEntity::getSubmittedAt)
                 .eq(SubmissionEntity::getContextType, "contest")
                 .eq(SubmissionEntity::getContextId, contestId)
                 .eq(SubmissionEntity::getContestRunKind, "official")

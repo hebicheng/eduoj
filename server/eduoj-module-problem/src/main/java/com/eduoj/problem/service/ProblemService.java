@@ -142,10 +142,22 @@ public class ProblemService {
         long pageSize = has(query.get("pageNo")) || has(query.get("pageSize")) ? parsePositive(query.get("pageSize"), 12) : 0;
         List<ProblemEntity> problems;
         long total;
+        // 列投影：fromList 会把题面大字段全部置 null 丢弃，查询阶段即排除，
+        // 避免 statement/samples/judge_config/hints 等 text/JSONB 白白传输（内存过滤路径尤甚）
         if (!memoryStatusFilter) {
             // 管理端/普通查询：DB 层分页（先 count 再 LIMIT/OFFSET）
             Long count = problemMapper.selectCount(w);
             total = count == null ? 0L : count;
+            w.select(ProblemEntity::getId, ProblemEntity::getDisplayIndex, ProblemEntity::getTitle,
+                    ProblemEntity::getType, ProblemEntity::getDifficulty, ProblemEntity::getKind,
+                    ProblemEntity::getOwnerType, ProblemEntity::getOwnerId, ProblemEntity::getAssetScope,
+                    ProblemEntity::getStatus, ProblemEntity::getReviewStatus, ProblemEntity::getVisibility,
+                    ProblemEntity::getCreatorId, ProblemEntity::getCourseId, ProblemEntity::getOriginProblemId,
+                    ProblemEntity::getSourceContextType, ProblemEntity::getSourceContextId,
+                    ProblemEntity::getReferenceCount, ProblemEntity::getSource, ProblemEntity::getSubmissionCount,
+                    ProblemEntity::getAcceptedCount, ProblemEntity::getTagIds, ProblemEntity::getTimeLimitMs,
+                    ProblemEntity::getMemoryLimitMb, ProblemEntity::getTestcaseVersion, ProblemEntity::getPracticeMode,
+                    ProblemEntity::getBlankScore, ProblemEntity::getTestcaseId);
             w.orderByAsc(ProblemEntity::getDisplayIndex).orderByAsc(ProblemEntity::getId);
             if (pageSize > 0) {
                 w.last("LIMIT " + pageSize + " OFFSET " + Math.max(0, (pageNo - 1) * pageSize));
@@ -153,6 +165,16 @@ public class ProblemService {
             problems = problemMapper.selectList(w);
         } else {
             // 学生端 solved/tried/todo：全量取回内存过滤（依赖 solved 状态，无法 SQL 表达）
+            w.select(ProblemEntity::getId, ProblemEntity::getDisplayIndex, ProblemEntity::getTitle,
+                    ProblemEntity::getType, ProblemEntity::getDifficulty, ProblemEntity::getKind,
+                    ProblemEntity::getOwnerType, ProblemEntity::getOwnerId, ProblemEntity::getAssetScope,
+                    ProblemEntity::getStatus, ProblemEntity::getReviewStatus, ProblemEntity::getVisibility,
+                    ProblemEntity::getCreatorId, ProblemEntity::getCourseId, ProblemEntity::getOriginProblemId,
+                    ProblemEntity::getSourceContextType, ProblemEntity::getSourceContextId,
+                    ProblemEntity::getReferenceCount, ProblemEntity::getSource, ProblemEntity::getSubmissionCount,
+                    ProblemEntity::getAcceptedCount, ProblemEntity::getTagIds, ProblemEntity::getTimeLimitMs,
+                    ProblemEntity::getMemoryLimitMb, ProblemEntity::getTestcaseVersion, ProblemEntity::getPracticeMode,
+                    ProblemEntity::getBlankScore, ProblemEntity::getTestcaseId);
             w.orderByAsc(ProblemEntity::getDisplayIndex).orderByAsc(ProblemEntity::getId);
             problems = problemMapper.selectList(w);
             total = 0L; // 内存路径在过滤后重算
@@ -355,7 +377,9 @@ public class ProblemService {
     }
 
     public ProblemBankProgressView myProgress(Long userId) {
+        // 进度聚合只用 difficulty/tag_ids/id，投影排除题面大字段
         LambdaQueryWrapper<ProblemEntity> w = new LambdaQueryWrapper<ProblemEntity>()
+                .select(ProblemEntity::getId, ProblemEntity::getDifficulty, ProblemEntity::getTagIds)
                 .eq(ProblemEntity::getKind, "asset")
                 .eq(ProblemEntity::getStatus, "published")
                 .orderByAsc(ProblemEntity::getDisplayIndex)

@@ -238,16 +238,44 @@ public class ContestExamService {
                 .stream().collect(Collectors.toMap(UserEntity::getId, user -> user, (a, b) -> a));
         Map<Integer, String> problemLabels = loadProblemLabels(contestId);
 
+        // 监控页批量聚合：原实现对每考生 3 次查询（最新客户端 + 事件计数 ×2），会话多时放大明显
+        List<String> sessionIds = sessions.stream()
+                .map(ContestExamSessionEntity::getId).filter(java.util.Objects::nonNull).toList();
+        // 每会话最新客户端：一次取回后按 lastSeenAt 取首条
+        Map<String, ContestExamClientEntity> latestClientBySession = new java.util.HashMap<>();
+        if (!sessionIds.isEmpty()) {
+            List<ContestExamClientEntity> clients = clientMapper.selectList(Wrappers.lambdaQuery(ContestExamClientEntity.class)
+                    .in(ContestExamClientEntity::getSessionId, sessionIds)
+                    .orderByDesc(ContestExamClientEntity::getLastSeenAt));
+            for (ContestExamClientEntity c : clients) {
+                latestClientBySession.putIfAbsent(c.getSessionId(), c);
+            }
+        }
+        // 事件计数：单条 GROUP BY 聚合（含风险事件条件计数）
+        Map<String, long[]> eventCountsBySession = new java.util.HashMap<>();
+        if (!sessionIds.isEmpty()) {
+            String riskList = RISK_EVENT_TYPES.stream()
+                    .map(t -> "'" + t.replace("'", "''") + "'").collect(java.util.stream.Collectors.joining(","));
+            List<Map<String, Object>> agg = eventMapper.selectMaps(Wrappers.query(ContestExamEventEntity.class)
+                    .select("session_id AS session_id",
+                            "COUNT(*) AS cnt",
+                            "COUNT(*) FILTER (WHERE event_type IN (" + riskList + ")) AS risk_cnt")
+                    .in("session_id", sessionIds)
+                    .groupBy("session_id"));
+            for (Map<String, Object> row : agg) {
+                Object sid = row.get("session_id");
+                long cnt = row.get("cnt") instanceof Number n ? n.longValue() : 0L;
+                long risk = row.get("risk_cnt") instanceof Number n ? n.longValue() : 0L;
+                if (sid != null) eventCountsBySession.put(String.valueOf(sid), new long[]{cnt, risk});
+            }
+        }
+
         List<Map<String, Object>> rows = new ArrayList<>();
         for (ContestExamSessionEntity session : sessions) {
-            ContestExamClientEntity client = clientMapper.selectOne(Wrappers.lambdaQuery(ContestExamClientEntity.class)
-                    .eq(ContestExamClientEntity::getSessionId, session.getId())
-                    .orderByDesc(ContestExamClientEntity::getLastSeenAt).last("limit 1"));
-            long events = eventMapper.selectCount(Wrappers.lambdaQuery(ContestExamEventEntity.class)
-                    .eq(ContestExamEventEntity::getSessionId, session.getId()));
-            long riskEvents = eventMapper.selectCount(Wrappers.lambdaQuery(ContestExamEventEntity.class)
-                    .eq(ContestExamEventEntity::getSessionId, session.getId())
-                    .in(ContestExamEventEntity::getEventType, RISK_EVENT_TYPES));
+            ContestExamClientEntity client = latestClientBySession.get(session.getId());
+            long[] ec = eventCountsBySession.getOrDefault(session.getId(), new long[]{0L, 0L});
+            long events = ec[0];
+            long riskEvents = ec[1];
             UserEntity candidate = users.get(session.getUserId());
             boolean active = "active".equals(session.getStatus()) && contestRunning;
             boolean offline = !active || session.getLastSeenAt() == null || session.getLastSeenAt().isBefore(offlineAt);
