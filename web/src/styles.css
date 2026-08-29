@@ -1641,6 +1641,12 @@ span.identity-pill{cursor:default;background:#f7f8fa;border-color:var(--border);
 .sub-table tbody td{height:56px}
 .sub-tr{cursor:pointer;transition:background-color .12s}
 .sub-tr:hover{background:#fbfcfd}
+/* 提交表格首屏加载骨架行 */
+.sub-skel-tr td{height:auto}
+.sub-skel-row{display:flex;align-items:center;gap:16px;padding:21px 12px;overflow:hidden}
+.sub-skel-cell{height:14px;flex:none;border-radius:6px;background:var(--panel-2);animation:shimmer 1.6s ease-in-out infinite}
+.sub-skel-row .sub-skel-cell:nth-child(2n){animation-delay:.12s}
+.sub-skel-row .sub-skel-cell:nth-child(3n){animation-delay:.24s}
 .sub-table tbody tr.ac td:first-child{box-shadow:inset 3px 0 0 var(--ac)}
 .sub-table tbody tr.wa td:first-child{box-shadow:inset 3px 0 0 var(--wa)}
 .sub-table tbody tr.pe td:first-child{box-shadow:inset 3px 0 0 var(--pe)}

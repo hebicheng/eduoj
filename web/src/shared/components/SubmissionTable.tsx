@@ -41,10 +41,12 @@ export function SubmissionTable(props: {
   onFilterChange?: (filters: { problemId?: string; verdict?: string; keyword?: string }) => void;
   /** 隐藏组件内空状态(由外层自行渲染，避免与提交中心外层 EmptyState 重叠) */
   hideEmptyState?: boolean;
+  /** 首次加载中：表格体渲染骨架行（仅当前无数据时显示，翻页/筛选时保留旧数据不闪烁） */
+  loading?: boolean;
 }) {
   const { submissions, problems, users, probLabels, problemLink, showUser, showFilters = true, onRowClick,
     currentUser, showRejudge, onRejudge, pageSize = 20, showProblemFilter = true, serverPage, onFilterChange,
-    hideEmptyState = false } = props;
+    hideEmptyState = false, loading = false } = props;
 
   const [keywordInput, setKeywordInput] = useState('');
   const [keyword, setKeyword] = useState('');
@@ -232,7 +234,24 @@ export function SubmissionTable(props: {
             </tr>
           </thead>
           <tbody>
-            {pageItems.length ? pageItems.map((s, index) => {
+            {loading && pageItems.length === 0 ? (
+              Array.from({ length: 6 }).map((_, i) => (
+                <tr key={`skel-${i}`} className="sub-skel-tr" aria-hidden>
+                  <td colSpan={9 + (showUser ? 1 : 0) + (showRejudge ? 1 : 0)} style={{ padding: 0 }}>
+                    <div className="sub-skel-row">
+                      <span className="sub-skel-cell" style={{ width: 36 }} />
+                      <span className="sub-skel-cell" style={{ width: 280 }} />
+                      {showUser ? <span className="sub-skel-cell" style={{ width: 150 }} /> : null}
+                      <span className="sub-skel-cell" style={{ width: 72 }} />
+                      <span className="sub-skel-cell" style={{ width: 58 }} />
+                      <span className="sub-skel-cell" style={{ width: 66 }} />
+                      <span className="sub-skel-cell" style={{ width: 86 }} />
+                      <span className="sub-skel-cell" style={{ width: 128 }} />
+                    </div>
+                  </td>
+                </tr>
+              ))
+            ) : pageItems.length ? pageItems.map((s, index) => {
               const submitter = userById.get(s.userId);
               const submitterName = submitter?.realName ?? s.userName ?? s.userId;
               const submitterAvatarText = submitter?.avatarText ?? s.userAvatar;

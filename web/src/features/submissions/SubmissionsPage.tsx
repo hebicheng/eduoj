@@ -107,6 +107,7 @@ export function SubmissionsPage({ user }: { user: User | null }) {
           showUser
           showFilters
           pageSize={20}
+          loading={loading}
           currentUser={user}
           showRejudge={canRejudgeAny || user != null}
           onRowClick={setSelected}
