@@ -37,7 +37,7 @@ public interface SubmissionMapper extends BaseMapper<SubmissionEntity> {
     @Select("""
             SELECT (submitted_at AT TIME ZONE 'Asia/Shanghai')::date AS day, COUNT(*) AS cnt
             FROM submissions
-            WHERE user_id = #{userId} AND submitted_at &gt;= #{from}
+            WHERE user_id = #{userId} AND submitted_at >= #{from}
               AND (rejudge_run_kind = 'submit' OR rejudge_run_kind IS NULL)
             GROUP BY 1
             """)
