@@ -115,6 +115,7 @@ export function RankingPage({ user }: { user: User | null }) {
                 icon={<Medal />}
               />
             ) : (
+            <div className="table-scroll">
             <table className="table">
               <thead>
                 <tr>
@@ -148,6 +149,7 @@ export function RankingPage({ user }: { user: User | null }) {
                 ))}
               </tbody>
             </table>
+            </div>
           )}
           </Card>
           {total > 0 ? (

@@ -316,12 +316,14 @@ body.col-resizing *{cursor:col-resize!important}
 .rank-side-hd svg{width:15px;height:15px}
 /* 领奖台：经典台阶三列（第 2、第 1、第 3），底部对齐 + 头像大小分级形成台阶 */
 .podium-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;align-items:flex-end;margin-top:12px}
-.podium-col{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 6px 10px;border-radius:12px;background:var(--panel-2);border:1px solid var(--border)}
+.podium-col{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 6px 10px;border-radius:12px;background:var(--panel-2);border:1px solid var(--border);min-width:0}
 .podium-col.empty{background:transparent;border-color:transparent;padding-top:12px}
 .podium-col.g1{background:linear-gradient(160deg,#fdf4e2,#fff8ec);border-color:#f3ddb0;box-shadow:var(--shadow-sm);padding-top:16px}
 .podium-col.g2{padding-top:12px}
 .podium-col.g3{padding-top:8px}
-.podium-name{font-size:12.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 名字最多两行折行（长用户名/无空格串 word-break 断行），超出两行省略号；
+   列宽固定由 .podium-grid 的 repeat(3,1fr) + .podium-col{min-width:0} 保证，不随名字长度变化 */
+.podium-name{font-size:12.5px;max-width:100%;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.35;word-break:break-all;white-space:normal}
 .podium-score{font-size:13px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--ink-2)}
 .podium-col.g1 .podium-score{color:#c47b10}
 /* 排行榜：领奖台名次徽章（金/银/铜，叠加头像右下角） */
@@ -1060,7 +1062,11 @@ span.identity-pill{cursor:default;background:#f7f8fa;border-color:var(--border);
 .rich-text.compact ul,.rich-text.compact ol{margin:5px 0 6px;padding-left:17px}
 @media(max-width:980px){
   .metric-grid{grid-template-columns:repeat(2,1fr)}
-  .split,.split.wide,.solve-stage,.exam-main,.login-card,.dash{grid-template-columns:1fr}
+  .split,.split.wide{grid-template-columns:minmax(0,1fr)}
+  /* 1fr = minmax(auto,1fr) 不小于内容最小宽度，宽表格（min-width:max-content）会把整卡/整页撑出屏幕；
+     改 minmax(0,1fr) 并对子项 min-width:0 切断最小内容宽度传导，让内部 .table-scroll 接管横向滚动 */
+  .split > *{min-width:0}
+  .solve-stage,.exam-main,.login-card,.dash{grid-template-columns:1fr}
   .greet{align-items:flex-start;flex-wrap:wrap}
   .topbar{padding:0 12px}
   .searchbox{display:none}
