@@ -1,3 +1,4 @@
+import { Skeleton, SkeletonBar } from '../../shared/ui/Skeleton';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { History, ImagePlus, Inbox, MessageSquarePlus, RefreshCw, Send, X } from 'lucide-react';
 import { http } from '../../shared/api/http';
@@ -36,7 +37,7 @@ function Picture({ source, index, remove }: { source: File | string; index: numb
   return <div className="fb-picture">
     <button type="button" className="fb-thumb" disabled={!url && !error} aria-label={error ? '重新加载' : '预览' + label}
       onClick={() => error ? setRetry(retry + 1) : setOpen(true)}>
-      {error ? '重试' : url ? <img src={url} alt={label} onError={() => setError(true)} /> : '加载中…'}
+      {error ? '重试' : url ? <img src={url} alt={label} onError={() => setError(true)} /> : <SkeletonBar height="100%" />}
     </button>
     {remove && <button type="button" className="fb-remove" aria-label={'删除' + label} onClick={remove}><X /></button>}
     {open && <Modal open wide title={label} onClose={() => setOpen(false)}><img className="fb-large" src={url} alt={label} /></Modal>}
@@ -150,8 +151,8 @@ export function FeedbackPage({ manage, toast }: Props) {
     <Card>
       <CardHeader title={manage ? '反馈管理' : '我的反馈'} icon={manage ? <Inbox /> : <History />}
         action={<Button className="btn-ghost btn-sm" icon={<RefreshCw />} disabled={loading} onClick={refresh}>刷新</Button>} />
-      {loading ? <div className="card-pad muted" role="status">正在加载反馈…</div>
-        : failed ? <EmptyState title="反馈加载失败" action={<Button onClick={refresh}>重新加载</Button>} />
+      {loading && !data.data.length ? <Skeleton rows={3} label="正在加载反馈" />
+        : failed ? <EmptyState tone="warn" title="反馈加载失败" action={<Button onClick={refresh}>重新加载</Button>} />
         : data.data.length ? data.data.map(entry => <RecordRow key={entry.id} entry={entry} manage={manage} toast={toast} refresh={refresh} />)
         : <EmptyState title="暂无反馈" detail={manage ? '收到的反馈会显示在这里。' : '提交后可在这里查看处理进度和管理员回复。'} />}
       {total > 10 && <Pagination page={page} totalPages={Math.ceil(total / 10)} total={total} pageSize={10} onChange={setPage} />}

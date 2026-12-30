@@ -1,3 +1,4 @@
+import { Skeleton } from '../../shared/ui/Skeleton';
 import { AppLink } from '../../shared/ui/AppLink';
 import { useEffect, useState } from 'react';
 import { Medal, TrendingUp, Trophy, Users } from 'lucide-react';
@@ -40,7 +41,8 @@ export function RankingPage({ user }: { user: User | null }) {
   const [page, setPage] = useState(1);
   const [pageSize] = useState(20);
   const [board, setBoard] = useState<RankingBoard | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState('');
 
   // 周/月/总榜可切换排序；Rating 固定按 Rating；课程固定按课程加权均分
@@ -50,6 +52,7 @@ export function RankingPage({ user }: { user: User | null }) {
   useEffect(() => { setPage(1); }, [scope, sort]);
 
   useEffect(() => {
+    let active = true;
     setLoading(true);
     setError('');
     api.getRanking({
@@ -58,10 +61,11 @@ export function RankingPage({ user }: { user: User | null }) {
       pageNo: page,
       pageSize,
     })
-      .then(setBoard)
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
-      .finally(() => setLoading(false));
-  }, [scope, sort, page, canSort]);
+      .then(data => { if (active) setBoard(data); })
+      .catch((e) => { if (active) setError(e instanceof Error ? e.message : String(e)); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [scope, sort, page, canSort, attempt]);
 
   const rows = board?.rows ?? [];
   const my = board?.myPosition;
@@ -102,14 +106,13 @@ export function RankingPage({ user }: { user: User | null }) {
         ) : null}
       </div>
 
-      {error ? <EmptyState title="排行榜加载失败" detail={error} tone="warn" /> : null}
-      {loading && !board ? <EmptyState title="正在加载排行榜" tone="loading" /> : null}
+      {error ? <EmptyState title="排行榜加载失败" detail={error} tone="warn" action={<button className="btn btn-ghost" onClick={() => setAttempt(n => n + 1)}>重试</button>} /> : null}
 
       <div className="split">
         <div className="stack gap-12">
           <Card>
             <CardHeader title="榜单" icon={<Medal style={{ color: 'var(--brand)' }} />} />
-            {rows.length === 0 && !loading ? (
+            {!board && loading ? <Skeleton layout="table" label="正在加载排行榜" /> : !board && error ? null : !rows.length ? (
               <EmptyState
                 title={isCourse ? '暂无课程排行数据' : '暂无排行数据'}
                 detail={isCourse ? '完成已发布成绩的考试后，按跨课程加权得分率展示课程能力排行。' : '完成 rated 比赛终榜结算后会生成 Rating 记录。'}

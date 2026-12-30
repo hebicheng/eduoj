@@ -1,9 +1,10 @@
+import { Skeleton } from './Skeleton';
 import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 
 /** Retry one failed chunk request without refreshing the document or discarding editor state. */
 export function lazyPanel<P extends object>(
   load: () => Promise<ComponentType<P>>,
-  fallback: ReactNode = <div role="status" className="card-pad muted">正在加载…</div>,
+  fallback: ReactNode = <Skeleton layout="page" />,
 ) {
   const Panel = lazy(async () => {
     try {

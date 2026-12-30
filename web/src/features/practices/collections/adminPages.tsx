@@ -1,3 +1,6 @@
+import { Skeleton } from '../../../shared/ui/Skeleton';
+import { useListRequest } from '../../../shared/hooks/useListRequest';
+import { ListPlaceholder } from '../../../shared/components/ListPlaceholder';
 import { AppLink } from '../../../shared/ui/AppLink';
 import { ChevronDown, ChevronUp, FolderKanban, Globe, GripVertical, Info, ListPlus, Lock, Plus, Save, SearchX, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -61,16 +64,15 @@ export function PracticeCollectionAdminPage({ user, toast, superMode = false }: 
   const [deleteTarget, setDeleteTarget] = useState<PracticeCollectionListItem | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const request = useListRequest();
   const refresh = () => {
     const ownerParam = superMode ? ({ scope: 'manage' } as const) : ({ owner: 'mine' } as const);
-    api.listPracticeCollections({ ...ownerParam, keyword: keyword || undefined, pageNo: page, pageSize })
-      .then((result) => {
+    request.run(() => api.listPracticeCollections({ ...ownerParam, keyword: keyword || undefined, pageNo: page, pageSize }), (result) => {
         setItems(result.items);
         setTotal(result.total);
         const c = result.counts ?? {};
         setCounts({ all: c.all ?? result.total, public: c.public ?? 0, private: c.private ?? 0 });
-      })
-      .catch((e) => toast('error', `加载失败：${e instanceof Error ? e.message : String(e)}`));
+      });
   };
   useEffect(() => { refresh(); }, [user.id, superMode, keyword, page]);
 
@@ -134,7 +136,9 @@ export function PracticeCollectionAdminPage({ user, toast, superMode = false }: 
         ))}
       </div>
 
-      {!items.length ? (
+      {request.failed || (request.loading && !items.length) ? (
+        <ListPlaceholder request={request} layout="cards" />
+      ) : !items.length ? (
         <EmptyState
           title={keyword ? '没有符合条件的合集' : '暂无合集'}
           detail={keyword ? '调整关键词或清空搜索。' : superMode ? '全站合集列表会在这里展示。' : '创建你的第一个合集，把练习打包成学习路线。'}
@@ -268,7 +272,7 @@ export function PracticeCollectionEditPage({ collectionId, user, toast, superMod
     }
   };
 
-  if (loading) return <EmptyState title="正在加载" detail="正在读取合集信息。" tone="loading" />;
+  if (loading) return <Skeleton layout="form" label="正在加载" />;
 
   const adminPrefix = superMode ? '/super' : '/admin';
   // 练习配置依赖合集 id：新建未保存 / 编辑尚未加载完成时锁定（对齐练习编辑页）

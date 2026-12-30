@@ -1,3 +1,4 @@
+import { ListPlaceholder } from '../../shared/components/ListPlaceholder';
 import { AppLink } from '../../shared/ui/AppLink';
 import { Eye, EyeOff, FileText, FolderOpen, Info, Layers, Link2, Plus, SearchX, Send, ShieldCheck, Pencil, Tags, TrendingUp, Upload, CheckCircle2, XCircle, UserRound, Copy, Download} from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -269,7 +270,9 @@ export function ManageProblems({ config, user, toast }: Props) {
             ) : undefined}
           />
           <div className="problem-manage-table-wrap">
-            {logic.items.length > 0 ? (
+            {logic.request.failed || (logic.request.loading && !logic.items.length) ? (
+              <ListPlaceholder request={logic.request} layout="table" />
+            ) : logic.items.length > 0 ? (
               <div className="card-row-list">
                 {logic.items.map((problem) => (
                   <div key={problem.id} className="card-row">

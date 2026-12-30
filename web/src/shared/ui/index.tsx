@@ -1,3 +1,4 @@
+import { Skeleton } from './Skeleton';
 import { AppLink } from './AppLink';
 import {
   AlertTriangle,
@@ -23,7 +24,6 @@ import {
   Info,
   LayoutDashboard,
   ListChecks,
-  Loader2,
   Lock,
   LogOut,
   Megaphone,
@@ -96,14 +96,11 @@ export function EmptyState({ title, detail, action, icon, tone = 'neutral' }: {
   icon?: React.ReactNode;
   tone?: 'neutral' | 'warn' | 'loading';
 }) {
-  const fallback = tone === 'loading'
-    ? <Loader2 className="spin" />
-    : tone === 'warn'
-      ? <AlertTriangle />
-      : <Inbox />;
+  if (tone === 'loading') return <Skeleton label={title} />;
+  const fallback = tone === 'warn' ? <AlertTriangle /> : <Inbox />;
   return (
-    <div className={`empty-state${tone === 'warn' ? ' is-warn' : ''}`}>
-      <span className="empty-state-icon">{icon ?? fallback}</span>
+    <div role={tone === 'warn' ? 'alert' : 'status'} className={`empty-state${tone === 'warn' ? ' is-warn' : ''}`}>
+      <span aria-hidden="true" className="empty-state-icon">{icon ?? fallback}</span>
       <b>{title}</b>
       {detail ? <span>{detail}</span> : null}
       {action ? <div className="empty-state-action">{action}</div> : null}
@@ -111,9 +108,9 @@ export function EmptyState({ title, detail, action, icon, tone = 'neutral' }: {
   );
 }
 
-export const RichText = lazyPanel(() => import('./RichText').then(m => m.RichText));
-export const MarkdownToolbarEditor = lazyPanel(() => import('./MarkdownToolbarEditor').then(m => m.MarkdownToolbarEditor));
-export const CodeEditor = lazyPanel(() => import('./CodeEditor').then(m => m.CodeEditor));
+export const RichText = lazyPanel(() => import('./RichText').then(m => m.RichText), <Skeleton layout="text" />);
+export const MarkdownToolbarEditor = lazyPanel(() => import('./MarkdownToolbarEditor').then(m => m.MarkdownToolbarEditor), <Skeleton layout="form" />);
+export const CodeEditor = lazyPanel(() => import('./CodeEditor').then(m => m.CodeEditor), <Skeleton layout="code" />);
 export { Tag, TagLabel } from './Tag';
 export { ErrorBoundary } from './ErrorBoundary';
 export { Pagination, paginationItems } from './Pagination';
@@ -678,7 +675,7 @@ export function AppShell({
         <div className="notif-list">
           {notifError && <p role="alert">{notifError} <Button onClick={loadNotifications}>刷新</Button></p>}
           {notifLoading && !notifications.length ? (
-            <div className="py-24 center muted t-sm">加载中…</div>
+            <Skeleton rows={3} label="正在加载通知" />
           ) : !notifications.length && notifError ? null : !notifications.length ? (
             <div className="notif-empty">
               <Bell size={26} style={{ color: 'var(--ink-4)' }} />

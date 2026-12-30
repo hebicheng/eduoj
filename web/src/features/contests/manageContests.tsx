@@ -1,3 +1,6 @@
+import { Skeleton } from '../../shared/ui/Skeleton';
+import { useListRequest } from '../../shared/hooks/useListRequest';
+import { ListPlaceholder } from '../../shared/components/ListPlaceholder';
 import { AppLink } from '../../shared/ui/AppLink';
 import { Archive, BarChart3, Calendar, Copy, Download, Eye, FileText, Flag, History, MoreHorizontal, Pin, Plus, SearchX, Timer, Trash2, Trophy, UserRound, Users } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -28,20 +31,19 @@ export function ManageContests({ config, user, toast }: { config: ContestManageC
   const [counts, setCounts] = useState<Record<string, number>>({ all: 0, running: 0, waiting: 0, ended: 0, archived: 0 });
   const [tab, setTab] = useState<ContestTab>('all');
   const { inputValue: keywordInput, keyword, setInputValue: setKeywordInput, commitKeyword } = useSearchKeywordState();
+  const request = useListRequest();
   const refresh = () => {
     // 「我的比赛」（routeOwner=mine）只查自己创建的（creatorId==userId），超管同样受限；
     // 「全站比赛」（super 入口）用 scope=manage，超管可治理全站。
     const ownerParam = config.routeOwner === 'mine'
       ? ({ owner: 'mine' } as const)
       : ({ scope: 'manage' } as const);
-    api.listContests({ ...ownerParam, status: tab === 'all' ? 'all' : tab, keyword: keyword || undefined, pageNo: page, pageSize })
-      .then((result) => {
+    request.run(() => api.listContests({ ...ownerParam, status: tab === 'all' ? 'all' : tab, keyword: keyword || undefined, pageNo: page, pageSize }), (result) => {
         setContests(result.items);
         setTotal(result.total);
         const c = result.counts ?? {};
         setCounts({ all: c.all ?? result.total, running: c.running ?? 0, waiting: c.waiting ?? 0, ended: c.ended ?? 0, archived: c.archived ?? 0 });
-      })
-      .catch((e) => toast('error', `加载失败：${e instanceof Error ? e.message : String(e)}`));
+      });
   };
   useEffect(() => { refresh(); }, [user.id, config.routeOwner, tab, keyword, page]);
 
@@ -92,7 +94,9 @@ export function ManageContests({ config, user, toast }: { config: ContestManageC
 
       <Card className="card-list-card">
         <CardHeader title="比赛列表" icon={<Trophy style={{ color: 'var(--brand)' }} />} />
-        {filtered.length > 0 ? (
+        {request.failed || (request.loading && !filtered.length) ? (
+          <ListPlaceholder request={request} layout="list" />
+        ) : filtered.length > 0 ? (
           <div className="card-row-list">
             {filtered.map((contest) => (
               <ContestCard key={contest.id} contest={contest} config={config} toast={toast} refresh={refresh} />
@@ -378,9 +382,9 @@ function ContestActions({ contest, toast, refresh, superMode }: { contest: Conte
         footer={<Button className="btn-ghost btn-sm" onClick={() => setAuditOpen(false)}>关闭</Button>}
       >
         {auditLoading ? (
-          <div className="muted">正在加载审计记录…</div>
+          <Skeleton layout="table" rows={4} />
         ) : !auditRows.length ? (
-          <div className="muted">暂无运维审计记录</div>
+          <EmptyState title="暂无运维审计记录" />
         ) : (
           <div className="table-wrap">
             <table className="table">

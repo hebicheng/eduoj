@@ -1,3 +1,4 @@
+import { Skeleton } from '../ui/Skeleton';
 import { BookOpen, FolderKanban, Loader2, Megaphone, Search, Tag as TagIcon, Target, Trophy, UserRound } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, type GlobalSearchResult } from '../api';
@@ -143,7 +144,7 @@ export function GlobalSearch({ user }: { user: User | null }) {
       {open && debounced ? (
         <div className="gsearch-drop">
           {loading && !data ? (
-            <div className="gsearch-status">搜索中…</div>
+            <Skeleton rows={3} label="正在搜索" />
           ) : !total ? (
             <div className="gsearch-status">未找到与「{debounced}」相关的结果</div>
           ) : (

@@ -1,3 +1,4 @@
+import { Skeleton } from '../../../../shared/ui/Skeleton';
 import { Check, Palette, Save, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../../../shared/api';
@@ -107,7 +108,7 @@ export function BalloonConfigTab({ contest, problems, toast, onSaved }: {
       </div>
 
       {loading ? (
-        <div className="card-pad"><EmptyState title="正在加载气球配置" tone="loading" /></div>
+        <div className="card-pad"><Skeleton layout="table" label="正在加载气球配置" /></div>
       ) : problems.length === 0 ? (
         <div className="card-pad"><EmptyState title="暂无题目" detail="请先在比赛管理中配置题目。" icon={<Palette />} /></div>
       ) : (

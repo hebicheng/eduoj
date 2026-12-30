@@ -1,4 +1,6 @@
-import { Loader2, Pencil, Plus, Tags, Trash2, X, Save, CheckCircle2, XCircle, SearchX } from 'lucide-react';
+import { useListRequest } from '../../../shared/hooks/useListRequest';
+import { ListPlaceholder } from '../../../shared/components/ListPlaceholder';
+import { Pencil, Plus, Tags, Trash2, X, Save, CheckCircle2, XCircle, SearchX } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type TagItem } from '../../../shared/api';
 import { Badge, Button, ConfirmDialog, EmptyState, Modal, Pagination, SearchBox, useSearchKeywordState } from '../../../shared/ui';
@@ -33,7 +35,7 @@ export function TagManageModal({ open, onClose, toast }: {
   const [items, setItems] = useState<TagItem[]>([]);
   const [total, setTotal] = useState(0);
   const [counts, setCounts] = useState<Record<string, number>>({});
-  const [loading, setLoading] = useState(false);
+  const request = useListRequest();
   const [busyId, setBusyId] = useState<number | null>(null);
   const [removeTarget, setRemoveTarget] = useState<TagItem | null>(null);
   // 搜索
@@ -46,15 +48,11 @@ export function TagManageModal({ open, onClose, toast }: {
   const [editName, setEditName] = useState('');
 
   const load = () => {
-    setLoading(true);
-    api.manageTags({ status, keyword: keyword || undefined, pageNo: page, pageSize })
-      .then((res) => {
-        setItems(res.items);
-        setTotal(res.total);
-        setCounts(res.counts ?? {});
-      })
-      .catch(() => toast('error', '标签加载失败'))
-      .finally(() => setLoading(false));
+    request.run(() => api.manageTags({ status, keyword: keyword || undefined, pageNo: page, pageSize }), res => {
+      setItems(res.items);
+      setTotal(res.total);
+      setCounts(res.counts ?? {});
+    });
   };
 
   useEffect(() => {
@@ -172,8 +170,8 @@ export function TagManageModal({ open, onClose, toast }: {
         />
       </div>
 
-      {loading ? (
-        <div className="py-24 center"><Loader2 size={20} className="spin" /></div>
+      {request.failed || (request.loading && !items.length) ? (
+        <ListPlaceholder request={request} layout="table" />
       ) : items.length ? (
         <div className="table-scroll">
           <table className="table">

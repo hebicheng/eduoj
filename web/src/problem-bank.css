@@ -5,7 +5,6 @@
 .pset .chip { max-width: 100%; }
 .pset .chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bank-link, .bank-status { display: none; }
-.bank-skeleton { padding: 20px; min-height: 180px; color: var(--ink-2); background: repeating-linear-gradient(white 0 48px,var(--border) 48px 49px); }
 @container bank (width < 1060px) {
   .bank-container .pset { grid-template-columns: minmax(0, 1fr); }
 }

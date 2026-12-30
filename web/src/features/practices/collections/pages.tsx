@@ -1,3 +1,6 @@
+import { Skeleton, SkeletonBar } from '../../../shared/ui/Skeleton';
+import { useListRequest } from '../../../shared/hooks/useListRequest';
+import { ListPlaceholder } from '../../../shared/components/ListPlaceholder';
 import { BookOpen, Check, CheckCircle2, CircleDot, Clock, FolderKanban, Globe, ListChecks, Lock, Play, SearchX, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../../shared/api';
@@ -58,10 +61,15 @@ export function PracticeCollectionListPage({ user, toast }: { user: User | null;
 
   useEffect(() => { setPage(1); }, [keyword]);
 
+  const filtering = Boolean(keyword);
+  const clearFilters = () => {
+    setKeywordInput('');
+    commitKeyword('');
+    setPage(1);
+  };
+  const request = useListRequest();
   useEffect(() => {
-    api.listPracticeCollections({ keyword: keyword || undefined, pageNo: page, pageSize })
-      .then((res) => { setItems(res.items); setTotal(res.total); })
-      .catch(() => toast('error', '合集加载失败'));
+    request.run(() => api.listPracticeCollections({ keyword: keyword || undefined, pageNo: page, pageSize }), (res) => { setItems(res.items); setTotal(res.total); });
   }, [user?.id, keyword, page]);
 
   // 练习 tab 计数（轻量：只取 total）
@@ -76,7 +84,7 @@ export function PracticeCollectionListPage({ user, toast }: { user: User | null;
       <div className="page-head">
         <div>
           <h2>练习</h2>
-          <p>共 {total} 个合集 · 按合集整理刷题路线，一览整体进度</p>
+          <p>{request.loading && !total ? <SkeletonBar width="75%" /> : request.failed ? null : <>共 {total} 个合集 · 按合集整理刷题路线，一览整体进度</>}</p>
         </div>
       </div>
 
@@ -97,11 +105,14 @@ export function PracticeCollectionListPage({ user, toast }: { user: User | null;
         ))}
       </div>
 
-      {!items.length ? (
+      {request.failed || (request.loading && !items.length) ? (
+        <ListPlaceholder request={request} layout="cards" />
+      ) : !items.length ? (
         <EmptyState
-          title={keyword ? '没有符合条件的合集' : '暂无合集'}
-          detail={keyword ? '调整关键词或清空搜索。' : '合集会把多个练习打包成一条学习路线，联系管理员创建。'}
-          icon={keyword ? <SearchX /> : <FolderKanban />}
+          title={filtering ? '没有符合条件的合集' : '暂无合集'}
+          detail={filtering ? '试试其他关键词或清除筛选条件。' : '新合集发布后会显示在这里。'}
+          icon={filtering ? <SearchX /> : <FolderKanban />}
+          action={filtering && <Button className="btn-soft btn-sm" onClick={clearFilters}>清除筛选</Button>}
         />
       ) : null}
 
@@ -204,7 +215,7 @@ export function PracticeCollectionDetailPage({ user, toast, collectionId }: { us
   }, [loggedIn, collectionId]);
 
   if (notFound) return <ResourceNotFound title="合集不存在" detail="合集可能已被删除，或链接不正确。" backHref="/collections" backLabel="返回合集列表" />;
-  if (!collection) return <EmptyState title="正在加载" detail="正在读取合集信息。" tone="loading" />;
+  if (!collection) return <Skeleton layout="detail" label="正在加载" />;
 
   const totalCount = (collection.total ?? 0) || collection.problemCount;
   const percent = totalCount ? Math.round(((collection.solved ?? 0) * 100) / totalCount) : 0;

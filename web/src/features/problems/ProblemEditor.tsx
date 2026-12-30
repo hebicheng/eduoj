@@ -1,3 +1,4 @@
+import { Skeleton } from '../../shared/ui/Skeleton';
 import {
   Check,
   Code2,
@@ -171,6 +172,7 @@ const ProblemEditorImpl = ({
   const languages = useLanguageCatalog();
   const [form, setForm] = useState<EditForm>(() => emptyFormForCreate());
   // 已保存的表单快照：form 与之比较得到 dirty
+  const [loadFailed, setLoadFailed] = useState(false);
   const [savedForm, setSavedForm] = useState<EditForm | null>(null);
   const [testcase, setTestcase] = useState<Testcase | null>(null);
   /** 已保存的测试点条目基准（与当前 tcEntries 比较，驱动测试点相关 dirty） */
@@ -205,6 +207,7 @@ const ProblemEditorImpl = ({
     const loadId = ++generation.current;
     const request = ++testcaseRequest.current;
     setUploading(false);
+    setLoadFailed(false);
     setSavedForm(null);
     setTestcase(null);
     setTcEntries([]);
@@ -284,6 +287,7 @@ const ProblemEditorImpl = ({
       }).catch((e) => {
         // 题目不存在/无权限等：上报父级渲染统一 404 视图（此前未捕获 rejection）
         if (loadId !== generation.current) return;
+        setLoadFailed(true);
         onLoadError?.(e);
         toast('error', '题目或题单加载失败，请刷新后重试');
       });
@@ -437,6 +441,9 @@ const ProblemEditorImpl = ({
   };
 
   useImperativeHandle(ref, () => ({ save }), [save]);
+
+  if (loadFailed) return <p role="alert">题目加载失败，请重新打开编辑器。</p>;
+  if (!savedForm) return <Skeleton layout="form" label="正在加载题目配置" />;
 
   return (
     <>

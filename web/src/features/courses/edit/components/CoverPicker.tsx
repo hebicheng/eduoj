@@ -1,3 +1,4 @@
+import { Skeleton } from '../../../../shared/ui/Skeleton';
 import { ImagePlus, Images, Loader2, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { api } from '../../../../shared/api';
@@ -92,7 +93,7 @@ export function CoverPicker({ value, onChange, toast }: {
         footer={<Button className="btn-ghost" onClick={() => setPoolOpen(false)}>关闭</Button>}
       >
         {poolLoading ? (
-          <p className="muted-2">加载中…</p>
+          <Skeleton layout="cards" />
         ) : covers.length ? (
           <div className="cover-pool-grid">
             {covers.map((c) => (

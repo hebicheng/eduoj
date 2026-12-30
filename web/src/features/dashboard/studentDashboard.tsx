@@ -1,3 +1,4 @@
+import { Skeleton } from '../../shared/ui/Skeleton';
 import { AppLink } from '../../shared/ui/AppLink';
 import {
   AlignLeft,
@@ -195,6 +196,8 @@ function dashboardDateLabel(now = new Date()) {
 }
 
 export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }) {
+  const [dashboard, setDashboard] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [attempt, setAttempt] = useState(0);
   const [tasks, setTasks] = useState<DashboardTask[]>([]);
   const [runningContests, setRunningContests] = useState<ContestListItem[]>([]);
   const [stats, setStats] = useState<UserStats>(EMPTY_STATS);
@@ -226,6 +229,8 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
     api.listActivityBanners().then(setActivityBanners).catch(() => setActivityBanners([]));
   }, [user?.id]);
   useEffect(() => {
+    let active = true;
+    setDashboard('loading');
     Promise.allSettled([
       loadActiveAssignments(),
       api.listContests({ status: 'all', participated: true, pageNo: 1, pageSize: 50 }),
@@ -234,6 +239,12 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
       api.getMySubmissionActivity(7),
       loadDailyProblem(),
     ]).then(([nextTasks, nextContests, nextStats, nextRecommended, nextActivity, nextDaily]) => {
+      if (!active) return;
+      if ([nextTasks, nextContests, nextStats, nextRecommended, nextActivity, nextDaily].every(x => x.status === 'rejected')) {
+        setDashboard('failed');
+        return;
+      }
+      setDashboard('ready');
       const activeTasks = nextTasks.status === 'fulfilled' && Array.isArray(nextTasks.value)
         ? nextTasks.value
         : [];
@@ -259,7 +270,8 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
       setDailyProblem(nextDailyProblem);
       setActivityDay(activityItems[activityItems.length - 1]?.dayLabel || '今天');
     });
-  }, [user]);
+    return () => { active = false; };
+  }, [user.id, attempt]);
   // 待办统一列表：作业/考试 + 已参赛比赛，按时间升序（作业=截止；比赛=未开始用开始/进行中用结束）
   const todoItems = [...tasks, ...runningContests.map(buildContestTask)]
     .sort((a, b) => (a.sortAt ?? Infinity) - (b.sortAt ?? Infinity));
@@ -271,6 +283,9 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
   const openAnnouncement = (announcement: AnnouncementListItem) => {
     setSelectedAnnouncement(announcement);
   };
+  if (dashboard === 'loading') return <Skeleton layout="dashboard" label="正在加载工作台" />;
+  if (dashboard === 'failed') return <EmptyState title="工作台加载失败" tone="warn"
+    action={<Button onClick={() => setAttempt(n => n + 1)}>重试</Button>} />;
   const todayLabel = dashboardDateLabel();
   return (
     <div>
@@ -348,7 +363,9 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
               <div className="sp" />
               <button className="filter-pill" onClick={() => { setAnnPage(1); setAnnOpen(true); }}>查看全部</button>
             </div>
-            <AnnouncementList announcements={announcements.slice(0, 3)} onOpen={openAnnouncement} />
+            {annLoading && !announcements.length ? <Skeleton layout="text" /> : announcements.length ? (
+              <AnnouncementList announcements={announcements.slice(0, 3)} onOpen={openAnnouncement} />
+            ) : <EmptyState title="暂无公告" icon={<Megaphone />} />}
           </Card>
 
           <Card>
@@ -389,7 +406,7 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
             <RichText text={viewingAnn.body || viewingAnn.preview} />
           </article>
         ) : annLoading && !announcements.length ? (
-          <div className="py-24 center muted t-sm">加载中…</div>
+          <Skeleton layout="list" />
         ) : !announcements.length ? (
           <EmptyState title="暂无公告" detail="系统公告与您参与的课程/比赛公告会汇总显示在这里。" icon={<Megaphone />} />
         ) : (

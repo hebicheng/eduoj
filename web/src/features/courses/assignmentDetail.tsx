@@ -1,3 +1,6 @@
+import { useListRequest } from '../../shared/hooks/useListRequest';
+import { ListPlaceholder } from '../../shared/components/ListPlaceholder';
+import { Skeleton } from '../../shared/ui/Skeleton';
 import { AppLink } from '../../shared/ui/AppLink';
 import { ArrowLeft, Award, Calendar, Check, Clock, History, ListChecks, Lock, NotebookPen, Target, Timer, Trophy, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -54,7 +57,7 @@ export function CourseExamDetailPage({ user, courseId, examId, toast }: {
   }, [examId]);
 
   if (failed) return <ResourceNotFound title="考试不存在或未加入课程" detail="请联系课程教师，或检查链接是否正确。" backHref="/courses/browse" backLabel="返回课程列表" />;
-  if (!activityId) return <EmptyState title="正在加载" detail="正在读取考试信息。" tone="loading" />;
+  if (!activityId) return <Skeleton layout="detail" label="正在加载" />;
   return (
     <ContestDetailPage
       user={user}
@@ -74,6 +77,7 @@ export function AssignmentDetailPage({ user, toast, courseId, assignmentId }: {
 }) {
   const [assignment, setAssignment] = useState<Assignment | null>(null);
   const [course, setCourse] = useState<Course | null>(null);
+  const problemRequest = useListRequest();
   const [problems, setProblems] = useState<AssignmentProblem[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [tab, setTab] = useState<'problems' | 'submissions' | 'scores'>('problems');
@@ -88,7 +92,7 @@ export function AssignmentDetailPage({ user, toast, courseId, assignmentId }: {
 
   const load = () => {
     api.getAssignment(assignmentId).then(setAssignment).catch(() => toast('error', '加载失败')).finally(() => setLoaded(true));
-    api.listAssignmentProblems(assignmentId).then(setProblems).catch(() => {});
+    problemRequest.run(() => api.listAssignmentProblems(assignmentId), setProblems);
     api.getCourse(courseId).then(setCourse).catch(() => {});
   };
   useEffect(() => { load(); }, [user, assignmentId]);
@@ -150,7 +154,7 @@ export function AssignmentDetailPage({ user, toast, courseId, assignmentId }: {
   const myScore = myRow?.totalScore ?? 0;
   const myScored = myRow ? myRow.cells.filter((c) => c.state === 'score' && (c.score ?? 0) > 0).length : 0;
 
-  if (!loaded) return <EmptyState title="正在加载" detail="正在读取作业详情。" tone="loading" />;
+  if (!loaded) return <Skeleton layout="detail" label="正在加载" />;
   if (!assignment) return <EmptyState title="作业不存在或未加入课程" detail="请联系课程教师。" icon={<Lock />} />;
 
   const phaseMeta = {
@@ -252,14 +256,14 @@ export function AssignmentDetailPage({ user, toast, courseId, assignmentId }: {
               })}
             </tbody>
           </table></div>
-          {problems.length === 0 ? <EmptyState title="题目尚未开放" detail="教师配置题目后即可开始。" icon={<Clock />} /> : null}
+          {problemRequest.failed || (problemRequest.loading && !problems.length) ? <ListPlaceholder request={problemRequest} layout="table" /> : problems.length === 0 ? <EmptyState title="题目尚未开放" detail="教师配置题目后即可开始。" icon={<Clock />} /> : null}
         </Card>
       ) : tab === 'submissions' ? (
         <HomeworkSubmissionsTab assignmentId={assignmentId} courseId={courseId} probLabels={Object.fromEntries(problems.map((p) => [normalizeProblemIdLike(p.problemId), p.label]))} />
       ) : (
         <div className="mt-16">
           {boardLoading ? (
-            <EmptyState title="正在加载成绩单" detail="请稍候。" tone="loading" />
+            <Skeleton layout="table" label="正在加载成绩单" />
           ) : boardError ? (
             <EmptyState title="成绩尚未发布" detail="教师发布成绩后，这里会展示本作业的 OI 成绩单。" icon={<Clock />} />
           ) : (
@@ -298,10 +302,10 @@ function HomeworkSubmissionsTab({ assignmentId, courseId, probLabels }: {
   const [total, setTotal] = useState(0);
   const [selected, setSelected] = useState<Submission | null>(null);
 
+  const request = useListRequest();
   const load = useCallback(() => {
-    api.listSubmissions({ contextType: 'homework', contextId: assignmentId, pageNo, pageSize: 20, ...filters })
-      .then((res) => { setItems(res.data ?? []); setTotal(res.page?.total ?? 0); })
-      .catch(() => { setItems([]); setTotal(0); });
+    request.run(() => api.listSubmissions({ contextType: 'homework', contextId: assignmentId, pageNo, pageSize: 20, ...filters }),
+      res => { setItems(res.data ?? []); setTotal(res.page?.total ?? 0); });
   }, [assignmentId, pageNo, filters]);
 
   useEffect(() => { load(); }, [load]);
@@ -319,7 +323,10 @@ function HomeworkSubmissionsTab({ assignmentId, courseId, probLabels }: {
           icon={<History style={{ color: 'var(--brand)' }} />}
           action={<span className="muted t-sm">共 {total} 条 · 点击行查看详情</span>}
         />
+        {request.failed && <ListPlaceholder request={request} layout="table" />}
         <SubmissionTable
+          loading={request.loading}
+          hideEmptyState={request.failed}
           submissions={items}
           problems={problems}
           probLabels={probLabels}

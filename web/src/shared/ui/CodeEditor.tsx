@@ -1,3 +1,4 @@
+import { Skeleton } from './Skeleton';
 import '../monaco';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
@@ -33,7 +34,7 @@ export function CodeEditor({
   height: initialHeight = 200,
   minHeight = 120,
   maxHeight = 600,
-  loading = '加载编辑器...',
+  loading,
   options,
 }: CodeEditorProps) {
   const [height, setHeight] = useState(initialHeight);
@@ -102,7 +103,7 @@ export function CodeEditor({
         value={value}
         onChange={(v) => onChange(v || '')}
         options={{ ...options }}
-        loading={loading}
+        loading={loading ?? <Skeleton layout="code" label="正在加载编辑器" />}
         onMount={onMount}
       />
       <div className="md-resize-handle" onMouseDown={onDragStart} title="拖动调整高度">

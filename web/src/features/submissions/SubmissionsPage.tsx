@@ -1,3 +1,4 @@
+import { SkeletonBar } from '../../shared/ui/Skeleton';
 import { useState } from 'react';
 import { CheckCircle2, Clock, Percent, SearchX, Send, X } from 'lucide-react';
 import { api } from '../../shared/api';
@@ -75,19 +76,19 @@ export function SubmissionsPage({ user }: { user: User | null }) {
       <div className="sub-stats-row">
         <div className="stat-card">
           <span className="stat-ico"><Send width={16} height={16} /></span>
-          <div className="stat-b"><span className="stat-val">{loading ? '—' : stats.total}</span><span className="stat-lbl">总提交</span></div>
+          <div className="stat-b"><span className="stat-val">{loading && !submissions.length ? <SkeletonBar width={46} height={22} /> : stats.total}</span><span className="stat-lbl">总提交</span></div>
         </div>
         <div className="stat-card">
           <span className="stat-ico ac"><CheckCircle2 width={16} height={16} /></span>
-          <div className="stat-b"><span className="stat-val">{loading ? '—' : stats.accepted}</span><span className="stat-lbl">通过 (AC)</span></div>
+          <div className="stat-b"><span className="stat-val">{loading && !submissions.length ? <SkeletonBar width={46} height={22} /> : stats.accepted}</span><span className="stat-lbl">通过 (AC)</span></div>
         </div>
         <div className="stat-card">
           <span className="stat-ico info"><Percent width={16} height={16} /></span>
-          <div className="stat-b"><span className="stat-val">{loading ? '—' : `${stats.acceptanceRate}%`}</span><span className="stat-lbl">通过率</span></div>
+          <div className="stat-b"><span className="stat-val">{loading && !submissions.length ? <SkeletonBar width={46} height={22} /> : `${stats.acceptanceRate}%`}</span><span className="stat-lbl">通过率</span></div>
         </div>
         <div className="stat-card">
           <span className="stat-ico tle"><Clock width={16} height={16} /></span>
-          <div className="stat-b"><span className="stat-val">{loading ? '—' : stats.today}</span><span className="stat-lbl">今日</span></div>
+          <div className="stat-b"><span className="stat-val">{loading && !submissions.length ? <SkeletonBar width={46} height={22} /> : stats.today}</span><span className="stat-lbl">今日</span></div>
         </div>
       </div>
 

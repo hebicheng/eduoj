@@ -1,3 +1,4 @@
+import { Skeleton } from '../../../shared/ui/Skeleton';
 import { ArrowLeft, Info, Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type PageResult } from '../../../shared/api';
@@ -167,7 +168,7 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
     navigate(path, { replace: true });
   };
 
-  if (loading) return <EmptyState title="正在加载课程" detail="正在读取课程信息。" tone="loading" />;
+  if (loading) return <Skeleton layout="form" label="正在加载课程" />;
   if (!draft) return <ResourceNotFound title="课程不存在" detail="课程可能已被删除，或链接不正确。" backHref={superMode ? '/super/courses' : '/teacher/courses'} backLabel="返回课程列表" />;
 
   const status = courseStatusMeta(course?.status ?? 'draft');

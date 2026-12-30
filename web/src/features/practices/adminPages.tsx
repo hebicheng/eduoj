@@ -1,3 +1,6 @@
+import { Skeleton } from '../../shared/ui/Skeleton';
+import { useListRequest } from '../../shared/hooks/useListRequest';
+import { ListPlaceholder } from '../../shared/components/ListPlaceholder';
 import { AppLink } from '../../shared/ui/AppLink';
 import { ExternalLink, FilePlus2, GripVertical, History, LibraryBig, ListChecks, ListPlus, Lock, Megaphone, Pencil, Plus, Save, SearchX, Settings, Target, Trash2, Trophy } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -33,17 +36,16 @@ export function PracticeAdminPage({ user, toast, superMode = false }: { user: Us
   const [auditRows, setAuditRows] = useState<ContestAuditLog[]>([]);
   const [auditLoading, setAuditLoading] = useState(false);
 
+  const request = useListRequest();
   const refresh = () => {
     const ownerParam = superMode ? ({ scope: 'manage' } as const) : ({ owner: 'mine' } as const);
-    api.listPractices({ ...ownerParam, status: tab === 'all' ? 'all' : tab, keyword: keyword || undefined, pageNo: page, pageSize })
-      .then((result) => {
+    request.run(() => api.listPractices({ ...ownerParam, status: tab === 'all' ? 'all' : tab, keyword: keyword || undefined, pageNo: page, pageSize }), (result) => {
         setItems(result.items);
         setTotal(result.total);
         const c = result.counts ?? {};
         // 未开放口径 = 当前不在开放窗口内（后端 counts.ended = waiting∪ended）
         setCounts({ all: c.all ?? result.total, open: c.open ?? 0, notopen: c.ended ?? 0 });
-      })
-      .catch((e) => toast('error', `加载失败：${e instanceof Error ? e.message : String(e)}`));
+      });
   };
   useEffect(() => { refresh(); }, [user.id, superMode, tab, keyword, page]);
 
@@ -148,7 +150,9 @@ export function PracticeAdminPage({ user, toast, superMode = false }: { user: Us
             </tbody>
           </table>
         </div>
-        {!items.length ? (
+        {request.failed || (request.loading && !items.length) ? (
+          <ListPlaceholder request={request} layout="table" />
+        ) : !items.length ? (
           <EmptyState
             title={keyword ? '没有符合条件的练习' : tab === 'all' ? '暂无练习' : tab === 'open' ? '暂无开放中的练习' : '暂无未开放的练习'}
             detail={keyword ? '调整筛选条件或清空搜索。' : superMode ? '全站练习列表会在这里展示。' : tab === 'all' ? '创建你的第一个练习吧。' : '切换其他筛选条件看看。'}
@@ -177,9 +181,9 @@ export function PracticeAdminPage({ user, toast, superMode = false }: { user: Us
         footer={<Button className="btn-ghost btn-sm" onClick={() => setAuditTarget(null)}>关闭</Button>}
       >
         {auditLoading ? (
-          <div className="muted">正在加载审计记录…</div>
+          <Skeleton layout="table" rows={4} />
         ) : !auditRows.length ? (
-          <div className="muted">暂无运维审计记录</div>
+          <EmptyState title="暂无运维审计记录" />
         ) : (
           <div className="practice-tbl">
             <table className="table">
@@ -392,7 +396,7 @@ export function PracticeEditPage({ practiceId, user, toast, superMode = false }:
     remove: (id: string) => api.deletePracticeAnnouncement(practiceId, id),
   }), [practiceId]);
 
-  if (loading) return <EmptyState title="正在加载" detail="正在读取练习信息。" tone="loading" />;
+  if (loading) return <Skeleton layout="form" label="正在加载" />;
 
   const problems = practice?.problems ?? [];
   const adminPrefix = superMode ? '/super' : '/admin';
@@ -759,7 +763,7 @@ function PracticeProblemsEditor({
               <span className="muted t-sm">共 {currentLibrary.total} 道题</span>
             </div>
             {currentLibrary.loading ? (
-              <div className="sub-drawer-loading"><div className="skel-block skel-hd" /><div className="skel-row"><div className="skel-block skel-kpi" /><div className="skel-block skel-kpi" /></div><div className="skel-block skel-io" /><div className="skel-block skel-io" /><div className="skel-block skel-io" /></div>
+              <Skeleton layout="list" label="正在加载可导入题目" />
             ) : currentLibrary.items.length > 0 ? (
               <div className="contest-bank-list contest-library-list mt-16">
                   {currentLibrary.items.map((problem) => {

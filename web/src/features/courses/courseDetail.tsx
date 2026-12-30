@@ -1,3 +1,6 @@
+import { useListRequest } from '../../shared/hooks/useListRequest';
+import { ListPlaceholder } from '../../shared/components/ListPlaceholder';
+import { Skeleton } from '../../shared/ui/Skeleton';
 import { AppLink } from '../../shared/ui/AppLink';
 import { ArrowLeft, Archive, Award, BarChart3, BookOpen, Calendar, CheckCircle2, ChevronRight, ClipboardList, Clock, KeyRound, ListChecks, Megaphone, NotebookPen, Plus, ShieldAlert, Target, Trophy, Users } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -63,6 +66,8 @@ function toAnnouncementItem(a: CourseAnnouncement): AnnouncementListItem {
 /** 学生端：课程详情（总览/作业/考试 + 加课码加入） */
 export function CourseDetailPage({ user, toast, courseId }: { user: User; toast: ToastFn; courseId: string }) {
   const [course, setCourse] = useState<Course | null>(null);
+  const lessons = useListRequest();
+  const notices = useListRequest();
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [stats, setStats] = useState<CourseStats | null>(null);
   const [announcements, setAnnouncements] = useState<CourseAnnouncement[]>([]);
@@ -81,9 +86,9 @@ export function CourseDetailPage({ user, toast, courseId }: { user: User; toast:
     api.getCourse(courseId).then((c) => {
       setCourse(c);
       if (c.myRole != null) {
-        api.listAssignments(courseId).then(setAssignments).catch(() => {});
+        lessons.run(() => api.listAssignments(courseId), setAssignments);
         api.getCourseStats(courseId).then(setStats).catch(() => {});
-        api.listCourseAnnouncements(courseId).then(setAnnouncements).catch(() => {});
+        notices.run(() => api.listCourseAnnouncements(courseId), setAnnouncements);
       } else {
         setAssignments([]); setStats(null); setAnnouncements([]);
       }
@@ -94,7 +99,7 @@ export function CourseDetailPage({ user, toast, courseId }: { user: User; toast:
   if (notFound) {
     return <ResourceNotFound title="课程不存在或未加入" detail="请联系课程教师获取加课码，或检查链接是否正确。" backHref="/courses/browse" backLabel="返回课程列表" />;
   }
-  if (!course) return <div className="muted" style={{ padding: 40 }}>加载中…</div>;
+  if (!course) return <Skeleton layout="detail" />;
 
   const join = async () => {
     if (!code.trim()) return toast('error', '请输入加课码');
@@ -224,8 +229,10 @@ export function CourseDetailPage({ user, toast, courseId }: { user: User; toast:
             ))}
           </div>
 
-          {tab === 'overview' ? (
-            <OverviewTab course={course} assignments={assignments} announcements={announcements} onOpenAnn={setActiveAnn} onOpenHw={() => setTab('homework')} />
+          {lessons.failed || (lessons.loading && !assignments.length) ? (
+            <ListPlaceholder request={lessons} layout="list" />
+          ) : tab === 'overview' ? (
+            <OverviewTab notices={notices} course={course} assignments={assignments} announcements={announcements} onOpenAnn={setActiveAnn} onOpenHw={() => setTab('homework')} />
           ) : tab === 'homework' ? (
             archived ? <ArchivedNotice label="作业" /> : <AssignmentListTab kind="homework" assignments={homeworkList} courseId={courseId} scoreOf={scoreOf} toast={toast} />
           ) : (
@@ -246,9 +253,10 @@ export function CourseDetailPage({ user, toast, courseId }: { user: User; toast:
   );
 }
 
-function OverviewTab({ course, assignments, announcements, onOpenAnn, onOpenHw }: {
+function OverviewTab({ notices, course, assignments, announcements, onOpenAnn, onOpenHw }: {
   course: Course;
   assignments: Assignment[];
+  notices: ReturnType<typeof useListRequest>;
   announcements: CourseAnnouncement[];
   onOpenAnn: (a: AnnouncementListItem) => void;
   onOpenHw: () => void;
@@ -317,7 +325,7 @@ function OverviewTab({ course, assignments, announcements, onOpenAnn, onOpenHw }
         <Card>
           <CardHeader title="课程公告" icon={<Megaphone style={{ color: 'var(--brand)' }} />} />
           <div className="card-bd">
-            {annItems.length ? (
+            {notices.failed || (notices.loading && !annItems.length) ? <ListPlaceholder request={notices} layout="text" /> : annItems.length ? (
               <AnnouncementList announcements={annItems.slice(0, 5)} onOpen={onOpenAnn} showTitle />
             ) : (
               <EmptyState title="暂无公告" detail="教师发布课程公告后会显示在这里。" icon={<Megaphone />} />

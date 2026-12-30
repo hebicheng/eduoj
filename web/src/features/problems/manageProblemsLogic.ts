@@ -1,3 +1,4 @@
+import { useListRequest } from '../../shared/hooks/useListRequest';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../shared/api';
 import type { Problem, User } from '../../shared/types';
@@ -30,6 +31,8 @@ export function useManageProblems(
   const [total, setTotal] = useState(0);
   const [counts, setCounts] = useState<Record<string, number>>({});
 
+  const request = useListRequest();
+  const { run } = request;
   const refresh = useCallback(() => {
     const tab = query.tab;
     const scopeFilter: Record<string, string | undefined> = {};
@@ -43,7 +46,7 @@ export function useManageProblems(
     else if (tab === 'course') scopeFilter.contextType = 'course';
     else if (tab === 'practice') scopeFilter.contextType = 'practice';
     const isContextTab = tab === 'contest' || tab === 'course' || tab === 'practice';
-    api.listProblemsPage({
+    run(() => api.listProblemsPage({
       owner,
       manageScope,
       ...scopeFilter,
@@ -51,16 +54,12 @@ export function useManageProblems(
       search: query.search || undefined,
       pageNo: query.pageNo,
       pageSize: query.pageSize,
-    }).then((envelope) => {
+    }), (envelope) => {
       setItems(envelope.data.filter((item) => isContextTab || item.kind !== 'context'));
       setTotal(envelope.page?.total ?? envelope.data.length);
       setCounts((envelope.meta?.counts as Record<string, number> | undefined) ?? {});
-    }).catch((e) => {
-      toast('error', `加载失败：${e instanceof Error ? e.message : String(e)}`);
-      setItems([]);
-      setTotal(0);
     });
-  }, [owner, manageScope, query.tab, query.search, query.difficulty, query.pageNo, query.pageSize, toast]);
+  }, [owner, manageScope, query.tab, query.search, query.difficulty, query.pageNo, query.pageSize, run]);
 
   useEffect(() => { refresh(); }, [refresh, user?.id]);
 
@@ -68,6 +67,7 @@ export function useManageProblems(
 
   return {
     items,
+    request,
     refresh,
     total,
     // tab 计数（后端聚合）

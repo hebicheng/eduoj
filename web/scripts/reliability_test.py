@@ -181,7 +181,86 @@ class Reliability(unittest.TestCase):
 
     def screenshot(self, name):
         if folder := os.getenv("OJ_SCREENSHOTS"):
-            self.p.screenshot(path=Path(folder) / (name + ".png"))
+            self.p.screenshot(path=Path(folder) / (name + ".png"), animations="disabled")
+
+    def test_skeleton_then_error_retry_and_empty(self):
+        p = self.p
+        p.set_viewport_size({"width": 390, "height": 844})
+        p.emulate_media(reduced_motion="reduce")
+        pending = []
+        p.route("**/api/activities?*", lambda r: pending.append(r))
+        with p.expect_request("**/api/activities?*"):
+            p.goto("https://oj.test/activities", wait_until="domcontentloaded")
+        skeleton = p.locator(".skeleton-cards")
+        skeleton.wait_for()
+        self.assertEqual(p.locator(".empty-state").count(), 0)
+        self.assertNotIn("共 0 个活动", p.locator(".page-head").inner_text())
+        self.assertEqual(skeleton.locator(".sk-bar").first.evaluate(
+            "el => getComputedStyle(el).animationName"), "none")
+        self.assertTrue(p.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        self.screenshot("activity-loading")
+        pending.pop().fulfill(status=503, json={"error": {"message": "服务暂不可用"}})
+        p.get_by_text("列表加载失败").wait_for()
+        with p.expect_request("**/api/activities?*"):
+            p.get_by_role("button", name="重新加载").click()
+        skeleton.wait_for()
+        pending.pop().fulfill(json={"data": {"items": [], "total": 0}})
+        p.get_by_text("暂无活动", exact=True).wait_for()
+        self.assertFalse(skeleton.is_visible())
+        self.assertEqual(p.locator(".pager").count(), 0)
+        self.screenshot("activity-empty")
+        with p.expect_request("**/api/activities?*"):
+            p.get_by_role("button", name="报名中", exact=True).click()
+        skeleton.wait_for()
+        pending.pop().fulfill(json={"data": {"items": [], "total": 0}})
+        p.get_by_text("没有符合条件的活动", exact=True).wait_for()
+        with p.expect_request("**/api/activities?*"):
+            p.get_by_role("button", name="清除筛选").click()
+        skeleton.wait_for()
+        pending.pop().fulfill(json={"data": {"items": [], "total": 0}})
+        p.get_by_text("暂无活动", exact=True).wait_for()
+        self.assertEqual(p.locator(".page-head .segmented .active").inner_text(), "全部")
+
+    def test_empty_later_page_can_return_to_first(self):
+        p = self.p
+        items = [{"id": str(i), "title": f"活动{i}", "phase": "open",
+                  "startAt": "2026-12-30T05:00:00Z", "endAt": "2026-12-30T07:00:00Z"}
+                 for i in range(9)]
+        results = iter([{"items": items, "total": 10}, {"items": [], "total": 0},
+                        {"items": [], "total": 0}])
+        p.route("**/api/activities?*", lambda r: r.fulfill(json={"data": next(results)}))
+        self.visit("/activities")
+        pager = p.locator(".pager")
+        pager.get_by_role("button", name="下一页").click()
+        p.get_by_text("暂无活动", exact=True).wait_for()
+        self.assertNotIn("第", pager.inner_text())
+        pager.get_by_role("button", name="上一页").click()
+        pager.wait_for(state="hidden")
+        p.get_by_text("暂无活动", exact=True).wait_for()
+
+    def test_submission_drawer_progress_and_focus(self):
+        p = self.p
+        pending = {}
+        for part in ["S123", "S123/code"]:
+            p.route("**/api/submissions/" + part, lambda r: pending.update({urlparse(r.request.url).path: r}))
+        self.visit("/submissions")
+        detail = "/api/submissions/S123"
+        with p.expect_request("**" + detail), p.expect_request("**" + detail + "/code"):
+            p.locator(".sub-index-cell").first.click()
+        dialog = p.get_by_role("dialog", name="提交详情")
+        dialog.locator(".skeleton-submission").wait_for()
+        self.assertTrue(dialog.evaluate("el => el === document.activeElement && getComputedStyle(el).outlineStyle === 'none'"))
+        pending[detail].fulfill(json={"data": api["/api/submissions"][0]})
+        dialog.locator(".submission-detail-loaded .skeleton-code").wait_for()
+        pending[detail + "/code"].fulfill(status=403, json={"error": {"message": "无权查看"}})
+        dialog.locator(".code-denied").wait_for()
+        self.assertEqual(dialog.locator(".skeleton").count(), 0)
+        self.screenshot("submission-drawer")
+        p.keyboard.press("Tab")
+        self.assertTrue(dialog.get_by_role("button", name="关闭").evaluate(
+            "el => el === document.activeElement && getComputedStyle(el).outlineStyle !== 'none'"))
+        p.keyboard.press("Escape")
+        dialog.wait_for(state="hidden")
 
     def test_activity_edit_retries_one_atomic_request(self):
         item = "/api/problems/1001"
@@ -558,6 +637,7 @@ class Reliability(unittest.TestCase):
         details = "/api/submissions/S123"
         posted = []
         checks = []
+        streams = []
 
         def respond(r):
             path = urlparse(r.request.url).path
@@ -592,13 +672,8 @@ class Reliability(unittest.TestCase):
             if path == details + "/stream":
                 checks.append("stream")
                 if mode == "normal":
-                    frame = (
-                        "event: final"
-                        + chr(10)
-                        + 'data: {"verdict":"AC","score":100}'
-                        + chr(10) * 2
-                    )
-                    return r.fulfill(content_type="text/event-stream", body=frame)
+                    streams.append(r)
+                    return
                 return r.fulfill(status=503, json={})
             if path == details:
                 checks.append("detail")
@@ -622,6 +697,12 @@ class Reliability(unittest.TestCase):
         ).first.wait_for()
         submit = p.get_by_role("button", name="提交", exact=True).last
         submit.click()
+        if mode == "normal":
+            p.locator(".submission-detail-loaded").wait_for()
+            self.assertEqual(p.locator(".receipt-status").count(), 0)
+            self.assertNotIn("已接收", p.locator("body").inner_text())
+            frame = 'event: final' + chr(10) + 'data: {"verdict":"AC","score":100}' + chr(10) * 2
+            streams.pop().fulfill(content_type="text/event-stream", body=frame)
         if mode == "retry":
             p.wait_for_timeout(500)
             self.assertEqual(len(posted), 1)

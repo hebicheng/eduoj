@@ -1,3 +1,4 @@
+import { Skeleton } from '../../shared/ui/Skeleton';
 import { AppLink } from '../../shared/ui/AppLink';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -43,7 +44,7 @@ export function ProfilePage({ user, toast, onUserChanged }: { user: User; toast:
   })();
   const isSelf = targetId == null;
   const [publicProfile, setPublicProfile] = useState<UserPublicProfile | null>(null);
-  const [pubLoading, setPubLoading] = useState(false);
+  const [pubLoading, setPubLoading] = useState(!isSelf);
   useEffect(() => {
     if (isSelf) return;
     setPubLoading(true);
@@ -263,7 +264,7 @@ export function ProfilePage({ user, toast, onUserChanged }: { user: User; toast:
 
   // 他人模式：公开资料卡 + 公开竞技数据（Rating 走势 / 最近公开提交），无编辑/私密数据
   if (!isSelf) {
-    if (pubLoading && !publicProfile) return <EmptyState title="正在加载用户资料" detail="请稍候…" />;
+    if (pubLoading && !publicProfile) return <Skeleton layout="detail" label="正在加载用户资料" />;
     if (!publicProfile) return <ResourceNotFound title="用户不存在或已注销" detail="无法查看该用户的主页，或链接不正确。" backHref="/profile" backLabel="返回个人主页" />;
     return (
       <div className="profile-page">

@@ -1,3 +1,4 @@
+import { Skeleton } from '../../../../shared/ui/Skeleton';
 import { AlertTriangle, Check, Clock, Eye, Gauge, MonitorCheck, Radio } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../../../shared/api';
@@ -64,7 +65,7 @@ export function AssignmentProctorPanel({ assignmentId }: { assignmentId: string 
       .finally(() => setLoading(false));
   }, [assignmentId]);
 
-  if (loading) return <EmptyState title="正在加载监考数据" detail="正在汇总考生实时状态。" tone="loading" />;
+  if (loading) return <Skeleton layout="table" label="正在加载监考数据" />;
   if (!data) return <EmptyState title="暂无监考数据" detail="考试发布后考生入场才会产生监考数据。" />;
 
   const s = data.summary;

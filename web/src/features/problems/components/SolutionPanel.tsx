@@ -1,3 +1,4 @@
+import { Skeleton } from '../../../shared/ui/Skeleton';
 import { AppLink } from '../../../shared/ui/AppLink';
 import { Award, MessageSquare, Pencil, Share2, Trash2 } from 'lucide-react';
 import { useState } from 'react';
@@ -87,7 +88,7 @@ export function SolutionPanel(props: {
       {failed ? (
         <p role="alert">题解加载失败 <Button onClick={onRetry}>重试</Button></p>
       ) : loading ? (
-        <div className="lc-card solution-card"><p className="muted t-sm">加载中…</p></div>
+        <div className="lc-card solution-card"><Skeleton layout="text" /></div>
       ) : solution && !editing ? (
         <article id={`solution-${solution.id}`} className="lc-card solution-card">
           <div className="lc-card-hd">

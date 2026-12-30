@@ -1,3 +1,5 @@
+import { useListRequest } from '../hooks/useListRequest';
+import { ListPlaceholder } from './ListPlaceholder';
 import { Eye, EyeOff, Info, Megaphone, Pencil, Pin, PinOff, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Badge, Button, Card, ConfirmDialog, EmptyState, MarkdownToolbarEditor, Modal, Pagination, Switch } from '../ui';
@@ -66,7 +68,7 @@ export function AnnouncementManagePanel({ adapter, canManage, toast, title = '�
 }) {
   const [items, setItems] = useState<AnnouncementRow[]>([]);
   const [page, setPage] = useState(1);
-  const [loaded, setLoaded] = useState(false);
+  const request = useListRequest();
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<AnnouncementRow | null>(null);
   const [draft, setDraft] = useState<AnnDraft>(EMPTY_DRAFT);
@@ -90,10 +92,7 @@ export function AnnouncementManagePanel({ adapter, canManage, toast, title = '�
   const pageItems = items.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   const load = () => {
-    adapter.list()
-      .then(setItems)
-      .catch(() => toast('error', '公告加载失败'))
-      .finally(() => setLoaded(true));
+    request.run(() => adapter.list(), setItems);
   };
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
@@ -164,7 +163,7 @@ export function AnnouncementManagePanel({ adapter, canManage, toast, title = '�
             <Button className="btn-sm btn-primary" icon={<Plus />} onClick={openCreate}>发布公告</Button>
           ) : null}
         </div>
-        {items.length ? (
+        {request.failed || (request.loading && !items.length) ? <ListPlaceholder request={request} layout="table" /> : items.length ? (
           <>
             <div className="edit-notes-bar"><Info /> 置顶、隐藏与删除即时生效。</div>
             <div className="scroll-x">
@@ -200,8 +199,8 @@ export function AnnouncementManagePanel({ adapter, canManage, toast, title = '�
           </>
         ) : (
           <EmptyState
-            title={loaded ? '还没有公告' : '正在加载公告'}
-            detail={loaded ? (emptyDetail ?? (canManage ? '发布公告后，订阅用户会自动收到站内通知。' : '等待管理员发布。')) : '正在读取公告。'}
+            title="还没有公告"
+            detail={emptyDetail ?? (canManage ? '发布公告后，订阅用户会自动收到站内通知。' : '等待管理员发布。')}
             icon={<Megaphone />}
           />
         )}

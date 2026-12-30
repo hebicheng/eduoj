@@ -1,3 +1,4 @@
+import { Skeleton } from '../../../shared/ui/Skeleton';
 import { ArrowLeft, Info, Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../../shared/api';
@@ -151,7 +152,7 @@ export function ContestEditPage({ contestId, user, toast, superMode = false }: {
     navigate(path, { replace: true });
   };
 
-  if (loading) return <EmptyState title="正在加载比赛" detail="正在读取比赛配置。" tone="loading" />;
+  if (loading) return <Skeleton layout="form" label="正在加载比赛" />;
   if (!draft) return <ResourceNotFound title="比赛不存在" detail="比赛可能已被删除，或链接不正确。" backHref={`/${superMode ? 'super' : 'admin'}/contests`} backLabel="返回比赛列表" />;
 
   const previewStatus = deriveContestStatusPreview(draft, contest?.status ?? 'waiting');

@@ -1,3 +1,6 @@
+import { Skeleton, SkeletonBar } from '../../shared/ui/Skeleton';
+import { useListRequest } from '../../shared/hooks/useListRequest';
+import { ListPlaceholder } from '../../shared/components/ListPlaceholder';
 import { BarChart3, CheckCircle2, CircleDot, Clock, Flag, Globe, History, Layers, ListChecks, Lock, Megaphone, MessageSquareText, Play, SearchX, Target, TrendingUp, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
@@ -78,8 +81,18 @@ export function PracticeListPage({ user, toast }: { user: User | null; toast: To
       .catch(() => setCollectionTotal(undefined));
   }, [user?.id]);
 
+  const filtering = Boolean(keyword) || filter !== 'all' || difficulty !== 'all' || progressFilter !== 'all';
+  const clearFilters = () => {
+    setKeywordInput('');
+    commitKeyword('');
+    setFilter('all');
+    setDifficulty('all');
+    setProgressFilter('all');
+    setPage(1);
+  };
+  const request = useListRequest();
   useEffect(() => {
-    api.listPractices({
+    request.run(() => api.listPractices({
       status: filter === 'all' ? 'all' : undefined,
       participated: filter === 'mine' ? true : undefined,
       favorited: filter === 'favorite' ? true : undefined,
@@ -87,10 +100,10 @@ export function PracticeListPage({ user, toast }: { user: User | null; toast: To
       difficulty: difficulty !== 'all' ? difficulty : undefined,
       pageNo: page,
       pageSize,
-    }).then((res) => {
+    }), (res) => {
       setPractices(res.items);
       setTotal(res.total);
-    }).catch(() => toast('error', '练习加载失败'));
+    });
   }, [user?.id, filter, keyword, difficulty, page]);
 
   const visiblePractices = (() => {
@@ -117,7 +130,7 @@ export function PracticeListPage({ user, toast }: { user: User | null; toast: To
       <div className="page-head filter-in-head">
         <div>
           <h2>练习</h2>
-          <p>共 {total} 个练习 · 无时间限制，按通过题数查看练习进度</p>
+          <p>{request.loading && !total ? <SkeletonBar width="75%" /> : request.failed ? null : <>共 {total} 个练习 · 无时间限制，按通过题数查看练习进度</>}</p>
         </div>
         <div className="sp" />
         <div className="segmented tab-hscroll">
@@ -218,11 +231,14 @@ export function PracticeListPage({ user, toast }: { user: User | null; toast: To
           );
         })}
       </div>
-      {!practices.length ? (
+      {request.failed || (request.loading && !visiblePractices.length) ? (
+        <ListPlaceholder request={request} layout="list" />
+      ) : !visiblePractices.length ? (
         <EmptyState
-          title={filter === 'mine' ? '你还没有开始练习' : filter === 'favorite' ? '暂无收藏的练习' : '暂无练习'}
-          detail={filter === 'mine' ? '进入一个练习并开始做题，进度会展示在这里。' : filter === 'favorite' ? '收藏练习后，可以在这里快速进入。' : '还没有练习，去题库刷题或联系管理员创建。'}
-          icon={keyword || difficulty !== 'all' ? <SearchX /> : <Target />}
+          title={!keyword && difficulty === 'all' && progressFilter === 'all' && filter === 'mine' ? '你还没有开始练习' : filtering ? '没有符合条件的练习' : '暂无练习'}
+          detail={filtering ? '试试其他关键词或清除筛选条件。' : '可以先到题库挑选题目练习。'}
+          icon={filtering ? <SearchX /> : <Target />}
+          action={filtering && <Button className="btn-soft btn-sm" onClick={clearFilters}>清除筛选</Button>}
         />
       ) : null}
       <Pagination page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} total={total} pageSize={pageSize} onChange={setPage} />
@@ -249,12 +265,26 @@ export function PracticeDetailPage({ user, toast, practiceId }: { user: User | n
   const [pendingProblemId, setPendingProblemId] = useState<string | null>(null);
   const loggedIn = Boolean(user && user.id !== '__guest__');
 
+  const standingsRequest = useListRequest(true);
+  const submissionsRequest = useListRequest();
+  const announcementsRequest = useListRequest(true);
+  const clarificationsRequest = useListRequest(true);
+  const refreshStandings = () => standingsRequest.run(() => api.getPracticeStandings(practiceId), setStanding);
+  const refreshSubmissions = () => {
+    submissionsRequest.run(() => api.listPracticeSubmissions(practiceId, {
+      pageNo: submissionPage, pageSize: 20, scope: submissionScope,
+      problemId: submissionFilter.problemId, verdict: submissionFilter.verdict,
+    }), res => {
+      setSubmissionRows(res.items as Array<Record<string, unknown>>);
+      setSubmissionTotal(res.total);
+    });
+  };
   const refreshAnnouncements = () => {
-    api.listPracticeAnnouncements(practiceId).then(setAnnouncements).catch(() => setAnnouncements([]));
+    announcementsRequest.run(() => api.listPracticeAnnouncements(practiceId), setAnnouncements);
   };
   const refreshClarifications = () => {
     // 答疑开关关闭时前端不请求（避免 403）；管理员/超管可预览但开关关闭时详情页不渲染该 tab
-    api.listPracticeClarifications(practiceId).then(setClarifications).catch(() => setClarifications([]));
+    clarificationsRequest.run(() => api.listPracticeClarifications(practiceId), setClarifications);
   };
 
   const loadPractice = () => {
@@ -314,19 +344,10 @@ export function PracticeDetailPage({ user, toast, practiceId }: { user: User | n
       if (tab === 'announcements') refreshAnnouncements();
       if (tab === 'clarifications') refreshClarifications();
       if (tab === 'standing' && loggedIn) {
-        api.getPracticeStandings(practiceId).then(setStanding).catch(() => setStanding(null));
+        refreshStandings();
       }
       if (tab === 'submissions' && loggedIn) {
-        api.listPracticeSubmissions(practiceId, {
-          pageNo: submissionPage,
-          pageSize: 20,
-          scope: submissionScope,
-          problemId: submissionFilter.problemId,
-          verdict: submissionFilter.verdict,
-        }).then((res) => {
-          setSubmissionRows(res.items as Array<Record<string, unknown>>);
-          setSubmissionTotal(res.total);
-        }).catch(() => { setSubmissionRows([]); setSubmissionTotal(0); });
+        refreshSubmissions();
       }
     }, 20000);
     return () => window.clearInterval(timer);
@@ -335,22 +356,13 @@ export function PracticeDetailPage({ user, toast, practiceId }: { user: User | n
 
   useEffect(() => {
     if (tab !== 'standing' || !loggedIn || !practice) return;
-    api.getPracticeStandings(practiceId).then(setStanding).catch(() => setStanding(null));
+    refreshStandings();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, practiceId, loggedIn, practice]);
 
   useEffect(() => {
     if (tab !== 'submissions' || !loggedIn || !practice) return;
-    api.listPracticeSubmissions(practiceId, {
-      pageNo: submissionPage,
-      pageSize: 20,
-      scope: submissionScope,
-      problemId: submissionFilter.problemId,
-      verdict: submissionFilter.verdict,
-    }).then((res) => {
-      setSubmissionRows(res.items as Array<Record<string, unknown>>);
-      setSubmissionTotal(res.total);
-    }).catch(() => { setSubmissionRows([]); setSubmissionTotal(0); });
+    refreshSubmissions();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, practiceId, loggedIn, practice, submissionPage, submissionScope, submissionFilter]);
 
@@ -368,7 +380,7 @@ export function PracticeDetailPage({ user, toast, practiceId }: { user: User | n
   }, [practice, tab, canManage, loggedIn]);
 
   if (notFound) return <ResourceNotFound title="练习不存在" detail="练习可能已被删除，或链接不正确。" backHref="/practices" backLabel="返回练习列表" />;
-  if (!practice) return <EmptyState title="正在加载" detail="正在读取练习信息。" tone="loading" />;
+  if (!practice) return <Skeleton layout="detail" label="正在加载" />;
 
   const statusMeta = practiceStatusMeta(practice.status);
   const firstProblem = practice.problems?.[0];
@@ -475,12 +487,14 @@ export function PracticeDetailPage({ user, toast, practiceId }: { user: User | n
 
       {tab === 'standing' ? (
         anonymous ? <EmptyState title="登录后查看进度" detail="练习进度需要登录后查看。" icon={<TrendingUp />} />
+          : showLeaderboard && (standingsRequest.failed || standingsRequest.loading) ? <ListPlaceholder request={standingsRequest} layout="table" />
           : showLeaderboard ? <PracticeStandingsTab standing={standing ?? { practiceId, rows: [], labels: [] }} showMine={Boolean(user && user.id !== '__guest__')} />
             : <EmptyState title="进度未开启" detail="管理员关闭了本练习的进度展示。" icon={<TrendingUp />} />
       ) : null}
 
       {tab === 'submissions' ? (
         anonymous ? <EmptyState title="登录后查看提交记录" detail="练习提交记录需要登录后查看。" icon={<History />} />
+          : showSubmissions && (submissionsRequest.failed || (submissionsRequest.loading && !submissionRows.length)) ? <ListPlaceholder request={submissionsRequest} layout="table" />
           : showSubmissions ? (
             <PracticeSubmissionsTab
               practiceId={practice.id}
@@ -499,10 +513,12 @@ export function PracticeDetailPage({ user, toast, practiceId }: { user: User | n
       ) : null}
 
       {tab === 'announcements' ? (
+        loggedIn && (announcementsRequest.loading || announcementsRequest.failed) ? <ListPlaceholder request={announcementsRequest} layout="list" /> :
         <PracticeAnnouncementsTab practice={practice} announcements={announcements} user={user ?? GUEST_USER} toast={toast} onChange={setAnnouncements} />
       ) : null}
 
       {tab === 'clarifications' ? (
+        loggedIn && practice.clarificationEnabled && (clarificationsRequest.loading || clarificationsRequest.failed) ? <ListPlaceholder request={clarificationsRequest} layout="list" /> :
         loggedIn ? (
           <div style={{ marginTop: '16px' }}>
             <PracticeClarificationsTab

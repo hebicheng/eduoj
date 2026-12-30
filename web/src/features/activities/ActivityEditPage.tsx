@@ -1,3 +1,4 @@
+import { Skeleton } from '../../shared/ui/Skeleton';
 import { AppLink } from '../../shared/ui/AppLink';
 import { ArrowLeft, ImagePlus, Loader2, Plus, Trash2, Save } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -171,7 +172,7 @@ export function ActivityEditPage({ activityId, user, toast }: { activityId: stri
   }
 
   if (loading) {
-    return <div className="py-40 center muted t-sm"><Loader2 className="spin" /> 加载中…</div>;
+    return <Skeleton layout="form" />;
   }
 
   if (notFound) {

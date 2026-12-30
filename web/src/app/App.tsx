@@ -1,3 +1,4 @@
+import { Skeleton } from '../shared/ui/Skeleton';
 import { appHref } from '../shared/lib/basePath';
 import { AppLink } from '../shared/ui/AppLink';
 import {
@@ -14,7 +15,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError, api } from '../shared/api';
 import { session } from '../shared/auth';
 import { AppShell, Button, RichText, SliderCaptcha, Toasts } from '../shared/ui';
-import { LoadingIndicator } from '../shared/components/LoadingIndicator';
 import { ResourceNotFound } from '../shared/components/ResourceNotFound';
 import { lazyPanel } from '../shared/ui/lazyPanel';
 import { ProblemsPage } from '../features/problems/listPage';
@@ -28,7 +28,7 @@ import type { Capability, PublicSiteInfo, Role, Toast, User } from '../shared/ty
 import { parseProblemEditorRoute } from '../features/problems/editorRoutes';
 
 const StudentDashboard = lazyPanel(() => import('../features/dashboard').then(m => m.StudentDashboard));
-const ProblemSolvePage = lazyPanel(() => import('../features/problems/solvePage').then(m => m.ProblemSolvePage));
+const ProblemSolvePage = lazyPanel(() => import('../features/problems/solvePage').then(m => m.ProblemSolvePage), <Skeleton layout="solve" />);
 const TeacherProblemsPage = lazyPanel(() => import('../features/problems/teacherProblemsPage').then(m => m.TeacherProblemsPage));
 const AdminProblemsPage = lazyPanel(() => import('../features/problems/adminProblemsPage').then(m => m.AdminProblemsPage));
 const SuperProblemsPage = lazyPanel(() => import('../features/problems/superProblemsPage').then(m => m.SuperProblemsPage));
@@ -179,7 +179,7 @@ export function App() {
     return () => window.removeEventListener('auth:expired', onAuthExpired);
   }, []);
 
-  if (!authChecked) return <RouteLoading />;
+  if (!authChecked) return <Skeleton layout="page" />;
 
   // 维护模式：所有页面（含登录页）非超管一律显示维护公告；超管登录后可在系统设置关闭
   if (site?.maintenance && (!currentUser || !(currentUser.roles ?? []).includes('super'))) {
@@ -306,7 +306,7 @@ export function App() {
         </>
       );
     }
-    return <RouteLoading />;
+    return <Skeleton layout="page" />;
   }
 
   // 2. 课程相关页面(课程详情、作业详情、考试详情)
@@ -655,11 +655,6 @@ function PermissionDenied({ capability }: { capability: Capability }) {
 
 function NotFoundPage() {
   return <ResourceNotFound />;
-}
-
-/** 路由切换/登录校验的轻量加载态：仅居中小转圈，避免大卡片闪烁干扰。 */
-function RouteLoading() {
-  return <LoadingIndicator />;
 }
 
 function LoginPage({ onLogin, toast, site }: {

@@ -1,3 +1,4 @@
+import { Skeleton } from '../../../../shared/ui/Skeleton';
 import { AppLink } from '../../../../shared/ui/AppLink';
 import { BarChart3, Check, CheckCircle2, ClipboardCheck, Download, Gauge } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
@@ -113,7 +114,7 @@ export function AssignmentScoresPanel({
     }
   };
 
-  if (loading) return <EmptyState title="正在加载成绩" detail="正在汇总提交记录。" tone="loading" />;
+  if (loading) return <Skeleton layout="table" label="正在加载成绩" />;
 
   if (failed) return <EmptyState title="成绩加载失败" detail="暂时无法读取成绩，请重试。" tone="warn"
     action={<Button onClick={() => void refresh()}>重新加载成绩</Button>} />;

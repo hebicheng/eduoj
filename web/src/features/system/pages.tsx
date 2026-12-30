@@ -1,3 +1,4 @@
+import { Skeleton } from '../../shared/ui/Skeleton';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -177,7 +178,9 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
   const [mailTo, setMailTo] = useState(user.email ?? ''); // 测试收件邮箱：默认当前登录管理员邮箱，可改
   const [mailBusy, setMailBusy] = useState(false);
 
+  const [loadFailed, setLoadFailed] = useState(false);
   async function load() {
+    setLoadFailed(false);
     try {
       const d = await api.systemData();
       // 旧后端/mock 未返回 judge 组时兜底（docs/02 §4.4 系统默认 realtime），保证评测配置卡可渲染、保存不丢组
@@ -186,7 +189,7 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
       setSaved(structuredClone(config)); // 快照初始值，dirty 以它为准
       setAuditLogs(d.auditLogs ?? []);
     } catch (e) {
-      toast('error', e instanceof Error ? e.message : '加载系统配置失败');
+      setLoadFailed(true);
     }
   }
   useEffect(() => { load(); /* eslint-disable-next-line */ }, []);
@@ -217,7 +220,8 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
     return () => window.clearInterval(timer);
   }, []);
 
-  if (!data) return <EmptyState title="正在加载系统配置" tone="loading" />;
+  if (!data && loadFailed) return <EmptyState title="系统配置加载失败" tone="warn" action={<Button onClick={load}>重试</Button>} />;
+  if (!data) return <Skeleton layout="form" label="正在加载系统配置" />;
 
   const updateGroup = <G extends keyof SystemConfigGroup>(group: G, patch: Partial<SystemConfigGroup[G]>) => {
     // 只更新数据，不直接置 dirty：是否脏由与 saved 快照对比决定
@@ -315,7 +319,7 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
       {cleanupOpen ? (
         <Modal title="样例精简 · 未使用的测试样例" open={cleanupOpen} onClose={() => setCleanupOpen(false)}>
           {cleanupLoading ? (
-            <p className="muted t-sm">加载中…</p>
+            <Skeleton layout="table" />
           ) : cleanupError ? (
             <p style={{ color: 'var(--wa)' }}>加载失败：{cleanupError}（请确认后端已更新并重启）</p>
           ) : !unused || unused.length === 0 ? (
@@ -431,7 +435,7 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
             ) : null}
           </div>
         )}>
-        {historyPage.loading ? <EmptyState title="加载中" tone="loading" /> : (
+        {historyPage.loading ? <Skeleton layout="table" label="加载中" /> : (
           <table className="table">
             <thead><tr><th>时间</th><th>操作者</th><th>配置项</th><th>变更</th></tr></thead>
             <tbody>
@@ -688,7 +692,7 @@ function JudgeSection({ judge, onRefresh, onTest, onOpenCleanup, nodeOnline, tot
       <SectionHead icon={<Server size={16} />} title="评测机状态" sub="判题服务健康与负载 · 每 15 秒自动刷新"
         action={<Button className="btn-ghost btn-sm" icon={<RefreshCw />} onClick={onRefresh}>刷新</Button>} />
       {!judge ? (
-        <EmptyState title="正在获取评测机状态" tone="loading" />
+        <Skeleton layout="table" label="正在获取评测机状态" />
       ) : (
         <>
           <div className="metric-grid mt-12">

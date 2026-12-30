@@ -67,11 +67,14 @@ export function paginationItems(
 }
 
 export function Pagination({ page, totalPages, total, pageSize, onChange, className, note }: PaginationProps) {
-  const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
+  if (total === 0 && page <= 1) return null;
+  const from = (page - 1) * pageSize + 1;
   const to = Math.min(page * pageSize, total);
   return (
     <div className={`pager flex items-center justify-between mt-16 ${className ?? ''}`}>
-      <span className="muted t-sm">第 {from}–{to} 条，共 {total.toLocaleString()} 条{note}</span>
+      <span className="muted t-sm">
+        {from <= to && <>第 {from}–{to} 条，</>}共 {total.toLocaleString()} 条{note}
+      </span>
       <div className="flex gap-6">
         <button type="button" className="btn btn-sm btn-ghost btn-icon" disabled={page <= 1} aria-label="上一页"
           onClick={() => onChange(Math.max(1, page - 1))}><ChevronLeft width={14} height={14} /></button>

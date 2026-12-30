@@ -1,3 +1,4 @@
+import { Skeleton } from '../../../../shared/ui/Skeleton';
 import { FilePlus2, ListPlus, Pencil, Plus, SearchX, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../../../shared/api';
@@ -245,11 +246,7 @@ export function AssignmentProblemsEditor({
               <span className="muted t-sm">共 {total} 道题</span>
             </div>
             {loading ? (
-              <div className="sub-drawer-loading">
-                <div className="skel-block skel-hd" />
-                <div className="skel-row"><div className="skel-block skel-kpi" /><div className="skel-block skel-kpi" /></div>
-                <div className="skel-block skel-io" /><div className="skel-block skel-io" /><div className="skel-block skel-io" />
-              </div>
+              <Skeleton layout="list" label="正在加载可导入题目" />
             ) : items.length > 0 ? (
               <div className="contest-bank-list contest-library-list mt-16">
                   {items.map((problem) => {

@@ -1,3 +1,4 @@
+import { Skeleton } from '../../shared/ui/Skeleton';
 import {
   CalendarDays,
   CheckCircle2,
@@ -35,6 +36,7 @@ const REG_STATUS_META: Record<ActivityRegStatus, { tone: string; label: string }
 export function ActivityDetailPage({ activityId, user, toast }: { activityId: string; user: User | null; toast: ToastFn }) {
   const [activity, setActivity] = useState<Activity | null>(null);
   const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
   const [notFound, setNotFound] = useState(false);
 
   useEffect(() => {
@@ -51,11 +53,13 @@ export function ActivityDetailPage({ activityId, user, toast }: { activityId: st
         }
       })
       .finally(() => setLoading(false));
-  }, [activityId]);
+  }, [activityId, attempt]);
 
   if (loading) {
-    return <div className="py-40 center muted t-sm"><Loader2 className="spin" /> 加载中…</div>;
+    return <Skeleton layout="detail" />;
   }
+  if (!activity && !notFound) return <EmptyState title="活动加载失败" tone="warn"
+    action={<Button onClick={() => setAttempt(n => n + 1)}>重试</Button>} />;
   if (notFound || !activity) {
     return (
       <ResourceNotFound

@@ -1,3 +1,4 @@
+import { Skeleton } from '../../../shared/ui/Skeleton';
 import { Lock, MessageSquare, Send } from 'lucide-react';
 import { useState } from 'react';
 import type { Discussion, User } from '../../../shared/types';
@@ -104,7 +105,7 @@ export function DiscussionPanel(props: {
 
       {/* 讨论流 */}
       <div className="discussion-feed">
-        {loading && <p role="status">正在加载讨论…</p>}
+        {loading && <Skeleton rows={3} label="正在加载讨论" />}
         {failed && <p role="alert">讨论加载失败 <Button disabled={posting} onClick={onRetry}>重试</Button></p>}
         {!loading && !failed && discussions.length === 0 && !expandComposer && (
           <EmptyState title="还没有讨论" detail="分享你的解题思路、边界条件或值得注意的错例。" icon={<MessageSquare />} />

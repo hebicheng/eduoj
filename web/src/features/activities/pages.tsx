@@ -1,8 +1,11 @@
+import { SkeletonBar } from '../../shared/ui/Skeleton';
+import { useListRequest } from '../../shared/hooks/useListRequest';
+import { ListPlaceholder } from '../../shared/components/ListPlaceholder';
 import { AppLink } from '../../shared/ui/AppLink';
 import { Calendar, CalendarDays, SearchX, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
-import { EmptyState, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
+import { Button, EmptyState, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
 import type { ActivityListItem, User } from '../../shared/types';
 import { ActivityHeroCarousel } from './ActivityHeroCarousel';
 import { activityModeMeta, activityPhaseMeta, ActivityThumb, formatActivityPeriod } from './activityCells';
@@ -23,19 +26,27 @@ export function ActivitiesPage({ user, toast }: { user: User | null; toast: Toas
     api.listActivityBanners().then(setBanners).catch(() => {});
   }, [user?.id]);
 
+  const filtering = Boolean(keyword) || filter !== 'all';
+  const clearFilters = () => {
+    setKeywordInput('');
+    commitKeyword('');
+    setFilter('all');
+    setPage(1);
+  };
+  const request = useListRequest();
   useEffect(() => {
     const phase = filter === 'mine' || filter === 'all' ? (filter as 'all' | 'open' | 'upcoming' | 'ended') : (filter as 'open' | 'upcoming' | 'ended');
-    api.listActivities({
+    request.run(() => api.listActivities({
       phase,
       mine: filter === 'mine' || undefined,
       keyword: keyword || undefined,
       pageNo: page,
       pageSize,
-    }).then((result) => {
+    }), (result) => {
       setActivities(result.items);
       setTotal(result.total);
       setCounts(result.counts ?? {});
-    }).catch(() => toast('error', '活动加载失败'));
+    });
   }, [user?.id, filter, keyword, page]);
 
   useEffect(() => { setPage(1); }, [filter, keyword]);
@@ -47,7 +58,7 @@ export function ActivitiesPage({ user, toast }: { user: User | null; toast: Toas
       <div className="page-head">
         <div>
           <h2>活动报名</h2>
-          <p>共 {total} 个活动 · 报名中 {counts.open ?? 0} · 即将开始 {counts.upcoming ?? 0} · 已结束 {counts.ended ?? 0}</p>
+          <p>{request.loading && !total ? <SkeletonBar width="75%" /> : request.failed ? null : <>共 {total} 个活动 · 报名中 {counts.open ?? 0} · 即将开始 {counts.upcoming ?? 0} · 已结束 {counts.ended ?? 0}</>}</p>
         </div>
         <div className="sp" />
         <div className="segmented tab-hscroll">
@@ -74,15 +85,18 @@ export function ActivitiesPage({ user, toast }: { user: User | null; toast: Toas
         />
       </div>
 
-      {activities?.length ? (
+      {request.failed || (request.loading && !activities?.length) ? (
+        <ListPlaceholder request={request} layout="cards" />
+      ) : activities?.length ? (
         <div className="activity-grid">
           {activities.map((a) => <ActivityCard key={a.id} activity={a} />)}
         </div>
       ) : (
         <EmptyState
-          title={keyword ? '没有符合条件的活动' : '暂无活动'}
-          detail={keyword ? '调整搜索关键词或筛选条件。' : '暂时没有可参加的活动，去首页看看进行中的活动吧。'}
-          icon={keyword ? <SearchX /> : <CalendarDays />}
+          title={filtering ? '没有符合条件的活动' : '暂无活动'}
+          detail={filtering ? '试试其他关键词或清除筛选条件。' : '新活动发布后会显示在这里。'}
+          icon={filtering ? <SearchX /> : <CalendarDays />}
+          action={filtering && <Button className="btn-soft btn-sm" onClick={clearFilters}>清除筛选</Button>}
         />
       )}
 

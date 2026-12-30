@@ -1,3 +1,6 @@
+import { useListRequest } from '../../shared/hooks/useListRequest';
+import { ListPlaceholder } from '../../shared/components/ListPlaceholder';
+import { Skeleton } from '../../shared/ui/Skeleton';
 import { AppLink } from '../../shared/ui/AppLink';
 import {
   CheckCircle2,
@@ -63,6 +66,7 @@ function Bars() {
 
 /** 近期练习卡片 */
 function RecentPracticeCard({ user }: { user: User | null }) {
+  const request = useListRequest();
   const [recentPractice, setRecentPractice] = useState<Array<{ problemId: string; title: string; difficulty: string; submittedAt: string }>>([]);
 
   useEffect(() => {
@@ -70,8 +74,7 @@ function RecentPracticeCard({ user }: { user: User | null }) {
       setRecentPractice([]);
       return;
     }
-    api.getMyRecentProblems(7)
-      .then((items) => {
+    request.run(() => api.getMyRecentProblems(7), (items) => {
         const list = Array.isArray(items) ? items : [];
         // 按题去重：同一题多次提交只保留最新一次，避免近期练习被单题刷屏
         const seen = new Set<string>();
@@ -86,15 +89,14 @@ function RecentPracticeCard({ user }: { user: User | null }) {
           submittedAt: it.submittedAt ?? '',
         }));
         setRecentPractice(deduped);
-      })
-      .catch(() => setRecentPractice([]));
+    });
   }, [user?.id]);
 
   return (
     <Card className="card-pad">
       <div className="sec-h"><History style={{ width: 15, height: 15 }} /> 近期练习</div>
       <div className="recent-list">
-        {recentPractice.length ? recentPractice.map((item) => (
+        {user && (request.failed || (request.loading && !recentPractice.length)) ? <ListPlaceholder request={request} layout="text" /> : recentPractice.length ? recentPractice.map((item) => (
           <AppLink className="recent-item" key={`${item.problemId}-${item.submittedAt}`} href={`/problems/${item.problemId}`}>
             <span className="recent-title">{item.title}</span>
             <span className={`diff ${item.difficulty}`}>{diffName(item.difficulty)}</span>
@@ -330,7 +332,7 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
         <Card>
           <CardHeader title={`题目列表${tag !== 'all' ? ` · ${tag}` : ''}`} icon={<ListChecks style={{ color: 'var(--brand)' }} />} />
           {list.failed ? <div role="alert" className="card-pad">题目列表加载失败。 <Button onClick={list.retry}>重试列表</Button></div>
-            : !list.data ? <div role="status" className="bank-skeleton">正在加载题目…</div>
+            : !list.data ? <Skeleton layout="table" rows={10} label="正在加载题目" />
             : problems.length ? <div className="scroll-x">
             <table className="table problem-table" ref={tableRef} onClickCapture={event => {
               const link = (event.target as Element).closest('a');
@@ -392,8 +394,8 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
               title={isFiltering ? '没有符合条件的题目' : '暂无题目'}
               detail={isFiltering ? '请调整筛选条件或清空搜索。' : '题库暂未收录题目。'}
               icon={isFiltering ? <SearchX /> : undefined}
+              action={isFiltering && <Button onClick={clearFilters}>清除筛选</Button>}
             />
-            {isFiltering && <div className="card-pad"><Button onClick={clearFilters}>清除筛选</Button></div>}
           </>}
         </Card>
 
@@ -413,7 +415,7 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
             <div className="sec-h">我的进度</div>
             {!user ? <AppLink href="/login">登录后查看个人进度</AppLink>
               : stats.failed ? <div role="alert">进度加载失败。 <Button onClick={stats.retry}>重试进度</Button></div>
-              : !progress ? <div role="status">正在加载进度…</div> : <>
+              : !progress ? <Skeleton layout="text" rows={5} label="正在加载进度" /> : <>
             <div className="ring-wrap">
               <svg className="ring" viewBox="0 0 36 36" aria-label={`已完成 ${solvedPercent}%`}>
                 <circle cx="18" cy="18" r="15.9" fill="none" stroke="#eceef1" strokeWidth="3.4" />

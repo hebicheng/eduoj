@@ -9,26 +9,39 @@ import type { ProblemMode } from '../utils/routing';
  */
 export function useSubmissionList(problemId: string, user: { id: string }, mode: ProblemMode, contextId?: string) {
   const [submissions, setSubmissions] = useState<Submission[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const sequence = useRef(0);
   const lastLoadSig = useRef<string>('');
 
   const refresh = useCallback(() => {
     const sig = `${problemId}|${mode}|${contextId ?? ''}|${user.id}`;
     if (sig === lastLoadSig.current) return;
     lastLoadSig.current = sig;
+    const id = ++sequence.current;
+    setFailed(false);
     // 匿名用户没有自己的提交记录：不发请求，直接置空
     // （若请求，后端会按 public 上下文返回该题其他用户的公开提交，导致解题页状态误判；提交中心不受影响）
     if (user.id === '__guest__') {
+      setLoading(false);
       setSubmissions([]);
       return;
     }
+    setLoading(true);
     api.listSubmissions({ problemId, contextType: mode, contextId, userId: user.id, pageSize: 100 }).then((res) => {
-      setSubmissions(res.data ?? []);
+      if (id === sequence.current) setSubmissions(res.data ?? []);
+    }).catch(() => {
+      if (id === sequence.current) setFailed(true);
+    }).finally(() => {
+      if (id === sequence.current) setLoading(false);
     });
-  }, [problemId, user, mode, contextId]);
+  }, [problemId, user.id, mode, contextId]);
 
   // 进入页面 + 任何依赖变化时刷新
   useEffect(() => {
+    setSubmissions([]);
     refresh();
+    return () => { ++sequence.current; lastLoadSig.current = ''; };
   }, [refresh]);
 
   /** 手动在提交成功后立刻刷新一次（绕过 sig 去重） */
@@ -54,5 +67,5 @@ export function useSubmissionList(problemId: string, user: { id: string }, mode:
     return () => window.clearInterval(timer);
   }, [submissions, forceRefresh]);
 
-  return { submissions, refresh, forceRefresh, setSubmissions, upsertSubmission };
+  return { submissions, loading, failed, refresh, forceRefresh, setSubmissions, upsertSubmission };
 }

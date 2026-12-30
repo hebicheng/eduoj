@@ -1,3 +1,4 @@
+import { Skeleton } from '../../shared/ui/Skeleton';
 import { AppLink } from '../../shared/ui/AppLink';
 import { Bookmark, Calendar, Clock, FolderKanban, GraduationCap, ListChecks, Play, Target, Trophy, Users } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -102,7 +103,7 @@ export function FavoritesPage({ user, toast }: { user: User; toast: ToastFn }) {
       </div>
 
       {loading ? (
-        <Card className="card-pad"><EmptyState title="正在加载" detail="请稍候。" tone="loading" /></Card>
+        <Card className="card-pad"><Skeleton layout="list" label="正在加载" /></Card>
       ) : failed ? (
         <p role="alert">收藏加载失败 <Button onClick={() => setRetry((v) => v + 1)}>重试</Button></p>
       ) : items.length === 0 ? (

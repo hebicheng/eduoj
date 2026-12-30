@@ -1,3 +1,5 @@
+import { useSubmissionDetail } from '../../shared/hooks/useSubmissionDetail';
+import { Skeleton } from '../../shared/ui/Skeleton';
 import { AppLink } from '../../shared/ui/AppLink';
 /**
  * ProblemSolvePage —— 单题解答入口（组装层）。
@@ -81,7 +83,8 @@ type MonacoEditorInstance = Parameters<OnMount>[0];
 
 const editorLoading = (
   <div className="solve-editor-loading" role="status">
-    <Loader size={18} aria-hidden="true" />正在加载代码编辑器…
+    <Skeleton layout="code" rows={12} label="正在加载代码编辑器" />
+    <span>正在加载代码编辑器…</span>
   </div>
 );
 const Editor = lazyPanel<EditorProps>(() => import('../../shared/monaco').then(m => m.Editor), editorLoading);
@@ -185,7 +188,6 @@ export function ProblemSolvePage({
   useEffect(() => {
     setLoadError(null);
     setHistorySubmission(null);
-    setHistoryCode(null);
     setRightTab('editor');
     setConsoleTab('cases');
     setActiveCase(1);
@@ -522,7 +524,8 @@ export function ProblemSolvePage({
 
   // ── 历史提交（右侧面板） ──
   const [historySubmission, setHistorySubmission] = useState<Submission | null>(null);
-  const [historyCode, setHistoryCode] = useState<string | null>(null);
+  const historyDetail = useSubmissionDetail(historySubmission?.id);
+  const historyCode = historyDetail.code;
 
   // ── 编辑器工具 ──
   const getCurrentCode = useCallback(() => blankAnswerRef.current?.value ?? monacoEditorRef.current?.getValue() ?? codeRef.current, []);
@@ -772,11 +775,8 @@ export function ProblemSolvePage({
 
   // ── 打开历史提交（右侧） ──
   const openSubmissionDetail = useCallback((submission: Submission) => {
-    setHistorySubmission(null);
-    setHistoryCode(null);
+    setHistorySubmission(submission);
     setRightTab('submissionDetail');
-    api.getSubmission(submission.id).then(setHistorySubmission).catch(() => setHistorySubmission(submission));
-    api.getSubmissionCode(submission.id).then(setHistoryCode).catch(() => setHistoryCode(null));
   }, []);
 
   // ── lastSubmission 展示 flash ──
@@ -918,7 +918,7 @@ export function ProblemSolvePage({
       </div>
     );
   }
-  if (!problem) return <EmptyState title="正在加载题目" tone="loading" />;
+  if (!problem) return <Skeleton layout="solve" label="正在加载题目" />;
 
   // ── 函数题语言过滤 ──
   const isFunction = problem.type === 'function';
@@ -1121,6 +1121,9 @@ export function ProblemSolvePage({
               ) : null}
 
               {!anonymousViewer && tab === 'submissions' ? (
+                submissionList.failed && !submissionList.submissions.length ? (
+                  <EmptyState title="提交记录加载失败" tone="warn" action={<Button onClick={submissionList.forceRefresh}>重试</Button>} />
+                ) : submissionList.loading && !submissionList.submissions.length ? <Skeleton layout="list" /> :
                 <SubmissionListPanel
                   problemNo={problemNo}
                   solved={solved}
@@ -1136,7 +1139,6 @@ export function ProblemSolvePage({
                       replaceCode(code);
                       setRightTab('editor');
                       setHistorySubmission(null);
-                      setHistoryCode(null);
                       toast('success', '已复用该次提交代码');
                     } catch {
                       toast('error', '无法查看代码');
@@ -1149,34 +1151,35 @@ export function ProblemSolvePage({
               {tab === 'submissionDetail' ? (
                 (streaming.lastSubmission ?? streaming.placeholderSubmission) ? (
                   <>
-                    {streaming.activeSubmissionId && <div role="status" className="receipt-status">
-                      <b>已接收 #{streaming.activeSubmissionId}</b>
-                      {streaming.stopReason || (streaming.recovery === 'paused' ? <>
-                        暂未取得结果，无需重新提交。
-                        <Button className="btn-soft" onClick={streaming.retry}>查询原提交</Button>
-                        <button onClick={() => setTab('submissions')}>查看提交记录</button>
-                      </> : streaming.recovery === 'checking' ? '正在恢复连接，已保存提交，无需重新提交。' : null)}
-                    </div>}
+                    {streaming.activeSubmissionId && (streaming.stopReason || streaming.recovery !== 'idle') && (
+                      <div role="status" className="receipt-status">
+                        {streaming.stopReason || (streaming.recovery === 'paused' ? <>
+                          暂未取得结果，无需重新提交。
+                          <Button className="btn-soft" onClick={streaming.retry}>查询原提交</Button>
+                          <button onClick={() => setTab('submissions')}>查看提交记录</button>
+                        </> : '正在恢复连接，已保存提交，无需重新提交。')}
+                      </div>
+                    )}
                     {!streaming.stopReason && (
-                  <SubmissionDetailPanel
-                    key={(streaming.lastSubmission ?? streaming.placeholderSubmission)!.id}
-                    submission={streaming.lastSubmission ?? streaming.placeholderSubmission!}
-                    problemNo={problemNo}
-                    title="提交详情"
-                    code={streaming.lastSubmissionCode}
-                    problem={problem}
-                    onReuse={async () => {
-                      try {
-                        const id = (streaming.lastSubmission ?? streaming.placeholderSubmission)!.id;
-                        const source = streaming.lastSubmissionCode ?? await api.getSubmissionCode(id);
-                        replaceCode(source);
-                        setRightTab('editor');
-                        toast('success', '已复用该次提交代码');
-                      } catch {
-                        toast('error', '无法查看代码');
-                      }
-                    }}
-                  />
+                      <SubmissionDetailPanel
+                        key={(streaming.lastSubmission ?? streaming.placeholderSubmission)!.id}
+                        submission={streaming.lastSubmission ?? streaming.placeholderSubmission!}
+                        problemNo={problemNo}
+                        title="提交详情"
+                        code={streaming.lastSubmissionCode ?? undefined}
+                        problem={problem}
+                        onReuse={async () => {
+                          try {
+                            const id = (streaming.lastSubmission ?? streaming.placeholderSubmission)!.id;
+                            const source = streaming.lastSubmissionCode ?? await api.getSubmissionCode(id);
+                            replaceCode(source);
+                            setRightTab('editor');
+                            toast('success', '已复用该次提交代码');
+                          } catch {
+                            toast('error', '无法查看代码');
+                          }
+                        }}
+                      />
                     )}
                   </>
                 ) : (
@@ -1209,7 +1212,7 @@ export function ProblemSolvePage({
           <div className="pane editor-shell" ref={editorShellRef}>
             <div className="ed-top">
               <div className="right-doc-tabs">
-                <button className={rightTab === 'editor' ? 'active' : ''} onClick={() => { setRightTab('editor'); setHistorySubmission(null); setHistoryCode(null); }}>
+                <button className={rightTab === 'editor' ? 'active' : ''} onClick={() => { setRightTab('editor'); setHistorySubmission(null); }}>
                   {isBlank ? <NotebookPen /> : <Code2 />}{isBlank ? '填空作答' : '代码'}
                 </button>
                 {historySubmission ? (
@@ -1219,12 +1222,11 @@ export function ProblemSolvePage({
                       className="tab-close"
                       role="button"
                       tabIndex={0}
-                      onClick={(event) => { event.stopPropagation(); setHistorySubmission(null); setHistoryCode(null); setRightTab('editor'); }}
+                      onClick={(event) => { event.stopPropagation(); setHistorySubmission(null); setRightTab('editor'); }}
                       onKeyDown={(event) => {
                         if (event.key === 'Enter' || event.key === ' ') {
                           event.stopPropagation();
                           setHistorySubmission(null);
-                          setHistoryCode(null);
                           setRightTab('editor');
                         }
                       }}
@@ -1346,20 +1348,24 @@ export function ProblemSolvePage({
               </div>
             ) : (
               <div className="editor-detail-pane">
-                {historySubmission ? (
+                {historyDetail.failed ? (
+                  <EmptyState title="提交详情加载失败" tone="warn" action={<Button onClick={historyDetail.retry}>重试</Button>} />
+                ) : historySubmission && !historyDetail.detail ? (
+                  <Skeleton layout="submission" label="正在加载历史提交" />
+                ) : historyDetail.detail ? (
                   <SubmissionDetailPanel
-                    key={historySubmission.id}
-                    submission={historySubmission}
+                    key={historyDetail.detail.id}
+                    submission={historyDetail.detail}
                     problemNo={problemNo}
                     title="历史提交详情"
                     code={historyCode}
+                    codeError={historyDetail.codeError}
                     problem={problem}
                     onReuse={() => {
                       if (!historyCode) return toast('error', '无法查看代码');
                       replaceCode(historyCode);
                       setRightTab('editor');
                       setHistorySubmission(null);
-                      setHistoryCode(null);
                       toast('success', '已复用该次提交代码');
                     }}
                   />

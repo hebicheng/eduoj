@@ -1,3 +1,5 @@
+import { useListRequest } from '../../shared/hooks/useListRequest';
+import { ListPlaceholder } from '../../shared/components/ListPlaceholder';
 import { appHref } from '../../shared/lib/basePath';
 import { AppLink } from '../../shared/ui/AppLink';
 import { CalendarCheck, Globe, Lock, Plus, SearchX, Users, Trash2 } from 'lucide-react';
@@ -25,20 +27,10 @@ export function ActivityManagePage({ user, toast }: { user: User | null; toast: 
   const [pageSize] = useState(10);
   const { inputValue: keywordInput, commitKeyword, setInputValue: setKeywordInput } = useSearchKeywordState();
   const [keyword, setKeyword] = useState('');
-  const [loading, setLoading] = useState(false);
+  const request = useListRequest();
   const [deleteTarget, setDeleteTarget] = useState<ActivityListItem | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
-    api.listActivityAdmin({ status, keyword: keyword || undefined, pageNo: page, pageSize })
-      .then((res) => {
-        setItems(res.items ?? []);
-        setTotal(res.total ?? 0);
-        setCounts(res.counts ?? {});
-      })
-      .catch((e) => toast('error', e instanceof ApiError ? e.message : '加载失败'))
-      .finally(() => setLoading(false));
-  }, [status, keyword, page]);
+  useEffect(() => { reload(); }, [status, keyword, page]);
 
   useEffect(() => { setPage(1); }, [status, keyword]);
 
@@ -68,11 +60,11 @@ export function ActivityManagePage({ user, toast }: { user: User | null; toast: 
     } catch (e) { toast('error', e instanceof ApiError ? e.message : '删除失败'); }
   }
   function reload() {
-    setLoading(true);
-    api.listActivityAdmin({ status, keyword: keyword || undefined, pageNo: page, pageSize })
-      .then((res) => { setItems(res.items ?? []); setTotal(res.total ?? 0); setCounts(res.counts ?? {}); })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    request.run(() => api.listActivityAdmin({ status, keyword: keyword || undefined, pageNo: page, pageSize }), res => {
+      setItems(res.items ?? []);
+      setTotal(res.total ?? 0);
+      setCounts(res.counts ?? {});
+    });
   }
 
   return (
@@ -113,8 +105,8 @@ export function ActivityManagePage({ user, toast }: { user: User | null; toast: 
             </tr>
           </thead>
           <tbody>
-            {loading ? (
-              <tr><td colSpan={7}><div className="py-24 center muted t-sm">加载中…</div></td></tr>
+            {request.failed || (request.loading && !items.length) ? (
+              <tr><td colSpan={7}><ListPlaceholder request={request} layout="table" /></td></tr>
             ) : items.length === 0 ? (
               <tr><td colSpan={7}><div className="py-24"><EmptyNoActivity onNew={() => { location.href = appHref('/super/activities/new'); }} querying={!!keyword} /></div></td></tr>
             ) : items.map((a) => (

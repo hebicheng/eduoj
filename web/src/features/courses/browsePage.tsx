@@ -1,3 +1,5 @@
+import { useListRequest } from '../../shared/hooks/useListRequest';
+import { ListPlaceholder } from '../../shared/components/ListPlaceholder';
 import { ArrowLeft, BookOpen, GraduationCap, KeyRound, Plus, SearchX, Users } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../shared/api';
@@ -21,15 +23,13 @@ export function CourseBrowsePage({ user, toast }: { user: User; toast: ToastFn }
   const [page, setPage] = useState(1);
   const [pageSize] = useState(12);
   const { inputValue: keywordInput, keyword, setInputValue: setKeywordInput, commitKeyword } = useSearchKeywordState(urlKeyword);
-  const [loaded, setLoaded] = useState(false);
   const [joiningId, setJoiningId] = useState<string | null>(null);
   const [codeFor, setCodeFor] = useState<Course | null>(null);
   const [code, setCode] = useState('');
 
+  const request = useListRequest();
   const load = () => {
-    api.listBrowseCourses({ keyword: keyword || undefined, pageNo: page, pageSize })
-      .then((result) => { setCourses(result.items); setTotal(result.total); setLoaded(true); })
-      .catch(() => toast('error', '课程加载失败'));
+    request.run(() => api.listBrowseCourses({ keyword: keyword || undefined, pageNo: page, pageSize }), (result) => { setCourses(result.items); setTotal(result.total); });
   };
   useEffect(() => { load(); }, [user, keyword, page]);
 
@@ -84,7 +84,9 @@ export function CourseBrowsePage({ user, toast }: { user: User; toast: ToastFn }
         <Badge tone="ac"><Users />{joinedCount} 门已加入</Badge>
       </div>
 
-      {courses.length ? (
+      {request.failed || (request.loading && !courses.length) ? (
+        <ListPlaceholder request={request} layout="cards" />
+      ) : courses.length ? (
         <div className="course-grid">
           {courses.map((course) => {
             const joined = Boolean(course.myRole);
@@ -138,9 +140,9 @@ export function CourseBrowsePage({ user, toast }: { user: User; toast: ToastFn }
       ) : (
         <Card className="mt-16">
           <EmptyState
-            title={loaded ? (keyword ? '没有匹配的课程' : '暂无已发布的课程') : '正在加载课程'}
-            detail={loaded ? '调整搜索关键词，或稍后再来看看。' : '正在读取课程目录。'}
-            icon={!loaded ? <BookOpen /> : keyword ? <SearchX /> : <BookOpen />}
+            title={keyword ? '没有匹配的课程' : '暂无已发布的课程'}
+            detail={keyword ? '试试其他课程名称。' : '课程发布后会显示在这里。'}
+            icon={keyword ? <SearchX /> : <BookOpen />}
           />
         </Card>
       )}

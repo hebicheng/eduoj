@@ -1,3 +1,4 @@
+import { Skeleton } from '../../../shared/ui/Skeleton';
 import { AppLink } from '../../../shared/ui/AppLink';
 import { Heart, MessageSquare, MoreHorizontal, Pencil, Reply, Share2, Star, Trash2 } from 'lucide-react';
 import { formatDistanceStrict } from 'date-fns';
@@ -230,7 +231,7 @@ export function DiscussionCard({
           <div className="comments-label">全部评论 {replyCount > 0 && <span className="count">{replyCount}</span>}</div>
           {showComments && (
             <div className="comment-list">
-              {loadingComments && <p className="muted t-sm">加载中…</p>}
+              {loadingComments && <Skeleton layout="text" />}
               {commentsFailed && <p role="alert">评论加载失败 <button onClick={loadComments}>重试</button></p>}
               {comments.length === 0 && !loadingComments && !commentsFailed && <p className="muted t-sm comment-empty">暂无评论,来抢沙发!</p>}
               {[...comments].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()).map((c) => (

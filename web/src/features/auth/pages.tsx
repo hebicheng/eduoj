@@ -1,3 +1,4 @@
+import { Skeleton } from '../../shared/ui/Skeleton';
 import { AppLink } from '../../shared/ui/AppLink';
 import { ArrowLeft, Braces, CheckCircle2, Eye, EyeOff, KeyRound, Loader2, Lock, Mail, ShieldAlert, User, UserPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -298,7 +299,7 @@ export function ActivatePage({ token, toast }: { token: string; toast: ToastFn }
       <h2>邮箱激活</h2>
       <div className="auth-result">
         {status === 'loading' ? (
-          <><Loader2 size={40} className="spin" style={{ color: 'var(--brand)' }} /><b>正在激活…</b></>
+          <Skeleton layout="text" label="正在激活…" />
         ) : status === 'ok' ? (
           <><CheckCircle2 size={40} style={{ color: 'var(--ac)' }} /><b>激活成功</b>
             <p className="muted">你的账号已激活，现在可以登录了。</p>
@@ -334,7 +335,7 @@ export function VerifyEmailPage({ token, toast }: { token: string; toast: ToastF
       <h2>验证新邮箱</h2>
       <div className="auth-result">
         {status === 'loading' ? (
-          <><Loader2 size={40} className="spin" style={{ color: 'var(--brand)' }} /><b>正在验证…</b></>
+          <Skeleton layout="text" label="正在验证…" />
         ) : status === 'ok' ? (
           <><CheckCircle2 size={40} style={{ color: 'var(--ac)' }} /><b>新邮箱验证成功</b>
             <p className="muted">你的绑定邮箱已更新为新地址，即刻生效。</p>

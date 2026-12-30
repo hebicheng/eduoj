@@ -1,3 +1,6 @@
+import { useListRequest } from '../../../shared/hooks/useListRequest';
+import { ListPlaceholder } from '../../../shared/components/ListPlaceholder';
+import { Skeleton } from '../../../shared/ui/Skeleton';
 import { AppLink } from '../../../shared/ui/AppLink';
 import { contestIsFrozen } from '../components/contestManageCells';
 import {
@@ -156,6 +159,13 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
     if (contest?.access?.virtualParticipant) setStandingView('virtual');
   }, [contest?.access?.virtualParticipant]);
 
+  const submissionRequest = useListRequest();
+  const announcementRequest = useListRequest(true);
+  const clarificationRequest = useListRequest(true);
+  const problemRequest = useListRequest(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
   // 刷新提交记录(供轮询调用)
   const refreshSubmissions = useCallback((query = submissionQueryRef.current) => {
     const target = contestRef.current;
@@ -167,22 +177,20 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
       setSubmissionTotal(0);
       return;
     }
-    api.listContestSubmissions(contestId, query)
-      .then((page) => {
+    submissionRequest.run(() => api.listContestSubmissions(contestId, query), (page) => {
         setSubmissions(page.items);
         setSubmissionTotal(page.total);
         setSubmissionQuery((current) => ({ ...current, pageNo: page.pageNo, pageSize: page.pageSize }));
-      })
-      .catch(() => { setSubmissions([]); setSubmissionTotal(0); });
+    });
   }, [contestId]);
   const refreshAnnouncements = useCallback(() => {
-    if (contestRef.current?.access?.canViewContent) api.listContestAnnouncements(contestId).then(setAnnouncements).catch(() => setAnnouncements([]));
+    if (contestRef.current?.access?.canViewContent) announcementRequest.run(() => api.listContestAnnouncements(contestId), setAnnouncements);
   }, [contestId]);
   const refreshClarifications = useCallback(() => {
     // 只在实际可用时调用：考试模式（考生不可答疑，后端 403）与「开启答疑区」开关关闭（后端拒绝）都不发请求
     const c = contestRef.current;
     if (c?.access?.canViewContent && !c.examMode && c.competitive?.interaction?.clarificationEnabled !== false) {
-      api.listContestClarifications(contestId).then(setClarifications).catch(() => setClarifications([]));
+      clarificationRequest.run(() => api.listContestClarifications(contestId), setClarifications);
     }
   }, [contestId]);
   const refreshContest = useCallback(() => {
@@ -194,7 +202,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
     }).catch(() => undefined);
   }, [contestId]);
   const refreshContestProblems = useCallback(() => {
-    if (contestRef.current?.access?.canViewContent) api.listContestProblems(contestId).then(setContestProblems).catch(() => setContestProblems([]));
+    if (contestRef.current?.access?.canViewContent) problemRequest.run(() => api.listContestProblems(contestId), setContestProblems);
   }, [contestId]);
 
   // ACM 气球配置（独立接口）：驱动榜单题头颜色；无权限/未参赛时静默不展示
@@ -260,6 +268,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
   }, [contestId, proctorCandidateId]);
 
   useEffect(() => {
+    setLoadFailed(false);
     api.getContest(contestId).then((target) => {
       setContest(target);
       // 比赛不可虚拟参赛时，视角不应停留在虚拟 tab（无数据可看），重置为正式视角；可虚拟时保留用户选择
@@ -271,9 +280,9 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
         setNotFound(true);
         return;
       }
-      toast('error', e instanceof Error ? e.message : String(e));
+      setLoadFailed(true);
     });
-  }, [contestId, toast]);
+  }, [contestId, attempt]);
 
   useEffect(() => {
     if (!contest?.access?.canViewContent) {
@@ -413,7 +422,8 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
   if (notFound) {
     return <ResourceNotFound title="比赛不存在" detail="比赛可能已被删除，或链接不正确。" backHref="/contests" backLabel="返回比赛列表" />;
   }
-  if (!contest) return <EmptyState title="正在加载比赛" tone="loading" />;
+  if (!contest && loadFailed) return <EmptyState title="比赛加载失败" tone="warn" action={<Button onClick={() => setAttempt(v => v + 1)}>重试</Button>} />;
+  if (!contest) return <Skeleton layout="detail" label="正在加载比赛" />;
 
   const probs = contestProblems;
   const probLabels = probs.map((item) => item.label);
@@ -634,6 +644,8 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
         {!contentLocked && tab === 'problems' ? (
           status === 'waiting' && !effectiveAccess?.canManage ? (
             <EmptyState title="比赛尚未开始" detail="比赛题目将在比赛开始后开放。" icon={<Clock />} />
+          ) : problemRequest.failed || (problemRequest.loading && !contestProblems.length) ? (
+            <ListPlaceholder request={problemRequest} layout="table" />
           ) : (
             <ProblemsTab contest={contest} problems={contestProblems} myRank={myRank} mySolved={mySolved} myPenalty={myPenalty} user={user} courseId={courseId} toast={toast} onContestChange={setContest} effectiveAccess={effectiveAccess} onOpenProblem={(problemId) => {
               if (contest.examMode && !effectiveAccess?.canManage) setExamEntryProblemId(problemId);
@@ -729,7 +741,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
               pageFull={pageFull}
               onToggleFull={() => setPageFull(true)}
               onRefresh={loadStandings}
-              loading={standingLoading}
+              loading={standingLoading || !standingBoard}
               updatedAt={standingBoard?.updatedAt}
               format={standingBoard?.format || contest.format}
               view={standingView}
@@ -746,6 +758,8 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
         {!contentLocked && tab === 'submissions' && (!contest.examMode || effectiveAccess?.canManage) ? (
           status === 'waiting' && !effectiveAccess?.canManage ? (
             <EmptyState title="比赛尚未开始" detail="正式提交记录将在比赛开始后开放。" icon={<Clock />} />
+          ) : submissionRequest.failed || (submissionRequest.loading && !submissions.length) ? (
+            <ListPlaceholder request={submissionRequest} layout="table" />
           ) : (
             <SubmissionsTab
               submissions={submissions}
@@ -779,11 +793,14 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
         ) : null}
 
         {!contentLocked && tab === 'announcements' ? (
+          announcementRequest.loading || announcementRequest.failed ? <ListPlaceholder request={announcementRequest} layout="list" /> :
           <AnnouncementsTab contest={contest} announcements={announcements} user={user} toast={toast} onChange={setAnnouncements} />
         ) : null}
 
         {!contentLocked && !contest.examMode && tab === 'clarifications' ? (
-          <div style={{ marginTop: '16px' }}>
+          contest.competitive?.interaction?.clarificationEnabled !== false && (clarificationRequest.loading || clarificationRequest.failed) ? (
+            <ListPlaceholder request={clarificationRequest} layout="list" />
+          ) : <div style={{ marginTop: '16px' }}>
             <ClarificationsTab contest={contest} problemLabels={probLabels} items={clarifications} user={user} toast={toast} onChange={setClarifications} onPromoted={refreshAnnouncements} effectiveAccess={effectiveAccess} />
           </div>
         ) : null}

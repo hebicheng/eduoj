@@ -1,3 +1,5 @@
+import { useListRequest } from '../../shared/hooks/useListRequest';
+import { ListPlaceholder } from '../../shared/components/ListPlaceholder';
 import { AppLink } from '../../shared/ui/AppLink';
 import {
   Check,
@@ -210,7 +212,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
   const [statusFilter, setStatusFilter] = useState('all');
   const [roleCounts, setRoleCounts] = useState<Record<string, number>>({});
   const [stats, setStats] = useState({ todayNew: 0, pending: 0 });
-  const [loading, setLoading] = useState(false);
+  const request = useListRequest();
 
   const [editing, setEditing] = useState<User | null>(null);
   // 编辑弹窗内是否有未保存修改；关闭时需确认
@@ -224,25 +226,19 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
   const [resetResult, setResetResult] = useState<{ username: string; password: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const load = async (p: number, r: string, s: string, k: string) => {
-    setLoading(true);
-    try {
-      const res = await api.listUsers({
+  const load = (p: number, r: string, s: string, k: string) => {
+    request.run(() => api.listUsers({
         keyword: k || undefined,
         role: r === 'all' ? undefined : r,
         status: s === 'all' ? undefined : s,
         pageNo: p,
         pageSize,
-      });
+    }), (res) => {
       setUsers(res.items);
       setTotal(res.total);
       setRoleCounts(res.roleCounts ?? {});
       setStats(res.stats ?? { todayNew: 0, pending: 0 });
-    } catch {
-      toast('error', '用户列表加载失败');
-    } finally {
-      setLoading(false);
-    }
+    });
   };
 
   useEffect(() => { load(page, roleTab, statusFilter, keyword); }, [roleTab, statusFilter, keyword, page, user.id]);
@@ -411,9 +407,9 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
             <th style={{ width: 84 }} className="num">操作</th>
           </tr></thead>
           <tbody>
-            {users.length === 0 ? (
-              loading ? (
-                <tr><td colSpan={9}><span className="muted t-sm" style={{ display: 'block', padding: '18px 0', textAlign: 'center' }}>加载中…</span></td></tr>
+            {request.failed || users.length === 0 ? (
+              request.failed || request.loading ? (
+                <tr><td colSpan={9}><ListPlaceholder request={request} layout="table" /></td></tr>
               ) : (
                 <tr><td colSpan={9}><div style={{ padding: '8px 0' }}><EmptyState title={statusFilter !== 'all' || keyword ? '没有匹配的用户' : '暂无用户'} detail={statusFilter !== 'all' || keyword ? '调整筛选条件或清空搜索。' : '系统还没有注册用户。'} icon={statusFilter !== 'all' || keyword ? <SearchX /> : <Users />} /></div></td></tr>
               )

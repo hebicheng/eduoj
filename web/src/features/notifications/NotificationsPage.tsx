@@ -1,3 +1,4 @@
+import { Skeleton } from '../../shared/ui/Skeleton';
 import { AppLink } from '../../shared/ui/AppLink';
 import { Bell, CheckCheck, FileText, Megaphone } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -149,8 +150,8 @@ export function NotificationsPage({ user, toast }: { user: User; toast: ToastFn 
       <Card className="card-pad">
         {failed ? (
           <p role="alert">通知加载失败 <Button onClick={refresh}>重试</Button></p>
-        ) : loading ? (
-          <div className="py-24 center muted t-sm">加载中…</div>
+        ) : loading && !items.length ? (
+          <Skeleton layout="list" />
         ) : !items.length ? (
           <EmptyState title="暂无通知" detail={filter === 'unread' ? '没有未读通知。' : '通知会显示在这里：审核结果、作业考试发布、成绩发布、互动消息等。'} icon={<Bell />} />
         ) : (

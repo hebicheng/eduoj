@@ -1,3 +1,6 @@
+import { SkeletonBar } from '../../shared/ui/Skeleton';
+import { useListRequest } from '../../shared/hooks/useListRequest';
+import { ListPlaceholder } from '../../shared/components/ListPlaceholder';
 import { AppLink } from '../../shared/ui/AppLink';
 import {
   BarChart3,
@@ -23,7 +26,7 @@ import {
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
 import type { ContestListItem, User } from '../../shared/types';
-import { EmptyState, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
+import { Button, EmptyState, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
 import { FavoriteButton } from '../../shared/components/FavoriteButton';
 import { FilterSelect } from '../../shared/components/FilterSelect';
 import { contestDuration, formatContestPeriod, formatCountdown } from './utils/contest';
@@ -89,20 +92,29 @@ export function ContestsPage({ user, toast }: { user: User | null; toast: ToastF
     }).catch(() => {});
   }, [user?.id]);
 
+  const filtering = Boolean(keyword) || filter !== 'all' || format !== 'all';
+  const clearFilters = () => {
+    setKeywordInput('');
+    commitKeyword('');
+    setFilter('all');
+    setFormat('all');
+    setPage(1);
+  };
+  const request = useListRequest();
   useEffect(() => {
     const status = filter === 'mine' || filter === 'all' ? ('all' as const) : (filter as 'running' | 'waiting' | 'ended');
-    api.listContests({
+    request.run(() => api.listContests({
       status,
       participated: filter === 'mine' ? true : undefined,
       keyword: keyword || undefined,
       format: format === 'all' ? undefined : (format as 'ACM' | 'OI'),
       pageNo: page,
       pageSize,
-    }).then((result) => {
+    }), (result) => {
       setContests(result.items);
       setTotal(result.total);
       setCounts(result.counts ?? {});
-    }).catch(() => toast('error', '比赛加载失败'));
+    });
   }, [user?.id, filter, keyword, format, page]);
 
   useEffect(() => { setPage(1); }, [filter, keyword, format]);
@@ -120,7 +132,7 @@ export function ContestsPage({ user, toast }: { user: User | null; toast: ToastF
       <div className="page-head">
         <div>
           <h2>比赛</h2>
-          <p>共 {total} 场比赛 · 进行中 {runningCount} · 未开始 {waitingCount}{user ? ` · 已参赛 ${myCount} 场` : ''}</p>
+          <p>{request.loading && !total ? <SkeletonBar width="75%" /> : request.failed ? null : <>共 {total} 场比赛 · 进行中 {runningCount} · 未开始 {waitingCount}{user ? ` · 已参赛 ${myCount} 场` : ''}</>}</p>
         </div>
         <div className="sp" />
         <div className="segmented tab-hscroll">
@@ -167,11 +179,14 @@ export function ContestsPage({ user, toast }: { user: User | null; toast: ToastF
           />
         ))}
       </div>
-      {!pageItems.length ? (
+      {request.failed || (request.loading && !pageItems.length) ? (
+        <ListPlaceholder request={request} layout="list" />
+      ) : !pageItems.length ? (
         <EmptyState
-          title={format !== 'all' || keyword ? '没有符合条件的比赛' : (filter === 'mine' ? '你还没有参加比赛' : '暂无比赛')}
-          detail={format !== 'all' || keyword ? '调整筛选条件或清空搜索。' : '还没有比赛可参加，去首页看看进行中的比赛吧。'}
-          icon={format !== 'all' || keyword ? <SearchX /> : <Trophy />}
+          title={!keyword && format === 'all' && filter === 'mine' ? '你还没有参加比赛' : filtering ? '没有符合条件的比赛' : '暂无比赛'}
+          detail={filtering ? '试试其他关键词或清除筛选条件。' : '新比赛发布后会显示在这里。'}
+          icon={filtering ? <SearchX /> : <Trophy />}
+          action={filtering && <Button className="btn-soft btn-sm" onClick={clearFilters}>清除筛选</Button>}
         />
       ) : null}
 

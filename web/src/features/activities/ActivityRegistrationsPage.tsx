@@ -1,3 +1,5 @@
+import { useListRequest } from '../../shared/hooks/useListRequest';
+import { ListPlaceholder } from '../../shared/components/ListPlaceholder';
 import { AppLink } from '../../shared/ui/AppLink';
 import { ArrowLeft, ChevronDown, ClipboardList, Download, SearchX, Users, CheckCircle2, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -32,7 +34,7 @@ export function ActivityRegistrationsPage({ activityId, user, toast }: { activit
   const [pageSize] = useState(20);
   const { inputValue: keywordInput, commitKeyword, setInputValue: setKeywordInput } = useSearchKeywordState();
   const [keyword, setKeyword] = useState('');
-  const [loading, setLoading] = useState(false);
+  const request = useListRequest();
   const [notFound, setNotFound] = useState(false);
   const [detail, setDetail] = useState<ActivityRegistration | null>(null);
   const [rejectTarget, setRejectTarget] = useState<ActivityRegistration | null>(null);
@@ -53,21 +55,19 @@ export function ActivityRegistrationsPage({ activityId, user, toast }: { activit
       });
   }, [activityId]);
 
-  useEffect(() => {
-    setLoading(true);
-    api.listActivityRegistrations(activityId, {
-      status: status === 'all' ? undefined : status,
-      keyword: keyword || undefined,
-      pageNo: page,
-      pageSize,
-    })
-      .then((res) => { setItems(res.items ?? []); setTotal(res.total ?? 0); setCounts(res.counts ?? {}); })
-      .catch((e) => {
-        if (e instanceof ApiError && isNotFoundError(e)) setNotFound(true);
-        else toast('error', e instanceof ApiError ? e.message : '加载失败');
-      })
-      .finally(() => setLoading(false));
-  }, [activityId, status, keyword, page]);
+  function reload() {
+    request.run(() => api.listActivityRegistrations(activityId, {
+      status: status === 'all' ? undefined : status, keyword: keyword || undefined, pageNo: page, pageSize,
+    }).catch(error => {
+      if (isNotFoundError(error)) setNotFound(true);
+      throw error;
+    }), res => {
+      setItems(res.items ?? []);
+      setTotal(res.total ?? 0);
+      setCounts(res.counts ?? {});
+    });
+  }
+  useEffect(() => { reload(); }, [activityId, status, keyword, page]);
 
   useEffect(() => { setPage(1); }, [status, keyword]);
 
@@ -79,11 +79,7 @@ export function ActivityRegistrationsPage({ activityId, user, toast }: { activit
       toast('success', st === 'approved' ? '已通过' : '已驳回');
       setDetail(null);
       setRejectTarget(null);
-      setLoading(true);
-      api.listActivityRegistrations(activityId, { status: status === 'all' ? undefined : status, keyword: keyword || undefined, pageNo: page, pageSize })
-        .then((res) => { setItems(res.items ?? []); setTotal(res.total ?? 0); setCounts(res.counts ?? {}); })
-        .catch(() => {})
-        .finally(() => setLoading(false));
+      reload();
     } catch (e) { toast('error', e instanceof ApiError ? e.message : '操作失败'); }
   }
 
@@ -150,8 +146,8 @@ export function ActivityRegistrationsPage({ activityId, user, toast }: { activit
             </tr>
           </thead>
           <tbody>
-            {loading ? (
-              <tr><td colSpan={5}><div className="py-24 center muted t-sm">加载中…</div></td></tr>
+            {request.failed || (request.loading && !items.length) ? (
+              <tr><td colSpan={5}><ListPlaceholder request={request} layout="table" /></td></tr>
             ) : items.length === 0 ? (
               <tr><td colSpan={5}><div className="py-24"><EmptyState title={keyword ? '没有符合条件的报名' : '暂无报名记录'} detail={keyword ? '调整筛选条件或清空搜索。' : '还没有人报名该活动。'} icon={keyword ? <SearchX /> : <ClipboardList />} /></div></td></tr>
             ) : items.map((r) => (

@@ -1,3 +1,5 @@
+import { useListRequest } from '../../shared/hooks/useListRequest';
+import { ListPlaceholder } from '../../shared/components/ListPlaceholder';
 import { AppLink } from '../../shared/ui/AppLink';
 import { Archive, BookOpen, GraduationCap, KeyRound, Plus, SearchX, Send, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -31,14 +33,15 @@ export function TeacherCoursesPage({ user, toast }: { user: User; toast: ToastFn
   const { inputValue: keywordInput, keyword, setInputValue: setKeywordInput, commitKeyword } = useSearchKeywordState();
   const [confirm, setConfirm] = useState<{ title: string; detail: string; action: () => void } | null>(null);
 
+  const request = useListRequest();
   const load = () => {
-    api.listCourses({ status: filter, keyword: keyword || undefined, pageNo: page, pageSize }).then((result) => {
+    request.run(() => api.listCourses({ status: filter, keyword: keyword || undefined, pageNo: page, pageSize }), (result) => {
       setCourses(result.items);
       setTotal(result.total);
       setMemberTotal(result.memberTotal ?? 0);
       const c = result.counts ?? {};
       setCounts({ all: c.all ?? result.total, draft: c.draft ?? 0, published: c.published ?? 0, archived: c.archived ?? 0 });
-    }).catch(() => toast('error', '课程加载失败'));
+    });
   };
   useEffect(() => { load(); }, [user, filter, keyword, page]);
 
@@ -101,7 +104,9 @@ export function TeacherCoursesPage({ user, toast }: { user: User; toast: ToastFn
 
       <Card className="card-list-card">
         <CardHeader title="课程列表" icon={<BookOpen style={{ color: 'var(--brand)' }} />} />
-        {visible.length ? (
+        {request.failed || (request.loading && !visible.length) ? (
+          <ListPlaceholder request={request} layout="list" />
+        ) : visible.length ? (
           <div className="card-row-list course-row-list">
             {visible.map((course) => {
               const status = courseStatusMeta(course.status);

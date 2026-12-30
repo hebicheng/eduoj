@@ -1,3 +1,6 @@
+import { SkeletonBar } from '../../shared/ui/Skeleton';
+import { useListRequest } from '../../shared/hooks/useListRequest';
+import { ListPlaceholder } from '../../shared/components/ListPlaceholder';
 import { ArrowLeft, Award, BarChart3, BookOpen, CheckCircle2, ClipboardList, Clock, GraduationCap, KeyRound, NotebookPen, Plus, Search, SearchX, Sparkle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type CourseSuggestion, type MyCourseStats } from '../../shared/api';
@@ -76,26 +79,28 @@ export function CourseListPage({ user, toast }: { user: User; toast: ToastFn }) 
   const { inputValue: keywordInput, keyword, setInputValue: setKeywordInput, commitKeyword } = useSearchKeywordState();
   const [statsMap, setStatsMap] = useState<Record<string, CourseStats>>({});
   // 跨课程聚合统计（GET /api/courses/stats/my）：主页 KPI 用，不随分页/搜索变化
+  const statsRequest = useListRequest();
   const [myStats, setMyStats] = useState<MyCourseStats>(EMPTY_MY_STATS);
   const [joinOpen, setJoinOpen] = useState(false);
   const [code, setCode] = useState('');
 
+  const request = useListRequest();
   const load = () => {
-    api.listCourses({ keyword: keyword || undefined, pageNo: page, pageSize }).then((result) => {
+    request.run(() => api.listCourses({ keyword: keyword || undefined, pageNo: page, pageSize }), (result, isCurrent) => {
       setCourses(result.items);
       setTotal(result.total);
       setStatsMap({}); // 分页/搜索变化后重置，仅聚合当前页
       if (result.items.length) {
         // 批量取统计，避免逐课 N+1
         api.getCourseStatsBatch(result.items.map((course) => course.id))
-          .then(setStatsMap)
+          .then(stats => { if (isCurrent()) setStatsMap(stats); })
           .catch(() => {});
       }
-    }).catch(() => toast('error', '课程加载失败'));
+    });
   };
   useEffect(() => { load(); }, [user, keyword, page]);
   useEffect(() => {
-    api.getMyCourseStats().then(setMyStats).catch(() => {});
+    statsRequest.run(() => api.getMyCourseStats(), setMyStats);
   }, [user]);
 
   const [previewed, setPreviewed] = useState<Course | null>(null);
@@ -141,7 +146,7 @@ export function CourseListPage({ user, toast }: { user: User; toast: ToastFn }) 
   return (
     <div className="my-courses-page">
       <div className="page-head">
-        <div className="copy"><h2>我的课程</h2><p>已加入 {myStats.courseCount} 门课程 · 待完成 {myStats.pendingCount} 项 · 共 {myStats.problemCount} 道题目</p></div>
+        <div className="copy"><h2>我的课程</h2><p>{statsRequest.loading ? <SkeletonBar width={156} /> : statsRequest.failed ? null : <>已加入 {myStats.courseCount} 门课程 · 待完成 {myStats.pendingCount} 项 · 共 {myStats.problemCount} 道题目</>}</p></div>
         <SearchBox
           value={keywordInput}
           onChange={setKeywordInput}
@@ -157,36 +162,42 @@ export function CourseListPage({ user, toast }: { user: User; toast: ToastFn }) 
         </div>
       </div>
 
-      <Greeting user={user} courseCount={myStats.courseCount} pendingTotal={myStats.pendingCount} avgScore={myStats.avgScore} />
+      {statsRequest.loading || statsRequest.failed ? (
+        <ListPlaceholder request={statsRequest} layout="metrics" />
+      ) : <>
+        <Greeting user={user} courseCount={myStats.courseCount} pendingTotal={myStats.pendingCount} avgScore={myStats.avgScore} />
 
-      <div className="metric-grid mt-16">
-        <div className="metric">
-          <div className="label"><BookOpen />已加入</div>
-          <div className="value">{myStats.courseCount}</div>
-          <p className="muted t-sm mt-8">门课程</p>
+        <div className="metric-grid mt-16">
+          <div className="metric">
+            <div className="label"><BookOpen />已加入</div>
+            <div className="value">{myStats.courseCount}</div>
+            <p className="muted t-sm mt-8">门课程</p>
+          </div>
+          <div className="metric">
+            <div className="label"><NotebookPen />待完成</div>
+            <div className="value">{myStats.pendingCount}</div>
+            <p className="muted t-sm mt-8">项作业/考试</p>
+          </div>
+          <div className="metric">
+            <div className="label"><ClipboardList />作业</div>
+            <div className="value">{myStats.homeworkCount}</div>
+            <p className="muted t-sm mt-8">门课程作业</p>
+          </div>
+          <div className="metric">
+            <div className="label"><BarChart3 />考试</div>
+            <div className="value">{myStats.examCount}</div>
+            <p className="muted t-sm mt-8">门课程考试</p>
+          </div>
         </div>
-        <div className="metric">
-          <div className="label"><NotebookPen />待完成</div>
-          <div className="value">{myStats.pendingCount}</div>
-          <p className="muted t-sm mt-8">项作业/考试</p>
-        </div>
-        <div className="metric">
-          <div className="label"><ClipboardList />作业</div>
-          <div className="value">{myStats.homeworkCount}</div>
-          <p className="muted t-sm mt-8">门课程作业</p>
-        </div>
-        <div className="metric">
-          <div className="label"><BarChart3 />考试</div>
-          <div className="value">{myStats.examCount}</div>
-          <p className="muted t-sm mt-8">门课程考试</p>
-        </div>
-      </div>
+      </>}
 
       <div className="mt-16" id="my-courses">
         <Card>
           <CardHeader title="我的课程" icon={<GraduationCap style={{ color: 'var(--brand)' }} />} action={<span className="muted t-sm">{total} 门</span>} />
           <div className="card-bd">
-            {courses.length ? (
+            {request.failed || (request.loading && !courses.length) ? (
+              <ListPlaceholder request={request} layout="cards" />
+            ) : courses.length ? (
               <div className="course-grid">
                 {courses.map((course) => (
                   <CourseCard
