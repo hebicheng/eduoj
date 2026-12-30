@@ -37,11 +37,11 @@ export function normalizeAssignmentDraftPatch(draft: AssignmentDraft): Record<st
   return {
     type: draft.type,
     title: draft.title.trim(),
-    description: draft.description.trim() || undefined,
-    startsAt: draft.startsAt || undefined,
-    endsAt: draft.endsAt || undefined,
+    description: draft.description.trim() || null,
+    startsAt: draft.startsAt || null,
+    endsAt: draft.endsAt || null,
     allowLate: draft.allowLate,
-    maxSubmissions: draft.maxSubmissions ?? undefined,
+    maxSubmissions: draft.maxSubmissions,
     hidden: draft.hidden,
     freeze: {
       hideOwnResult: draft.freezeHideOwnResult,

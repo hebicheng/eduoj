@@ -1,0 +1,17 @@
+**/.env*
+!web/.env.production
+.git
+.workbuddy
+backups
+data
+problems
+**/node_modules
+**/target
+**/dist
+**/data
+**/runtime
+**/*.log
+**/.idea
+**/.claude
+**/__pycache__
+**/*.tsbuildinfo

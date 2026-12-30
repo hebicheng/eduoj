@@ -32,7 +32,7 @@ public class ContestProblemScoreSyncService {
         Integer score = deriveScore(problem);
         jdbcTemplate.update(connection -> {
             var ps = connection.prepareStatement(
-                    "update context_problems set score = ?, updated_at = now() where context_type = 'contest' and problem_id = ?");
+                    "update context_problems set score = ?, updated_at = now() where context_type in ('contest', 'practice') and problem_id = ?");
             if (score == null) ps.setNull(1, Types.INTEGER);
             else ps.setInt(1, score);
             ps.setInt(2, problem.getId());

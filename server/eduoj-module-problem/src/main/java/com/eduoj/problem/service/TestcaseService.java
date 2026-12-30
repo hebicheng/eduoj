@@ -13,6 +13,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayInputStream;
@@ -53,8 +55,8 @@ public class TestcaseService {
     /** 测试数据文件持久目录 */
     private static final Path TESTCASE_DATA_DIR =
             Path.of(System.getProperty("user.home"), ".eduoj", "testcase");
-    /** 单个 ZIP 上限（宽松点，让 oj-judger 那边的 128MB 兜底） */
-    private static final long MAX_ZIP_BYTES = 64L * 1024 * 1024;
+    /** 单个 ZIP 上限（宽松点，让 oj-judger 那边的 256MB 兜底） */
+    private static final long MAX_ZIP_BYTES = 128L * 1024 * 1024;
     /** 单文件上限（防 zip bomb） */
     private static final long MAX_ENTRY_BYTES = 32L * 1024 * 1024;
 
@@ -68,7 +70,7 @@ public class TestcaseService {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "仅支持 .zip 格式的测试数据包");
         }
         if (file.getSize() > MAX_ZIP_BYTES) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED, "ZIP 大小超过 64MB");
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "ZIP 大小超过 128MB");
         }
 
         byte[] zipBytes;
@@ -210,8 +212,11 @@ public class TestcaseService {
         try {
             byte[] mateJson = objectMapper.writeValueAsBytes(e.getMateJson());
             judgerClient.uploadTestcase(id, mateJson, files);
-            e.setSyncedAt(OffsetDateTime.now());
-            testcaseMapper.updateById(e);
+            // 上传期间题目可能换包或修改分值，只确认相同版本的元数据。
+            testcaseMapper.update(null, new LambdaUpdateWrapper<TestcaseEntity>()
+                    .eq(TestcaseEntity::getId, id)
+                    .apply("mate_json = CAST({0} AS jsonb)", new String(mateJson, java.nio.charset.StandardCharsets.UTF_8))
+                    .set(TestcaseEntity::getSyncedAt, OffsetDateTime.now()));
             log.info("testcase {} synced to judger ({} files)", id, files.size());
         } catch (Exception ex) {
             log.warn("sync to judger failed for {}: {} (will retry next submit)", id, ex.getMessage());
@@ -240,13 +245,27 @@ public class TestcaseService {
         return TestcaseView.from(e);
     }
 
-    /**
-     * 更新测试点配置（isSample/score/checker），重新生成 mate.json 并上传 judger。
-     * 文件数据从磁盘临时目录读回（上传时保存的原始文件）。
-     */
-    @SuppressWarnings("unchecked")
+    @Transactional
     public TestcaseView updateConfig(Long userId, boolean canManageAll, String id, Map<String, Object> config) {
-        TestcaseEntity e = testcaseMapper.selectById(id);
+        // 和题目编辑保持先锁题目、再锁测试包的顺序。副本可能是唯一引用且没有 bound_problem_id。
+        var refs = problemMapper.selectList(new LambdaQueryWrapper<ProblemEntity>()
+                .eq(ProblemEntity::getTestcaseId, id).orderByAsc(ProblemEntity::getId).last("FOR UPDATE"));
+        EntryEdit edit = editEntries(userId, canManageAll, id, config);
+        if (edit.changed()) {
+            for (ProblemEntity ref : refs) {
+                problemMapper.update(null, new LambdaUpdateWrapper<ProblemEntity>()
+                        .eq(ProblemEntity::getId, ref.getId()).setSql("testcase_version = testcase_version + 1"));
+                contestProblemScoreSyncService.syncByProblemId(ref.getId());
+            }
+        }
+        return edit.view();
+    }
+
+    record EntryEdit(TestcaseView view, boolean changed) {}
+
+    @SuppressWarnings("unchecked")
+    EntryEdit editEntries(Long userId, boolean canManageAll, String id, Map<String, Object> config) {
+        TestcaseEntity e = lockTestcase(id);
         if (e == null) throw ApiException.notFound("测试数据不存在");
         // 上传者可改；题目管理（超管/管理员）同样可改（与 delete 权限模型一致，供编辑他人题目题面时联动保存）
         if (!canManageAll && (e.getUploadedBy() == null || !e.getUploadedBy().equals(userId))) {
@@ -258,15 +277,26 @@ public class TestcaseService {
 
         // checker 不再写入 mate.json — 它是 problem 级运行时参数，由后端透传判题机
 
+        if (problemMapper.selectCount(new LambdaQueryWrapper<ProblemEntity>()
+                .eq(ProblemEntity::getTestcaseId, id)) > 1) {
+            throw ApiException.conflict("测试数据被多个题目共用，请重新上传后单独调整分值或样例");
+        }
+        var before = objectMapper.valueToTree(mate);
         // 更新 testcases 条目配置（isSample ↔ hidden, score）
         if (config.get("entries") instanceof List<?> entries) {
             List<Map<String, Object>> tcs = (List<Map<String, Object>>) mate.get("testcases");
+            if (tcs == null && !entries.isEmpty()) throw ApiException.conflict("测试点不存在，请重新加载");
             if (tcs != null) {
                 for (Object ent : entries) {
-                    if (!(ent instanceof Map<?, ?> em)) continue;
-                    int idx = ((Number) em.get("index")).intValue();
+                    if (!(ent instanceof Map<?, ?> em) || !(em.get("index") instanceof Integer idx)
+                            || (em.containsKey("isSample") && !(em.get("isSample") instanceof Boolean))
+                            || (em.containsKey("score") && (!(em.get("score") instanceof Integer score) || score < 0))) {
+                        throw new ApiException(ErrorCode.VALIDATION_FAILED, "测试点编号或分值无效");
+                    }
+                    boolean matched = false;
                     for (Map<String, Object> tc : tcs) {
                         if (tc.get("index") instanceof Number n && n.intValue() == idx) {
+                            matched = true;
                             if (em.containsKey("isSample")) {
                                 tc.put("hidden", !Boolean.TRUE.equals(em.get("isSample")));
                             }
@@ -276,10 +306,13 @@ public class TestcaseService {
                             break;
                         }
                     }
+                    if (!matched) throw ApiException.conflict("测试点不存在，请重新加载");
                 }
             }
         }
 
+        if (before.equals(objectMapper.valueToTree(mate))) return new EntryEdit(TestcaseView.from(e), false);
+        e.setSyncedAt(null);
         e.setMateJson(mate);
         e.setCaseCount(((List<?>) mate.getOrDefault("testcases", List.of())).size());
         // updateById 跳过 null 字段——config 变更时我们手动把 synced_at 置 null
@@ -289,28 +322,20 @@ public class TestcaseService {
                 new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<TestcaseEntity>()
                         .eq(TestcaseEntity::getId, id)
                         .set(TestcaseEntity::getSyncedAt, null));
-        if (e.getBoundProblemId() != null) {
-            contestProblemScoreSyncService.syncByProblemId(e.getBoundProblemId());
-        }
-        log.info("testcase config updated id={} entries={}", id, e.getCaseCount());
-        return TestcaseView.from(e);
+        return new EntryEdit(TestcaseView.from(e), true);
     }
 
     /** 删除测试数据：oj-judger + DB。若已绑定，也把 problem.testcase_id 清 null。 */
+    @Transactional
     public boolean delete(Long userId, boolean canManageAll, String id) {
-        TestcaseEntity e = testcaseMapper.selectById(id);
+        TestcaseEntity e = lockTestcase(id);
         if (e == null) return false;
         if (!canManageAll && (e.getUploadedBy() == null || !e.getUploadedBy().equals(userId))) {
             throw ApiException.forbidden("只能删除自己上传的测试数据");
         }
-        // 先解绑对应题目
-        if (e.getBoundProblemId() != null) {
-            ProblemEntity p = problemMapper.selectById(e.getBoundProblemId());
-            if (p != null && id.equals(p.getTestcaseId())) {
-                p.setTestcaseId(null);
-                problemMapper.updateById(p);
-                contestProblemScoreSyncService.syncByProblem(p);
-            }
+        if (problemMapper.selectCount(new LambdaQueryWrapper<ProblemEntity>()
+                .eq(ProblemEntity::getTestcaseId, id)) > 0) {
+            throw ApiException.conflict("测试数据仍被题目引用，请先更换或解绑");
         }
         try {
             judgerClient.deleteTestcase(id);
@@ -377,12 +402,13 @@ public class TestcaseService {
     }
 
     /** 批量清理未使用样例：逐个重查（未绑定或孤儿）再删，防误删刚被绑定的包。 */
+    @Transactional
     public Map<String, Object> cleanup(Long userId, boolean canManageAll, List<String> ids) {
         if (!canManageAll) throw ApiException.forbidden("仅超管可清理测试样例");
         int deleted = 0;
         List<String> skipped = new ArrayList<>();
         for (String id : ids) {
-            TestcaseEntity e = testcaseMapper.selectById(id);
+            TestcaseEntity e = lockTestcase(id);
             if (e == null) continue;
             Long refs = problemMapper.selectCount(new LambdaQueryWrapper<ProblemEntity>()
                     .eq(ProblemEntity::getTestcaseId, id));
@@ -398,11 +424,14 @@ public class TestcaseService {
     /** 题目删除时解绑其测试数据（bound_problem_id 置 null），避免产生指向已删题目的孤儿。 */
     public void unbindProblem(String testcaseId, Integer problemId) {
         if (testcaseId == null || testcaseId.isBlank()) return;
-        TestcaseEntity e = testcaseMapper.selectById(testcaseId);
-        if (e != null && problemId.equals(e.getBoundProblemId())) {
-            e.setBoundProblemId(null);
-            testcaseMapper.updateById(e);
-        }
+        testcaseMapper.update(null, new LambdaUpdateWrapper<TestcaseEntity>()
+                .eq(TestcaseEntity::getId, testcaseId).eq(TestcaseEntity::getBoundProblemId, problemId)
+                .set(TestcaseEntity::getBoundProblemId, null));
+    }
+
+    private TestcaseEntity lockTestcase(String id) {
+        return testcaseMapper.selectOne(new LambdaQueryWrapper<TestcaseEntity>()
+                .eq(TestcaseEntity::getId, id).last("FOR UPDATE"));
     }
 
     public record DownloadZip(String fileName, byte[] bytes) {}
@@ -413,31 +442,27 @@ public class TestcaseService {
      *   - newTcId 非 null：校验存在 + 未被别的题占用；解绑老的 → 绑定新的
      * ProblemService.update() 调用；调用方负责改 problem.testcase_id 字段。
      */
+    @Transactional
     public void bind(Integer problemId, String newTcId, Long userId) {
         ProblemEntity problem = problemMapper.selectById(problemId);
         if (problem == null) throw ApiException.notFound("题目不存在");
         String oldTcId = problem.getTestcaseId();
         if (Objects.equals(oldTcId, newTcId)) return; // no-op
 
-        // 解绑旧 testcase
-        if (oldTcId != null) {
-            TestcaseEntity old = testcaseMapper.selectById(oldTcId);
-            if (old != null && problemId.equals(old.getBoundProblemId())) {
-                old.setBoundProblemId(null);
-                testcaseMapper.updateById(old);
-            }
-        }
+        unbindProblem(oldTcId, problemId);
         if (newTcId == null) return;
-
-        TestcaseEntity nu = testcaseMapper.selectById(newTcId);
+        TestcaseEntity nu = lockTestcase(newTcId);
         if (nu == null) throw ApiException.notFound("测试数据不存在");
+        if (problemMapper.selectCount(new LambdaQueryWrapper<ProblemEntity>()
+                .eq(ProblemEntity::getTestcaseId, newTcId).ne(ProblemEntity::getId, problemId)) > 0) {
+            throw ApiException.conflict("测试数据仍被其他题目引用，请重新上传一份");
+        }
         if (nu.getBoundProblemId() != null && !nu.getBoundProblemId().equals(problemId)) {
             throw new ApiException(ErrorCode.CONFLICT,
                     "该测试数据已绑定题目 " + nu.getBoundProblemId() + "，请重新上传一份");
         }
         nu.setBoundProblemId(problemId);
         testcaseMapper.updateById(nu);
-        contestProblemScoreSyncService.syncByProblemId(problemId);
     }
 
     // ── 内部：ZIP 解析 ──

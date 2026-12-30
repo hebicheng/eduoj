@@ -5,13 +5,9 @@ import com.eduoj.contest.collection.PracticeCollectionEntity;
 import com.eduoj.contest.collection.PracticeCollectionService;
 import com.eduoj.contest.mapper.PracticeCollectionMapper;
 import com.eduoj.contest.entity.ContestEntity;
-import com.eduoj.contest.entity.ContestRegistrationEntity;
 import com.eduoj.contest.mapper.ContestMapper;
-import com.eduoj.contest.mapper.ContestRegistrationMapper;
 import com.eduoj.course.entity.CourseEntity;
-import com.eduoj.course.entity.CourseMemberEntity;
 import com.eduoj.course.mapper.CourseMapper;
-import com.eduoj.course.mapper.CourseMemberMapper;
 import com.eduoj.infra.notification.entity.AnnouncementEntity;
 import com.eduoj.infra.notification.mapper.AnnouncementMapper;
 import com.eduoj.problem.entity.ProblemEntity;
@@ -39,17 +35,15 @@ public class SearchService {
     private final ProblemMapper problemMapper;
     private final ContestMapper contestMapper;
     private final CourseMapper courseMapper;
-    private final CourseMemberMapper courseMemberMapper;
     private final UserMapper userMapper;
     private final AnnouncementMapper announcementMapper;
     private final TagMapper tagMapper;
-    private final ContestRegistrationMapper registrationMapper;
     private final PracticeCollectionMapper collectionMapper;
     private final PracticeCollectionService collectionService;
 
     public Map<String, Object> search(Long userId, boolean canManageAll, String q, int limit) {
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("problems", searchProblems(userId, canManageAll, q, limit));
+        result.put("problems", searchProblems(q, limit));
         result.put("contests", searchContests(userId, canManageAll, q, limit));
         result.put("practices", searchPractices(userId, canManageAll, q, limit));
         result.put("collections", searchCollections(userId, canManageAll, q, limit));
@@ -60,17 +54,13 @@ public class SearchService {
         return result;
     }
 
-    // ── 题目：published；公开可见 或 我创建/拥有（超管全量） ──
-
-    private List<Map<String, Object>> searchProblems(Long userId, boolean canManageAll, String q, int limit) {
+    // 所有角色的搜索链接均指向公开做题页。
+    private List<Map<String, Object>> searchProblems(String q, int limit) {
         LambdaQueryWrapper<ProblemEntity> w = new LambdaQueryWrapper<ProblemEntity>()
+                .eq(ProblemEntity::getKind, "asset")
                 .eq(ProblemEntity::getStatus, "published")
                 .apply("title ILIKE {0}", "%" + q + "%");
-        if (!canManageAll) {
-            w.and(x -> x.eq(ProblemEntity::getVisibility, "public")
-                    .or().eq(ProblemEntity::getCreatorId, userId)
-                    .or().eq(ProblemEntity::getOwnerId, userId));
-        }
+        com.eduoj.problem.service.ProblemService.applyPublicAssetClause(w);
         w.last("limit " + limit);
         List<Map<String, Object>> rows = new ArrayList<>();
         for (ProblemEntity p : problemMapper.selectList(w)) {
@@ -193,21 +183,18 @@ public class SearchService {
     // ── 公告：系统公告 + 我加入课程的 + 我参加比赛的；hidden 不可见 ──
 
     private List<Map<String, Object>> searchAnnouncements(Long userId, String q, int limit) {
-        List<String> myTargets = new ArrayList<>();
-        if (userId != null) {
-            myTargets.addAll(courseMemberMapper.selectList(new LambdaQueryWrapper<CourseMemberEntity>()
-                            .eq(CourseMemberEntity::getUserId, userId))
-                    .stream().map(CourseMemberEntity::getCourseId).map(String::valueOf).distinct().toList());
-            myTargets.addAll(registrationMapper.selectList(new LambdaQueryWrapper<ContestRegistrationEntity>()
-                            .eq(ContestRegistrationEntity::getUserId, userId))
-                    .stream().map(ContestRegistrationEntity::getContestId).distinct().toList());
-        }
-        List<String> targets = myTargets;
         LambdaQueryWrapper<AnnouncementEntity> w = new LambdaQueryWrapper<AnnouncementEntity>()
                 .eq(AnnouncementEntity::getHidden, false)
                 .apply("title ILIKE {0}", "%" + q + "%")
-                .and(x -> x.eq(AnnouncementEntity::getScope, "system")
-                        .or(a -> a.in(AnnouncementEntity::getTargetId, targets.isEmpty() ? List.of("__none__") : targets)))
+                .and(x -> {
+                    x.eq(AnnouncementEntity::getScope, "system");
+                    if (userId != null) {
+                        x.or(a -> a.eq(AnnouncementEntity::getScope, "course")
+                                .exists("SELECT 1 FROM course_members cm WHERE cm.user_id={0} AND cm.course_id::text=announcements.target_id", userId));
+                        x.or(a -> a.eq(AnnouncementEntity::getScope, "contest")
+                                .exists("SELECT 1 FROM contest_registrations cr WHERE cr.user_id={0} AND cr.contest_id=announcements.target_id", userId));
+                    }
+                })
                 .last("limit " + limit);
         List<Map<String, Object>> rows = new ArrayList<>();
         for (AnnouncementEntity e : announcementMapper.selectList(w)) {

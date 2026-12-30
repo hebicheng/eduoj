@@ -222,23 +222,22 @@ public interface UserProblemStateMapper {
                                              @Param("contextType") String contextType,
                                              @Param("contextId") String contextId);
 
-    @Select("""
-            <script>
-            SELECT COUNT(*)
-            FROM submissions
-            WHERE user_id = #{userId}
-              AND problem_id = #{problemId}
-              AND context_type = #{contextType}
-              <choose>
-                <when test="contextId == null">
-                  AND context_id IS NULL
-                </when>
-                <otherwise>
-                  AND context_id = #{contextId}
-                </otherwise>
-              </choose>
-            </script>
-            """)
+    /** 受理和做题页共用。只合并同一课程活动的两种入口，保留尝试次数中的排队提交。 */
+    String COUNT_CONTEXT_SUBMISSIONS = """
+            SELECT COUNT(*) FROM submissions s
+            WHERE s.user_id = #{userId} AND s.problem_id = #{problemId}
+              AND s.contest_run_kind IS DISTINCT FROM 'admin_test'
+              AND ((s.context_type = #{contextType} AND s.context_id IS NOT DISTINCT FROM #{contextId})
+                   OR EXISTS (
+                       SELECT 1 FROM assignments a JOIN contests c ON c.id = a.activity_id AND c.origin = 'course'
+                       WHERE (#{contextType} = 'contest' AND a.activity_id = #{contextId}
+                              AND s.context_type = a.type AND s.context_id = a.id::text)
+                          OR (#{contextType} = a.type AND a.id::text = #{contextId}
+                              AND s.context_type = 'contest' AND s.context_id = a.activity_id)
+                   ))
+            """;
+
+    @Select(COUNT_CONTEXT_SUBMISSIONS)
     int countSubmissionsInContext(@Param("userId") Long userId,
                                   @Param("problemId") Integer problemId,
                                   @Param("contextType") String contextType,

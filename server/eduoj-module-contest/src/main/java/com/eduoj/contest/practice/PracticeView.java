@@ -12,6 +12,8 @@ import java.util.Map;
 public class PracticeView {
 
     private String id;
+    /** 仅在新建活动题的响应中返回，不依赖题单排序。 */
+    private String createdProblemId;
     private String title;
     private String description;
     private String tagline;

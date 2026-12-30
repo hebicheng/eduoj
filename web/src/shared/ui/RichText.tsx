@@ -1,3 +1,4 @@
+import { AppLink } from './AppLink';
 import { useEffect, useState, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -42,9 +43,9 @@ export function RichText({
             if (!allowLinks) return <span>{children}</span>;
             const external = href && /^https?:\/\//.test(href);
             return (
-              <a href={href} target={external ? '_blank' : undefined} rel={external ? 'noreferrer' : undefined} {...props}>
+              <AppLink href={href} target={external ? '_blank' : undefined} rel={external ? 'noreferrer' : undefined} {...props}>
                 {children}
-              </a>
+              </AppLink>
             );
           },
           // 富文本图片：容器内限宽显示（styles .rich-text img），点击弹出原图预览
@@ -60,7 +61,8 @@ export function RichText({
             />
           ),
         }}
-        urlTransform={(url) => {
+        urlTransform={(url, key) => {
+          if (key === 'src' && /^\/new\/uploads\/[a-z0-9/-]+\.(png|jpg|gif|webp)$/i.test(url)) return url;
           if (/^(https?:)?\/\/|#|mailto:/.test(url)) return url;
           return '';
         }}

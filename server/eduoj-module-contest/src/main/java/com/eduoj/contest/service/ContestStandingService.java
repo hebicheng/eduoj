@@ -6,6 +6,7 @@ import com.eduoj.common.error.ApiException;
 import com.eduoj.common.error.ErrorCode;
 import com.eduoj.contest.dto.RollboardView;
 import com.eduoj.contest.dto.StandingView;
+import com.eduoj.contest.engine.StandingCsv;
 import com.eduoj.contest.entity.ContestEntity;
 import com.eduoj.contest.entity.ContestRegistrationEntity;
 import com.eduoj.contest.entity.ContestStandingMetaEntity;
@@ -29,6 +30,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Duration;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -61,22 +64,22 @@ public class ContestStandingService {
     @Transactional
     public StandingView getStandings(Long viewerId, boolean canManageAll, String contestId, boolean includeVirtual) {
         ContestEntity contest = mustContest(contestId);
+        ContestAccessDecision decision = contestPermissionService.decide(viewerId, canManageAll, contest);
+        contestPermissionService.requireContentRead(decision);
+        boolean isManager = decision.manager();
         // 课程活动（origin=course）排行榜门禁由课程侧控制（standings 端点已 guardCourseRead(requireGradesPublished=true)）：
         // 成绩发布（graded）后学生可见。跳过考试资源门禁，否则学生被 403 拦在排行榜外；此处不做任何改动。
         if (!"course".equals(contest.getOrigin())) {
             boolean examMode = Boolean.TRUE.equals(contest.getExamMode());
             // 考试模式特化"封榜 = 不放榜"：封榜期间考生看不到榜单（防最后阶段抄榜）；解封后放行走 live（与正常比赛一致）。
             // 非考试模式保持原样（解封看 live / 封榜看冻结快照）。
-            if (examMode && !canManageAll && ContestAccess.freezeActive(contest)) {
+            if (examMode && !isManager && ContestAccess.freezeActive(contest)) {
                 throw new ApiException(ErrorCode.FORBIDDEN, "考试封榜期间不可查看榜单");
             }
             if (!examMode) {
                 contestExamService.requireCandidateResourceAllowed(viewerId, canManageAll, contestId, "排行榜");
             }
         }
-        ContestAccessDecision decision = contestPermissionService.decide(viewerId, canManageAll, contest);
-        contestPermissionService.requireContentRead(decision);
-        boolean isManager = decision.manager();
         if (!isManager && "waiting".equals(decision.phase())) {
             return StandingView.builder().frozen(false).format(contest.getFormat()).rows(List.of()).problemStats(List.of()).build();
         }
@@ -184,9 +187,16 @@ public class ContestStandingService {
     }
 
     private StandingView buildFrozenBoard(ContestEntity contest, boolean includeVirtual, OffsetDateTime freezeAt) {
+        return buildFrozenBoard(contest, includeVirtual, freezeAt, listSubmissionsForStanding(resolveStandingContextIds(contest)));
+    }
+
+    private StandingView buildFrozenBoard(ContestEntity contest, boolean includeVirtual, OffsetDateTime freezeAt,
+                                          List<SubmissionEntity> submissions) {
+        var byUser = submissions.stream().filter(s -> s.getUserId() != null)
+                .collect(Collectors.groupingBy(SubmissionEntity::getUserId));
         Set<Long> officialUserIds = new HashSet<>();
         Set<Long> virtualUserIds = new HashSet<>();
-        for (SubmissionEntity submission : listContestSubmissions(contest.getId())) {
+        for (SubmissionEntity submission : submissions) {
             if (submission.getUserId() == null) continue;
             if ("official".equals(submission.getContestRunKind()) && isBeforeFreeze(submission, contest, freezeAt)) {
                 officialUserIds.add(submission.getUserId());
@@ -197,11 +207,11 @@ public class ContestStandingService {
         List<ContestStandingRowEntity> rows = new ArrayList<>();
         for (Long userId : officialUserIds) {
             ContestRegistrationEntity virtualReg = findRegistration(contest.getId(), userId, true);
-            rows.add(calculateStandingRow(contest, userId, false, virtualReg, freezeAt));
+            rows.add(calculateStandingRow(contest, userId, false, virtualReg, freezeAt, byUser.get(userId)));
         }
         for (Long userId : virtualUserIds) {
             ContestRegistrationEntity virtualReg = findRegistration(contest.getId(), userId, true);
-            rows.add(calculateStandingRow(contest, userId, true, virtualReg, null));
+            rows.add(calculateStandingRow(contest, userId, true, virtualReg, null, byUser.get(userId)));
         }
         rankSnapshotRows(rows, contest);
         Map<Long, UserEntity> users = loadUsers(rows.stream().map(ContestStandingRowEntity::getUserId).toList());
@@ -271,19 +281,28 @@ public class ContestStandingService {
                     contextId, userId, submissionId, ex.getMessage(), ex);
             throw ex;
         }
-        // T13: 缓存失效移出 DB 事务：缓存失败不影响 DB 提交(缓存滞后由下次失效/兜底自愈)。
-        // 已封榜时只失效 manager 视图(管理员看实时新榜)；冻结快照(frozen key)保持封榜瞬间
-        // 状态不变——该提交必然属于封榜期(附 B.1 pend 语义)，快照无需更新，用户冻结视图不动。
-        // 例外：虚拟提交发生在封榜后的赛后虚拟赛，需额外失效含虚拟的冻结快照变体，否则封榜下
-        // 点「含虚拟」会命中无虚拟行的旧快照（正式 noV 快照保持不动）。
-        try {
+        // 封榜前的提交可能在封榜后才判完或重判，按原始提交时间刷新两种快照。
+        ContestStandingMetaEntity meta = standingMetaMapper.selectById(contextId);
+        OffsetDateTime cutoff = meta != null && Boolean.TRUE.equals(meta.getFrozen()) ? meta.getFreezeAt() : null;
+        afterCommit(() -> {
             contestStandingCache.evictForSubmission(contextId);
-            if (submission != null && "virtual".equals(submission.getContestRunKind())) {
-                evictFrozenIncV(contextId);
+            if (cutoff == null) return;
+            if ("virtual".equals(submission.getContestRunKind())) {
+                contestStandingCache.evictFrozenVariant(contextId, cutoff, true);
+            } else if (isBeforeFreeze(submission, contest, cutoff)) {
+                contestStandingCache.evictFrozen(contextId, cutoff);
             }
-        } catch (Exception ex) {
-            log.warn("cache evict failed contestId={}: {}", contextId, ex.getMessage());
+        });
+    }
+
+    private static void afterCommit(Runnable action) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            action.run();
+            return;
         }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() { action.run(); }
+        });
     }
 
     /**
@@ -309,24 +328,45 @@ public class ContestStandingService {
                     activityId, userId, ex.getMessage(), ex);
             throw ex;
         }
-        try {
+        var meta = standingMetaMapper.selectById(activityId);
+        afterCommit(() -> {
             contestStandingCache.evictForSubmission(activityId);
-        } catch (Exception ex) {
-            log.warn("cache evict failed activityId={}: {}", activityId, ex.getMessage());
-        }
+            if (meta != null && Boolean.TRUE.equals(meta.getFrozen())) {
+                contestStandingCache.evictFrozen(activityId, meta.getFreezeAt());
+            }
+        });
     }
 
     @Transactional
     public StandingView recomputeAll(Long operatorId, boolean canManageAll, String contestId) {
-        ContestEntity contest = mustContest(contestId);
+        ContestEntity contest = lockContest(contestId);
         ensureManage(operatorId, canManageAll, contest);
-        recomputeContest(contest);
-        return getStandings(operatorId, canManageAll, contestId, true);
+        recomputeLocked(contest);
+        // 管理员读本事务重建的排行。提交后才失效缓存，此处不能读取或写入共享缓存。
+        return personalizeLiveBoard(buildLiveBoard(contest, true), operatorId);
+    }
+
+    @Transactional
+    public void prepareCourseGrades(String activityId) {
+        ContestEntity contest = lockContest(activityId);
+        if (!"course".equals(contest.getOrigin()) || "archived".equals(contest.getLifecycleStatus())) {
+            throw ApiException.conflict("课程活动不可结算");
+        }
+        var ids = resolveStandingContextIds(contest);
+        if (ids.size() != 2) throw ApiException.conflict("课程活动与任务的关联异常");
+        var official = filterSubsForStanding(listSubmissionsForStanding(ids), false, null, contest);
+        if (official.stream().anyMatch(s -> isPending(s.getVerdict()))) {
+            throw ApiException.conflict("仍有提交正在判题，暂不能发布成绩");
+        }
+        recomputeLocked(contest);
     }
 
     @Transactional
     public void recomputeContest(ContestEntity contest) {
-        contest = lockContest(contest.getId());
+        recomputeLocked(lockContest(contest.getId()));
+    }
+
+    private void recomputeLocked(ContestEntity contest) {
         String contestId = contest.getId();
         ContestStandingMetaEntity standingMeta = standingMetaMapper.selectById(contestId);
         // 课程活动（origin=course）提交按 assignmentId 落库，全量重放需一并纳入，否则榜单丢数据
@@ -345,10 +385,12 @@ public class ContestStandingService {
         rerank(contestId);
         touchMeta(contestId, "full-replay");
         // 全量重放:live 双方视图都刷；已有 frozen 快照按 freeze_at 失效后由普通用户按需重建。
-        contestStandingCache.evictAll(contestId);
-        if (standingMeta != null && Boolean.TRUE.equals(standingMeta.getFrozen()) && standingMeta.getFreezeAt() != null) {
-            contestStandingCache.evictFrozen(contestId, standingMeta.getFreezeAt());
-        }
+        afterCommit(() -> {
+            contestStandingCache.evictAll(contestId);
+            if (standingMeta != null && Boolean.TRUE.equals(standingMeta.getFrozen())) {
+                contestStandingCache.evictFrozen(contestId, standingMeta.getFreezeAt());
+            }
+        });
     }
 
     /**
@@ -434,7 +476,7 @@ public class ContestStandingService {
                     scoreTimeMs = laterTime(scoreTimeMs, (Number) cell.get("acTimeMs"));
                 }
             } else {
-                cell = computeOiCell(problemSubs, startAt, oiScoring, ref.getWeight());
+                cell = computeOiCell(problemSubs, startAt, oiScoring, ref.getWeight(), ref.getScore());
                 int score = ((Number) cell.getOrDefault("score", 0)).intValue();
                 totalScore += score;
                 if (cell.get("scoreTimeMs") instanceof Number n) {
@@ -475,10 +517,10 @@ public class ContestStandingService {
     }
 
     private ContestStandingRowEntity calculateStandingRow(ContestEntity contest, Long userId, boolean virtual,
-                                                           ContestRegistrationEntity virtualReg, OffsetDateTime cutoff) {
+                                                           ContestRegistrationEntity virtualReg, OffsetDateTime cutoff,
+                                                           List<SubmissionEntity> allSubs) {
         String contestId = contest.getId();
         List<ContextProblemEntity> problems = listProblems(contestId);
-        List<SubmissionEntity> allSubs = listUserContestSubmissions(contestId, userId);
         List<SubmissionEntity> subs = filterSubsForStanding(allSubs, virtual, virtualReg, contest);
         // T10: 封榜快照语义（业界标准）——榜单格仅由封榜前提交计算；
         //   封榜后的提交对榜单零影响（已 AC 保持 AC、已有分数保持分数），不存在 pend 格。
@@ -515,7 +557,7 @@ public class ContestStandingService {
                     scoreTimeMs = laterTime(scoreTimeMs, (Number) cell.get("acTimeMs"));
                 }
             } else {
-                cell = computeOiCell(beforeSubs, startAt, oiScoring, ref.getWeight());
+                cell = computeOiCell(beforeSubs, startAt, oiScoring, ref.getWeight(), ref.getScore());
                 totalScore += ((Number) cell.getOrDefault("score", 0)).intValue();
                 if (cell.get("scoreTimeMs") instanceof Number value) {
                     long time = value.longValue();
@@ -577,7 +619,7 @@ public class ContestStandingService {
     }
 
     private Map<String, Object> computeOiCell(List<SubmissionEntity> subs, OffsetDateTime startAt,
-                                              String oiScoring, Integer weight) {
+                                              String oiScoring, Integer weight, Integer problemScore) {
         List<SubmissionEntity> judged = subs.stream()
                 .filter(s -> !isPending(s.getVerdict()))
                 .sorted(Comparator.comparing(SubmissionEntity::getSubmittedAt, Comparator.nullsLast(Comparator.naturalOrder())))
@@ -598,8 +640,7 @@ public class ContestStandingService {
                     .orElse(judged.get(0));
         }
         int raw = chosen.getScore() == null ? 0 : chosen.getScore();
-        int w = weight == null || weight <= 0 ? 100 : weight;
-        int weighted = (int) Math.round(raw * (w / 100.0));
+        int weighted = OiScore.weighted(raw, weight);
         long scoreTimeMs = 0L;
         if (startAt != null && chosen.getSubmittedAt() != null) {
             scoreTimeMs = Duration.between(startAt, chosen.getSubmittedAt()).toMillis();
@@ -608,7 +649,7 @@ public class ContestStandingService {
         Map<String, Object> cell = new LinkedHashMap<>();
         cell.put("state", "score");
         cell.put("score", weighted);
-        cell.put("fullScore", w);
+        cell.put("fullScore", OiScore.fullScore(problemScore, weight));
         // scoreTimeMs 供服务端行排序使用；rawScore/weight/countedSubmissionId 属内部判题信息，不下发
         cell.put("scoreTimeMs", scoreTimeMs);
         cell.put("time", minutesFromStart(startAt, chosen.getSubmittedAt()));
@@ -691,10 +732,20 @@ public class ContestStandingService {
                 .thenComparing(r -> r.getUserId() == null ? 0L : r.getUserId());
     }
 
+    private record FirstAc(long elapsed, long userId) implements Comparable<FirstAc> {
+        @Override public int compareTo(FirstAc other) {
+            int order = Long.compare(elapsed, other.elapsed);
+            return order != 0 ? order : Long.compare(userId, other.userId);
+        }
+    }
+
+    private static long acMillis(Map<String, Object> cell) {
+        if (cell.get("acTimeMs") instanceof Number n) return n.longValue();
+        return cell.get("time") instanceof Number n ? n.longValue() * 60_000L : Long.MAX_VALUE;
+    }
+
     private void markFirstBlood(List<ContestStandingRowEntity> rankedRows) {
-        // 先清 first 标记
-        Map<String, Long> bestUser = new HashMap<>();
-        Map<String, Integer> bestTime = new HashMap<>();
+        Map<String, FirstAc> best = new HashMap<>();
         for (ContestStandingRowEntity row : rankedRows) {
             Map<String, Object> cells = row.getCellsJson();
             if (cells == null) continue;
@@ -702,12 +753,8 @@ public class ContestStandingService {
                 if (!(e.getValue() instanceof Map<?, ?> raw)) continue;
                 Map<String, Object> cell = castMap(raw);
                 if (!"ac".equals(String.valueOf(cell.get("state")))) continue;
-                int time = ((Number) cell.getOrDefault("time", Integer.MAX_VALUE)).intValue();
-                Integer prev = bestTime.get(e.getKey());
-                if (prev == null || time < prev) {
-                    bestTime.put(e.getKey(), time);
-                    bestUser.put(e.getKey(), row.getUserId());
-                }
+                best.merge(e.getKey(), new FirstAc(acMillis(cell), row.getUserId()),
+                        (a, b) -> a.compareTo(b) <= 0 ? a : b);
             }
         }
         for (ContestStandingRowEntity row : rankedRows) {
@@ -722,7 +769,7 @@ public class ContestStandingService {
                 }
                 Map<String, Object> cell = new LinkedHashMap<>(castMap(raw));
                 boolean first = "ac".equals(String.valueOf(cell.get("state")))
-                        && Objects.equals(bestUser.get(e.getKey()), row.getUserId());
+                        && best.get(e.getKey()).userId() == row.getUserId();
                 if (!Objects.equals(cell.get("first"), first)) {
                     cell.put("first", first);
                     changed = true;
@@ -758,9 +805,8 @@ public class ContestStandingService {
                 attemptCount += 1;
                 if ("ac".equals(state) || ("score".equals(state) && ((Number) cell.getOrDefault("score", 0)).intValue() > 0)) {
                     solvedCount += 1;
-                    int time = ((Number) cell.getOrDefault("time", Integer.MAX_VALUE)).intValue();
-                    if (time < bestTime) {
-                        bestTime = time;
+                    if ("ac".equals(state) && Boolean.TRUE.equals(cell.get("first"))) {
+                        bestTime = ((Number) cell.getOrDefault("time", Integer.MAX_VALUE)).intValue();
                         bestUserId = String.valueOf(row.getUserId());
                     }
                 }
@@ -854,28 +900,21 @@ public class ContestStandingService {
             meta.setUpdatedAt(OffsetDateTime.now());
             standingMetaMapper.updateById(meta);
         }
-        // T12: 封榜瞬间主动预热冻结快照（一次构建写入 Redis，30 天 TTL），
-        // 消除首访 N+1 构建与并发击穿（P1-8）；快照 = 物化表逐格应用 B.1 pend 转换。
-        // 预热失败不阻塞封榜：首访走缓存 miss 路径按需重建。
-        if (frozen && newlyFrozen && meta.getFreezeAt() != null) {
+        // 事务回滚时保留旧快照。持锁构建，提交成功后才发布快照和失效 live 缓存。
+        OffsetDateTime freezeAt = meta.getFreezeAt();
+        if (newlyFrozen && freezeAt != null) {
             try {
                 ContestEntity contest = contestMapper.selectById(contestId);
-                if (contest != null) {
-                    StandingView board = buildFrozenBoard(contest, false, meta.getFreezeAt());
-                    contestStandingCache.putFrozen(contestId, false, meta.getFreezeAt(), board);
-                    log.info("frozen board pre-warmed contestId={} freezeAt={} rows={}",
-                            contestId, meta.getFreezeAt(),
-                            board.getRows() == null ? 0 : board.getRows().size());
-                }
+                StandingView board = buildFrozenBoard(contest, false, freezeAt);
+                afterCommit(() -> contestStandingCache.putFrozen(contestId, false, freezeAt, board));
             } catch (Exception ex) {
                 log.warn("frozen board pre-warm failed contestId={}: {}", contestId, ex.getMessage());
             }
         }
-        if (!frozen) {
-            contestStandingCache.evictFrozen(contestId, previousFreezeAt);
-        }
-        // 封榜/解封:失效全部 live key；封榜期间普通用户改读 frozen key。
-        contestStandingCache.evictAll(contestId);
+        afterCommit(() -> {
+            if (!frozen) contestStandingCache.evictFrozen(contestId, previousFreezeAt);
+            contestStandingCache.evictAll(contestId);
+        });
     }
 
     /**
@@ -900,13 +939,13 @@ public class ContestStandingService {
         }
         OffsetDateTime freezeAt = meta.getFreezeAt();
 
-        // 1) 封榜时刻榜单（仅正式，不含虚拟）：以此作为滚榜初始榜单。
-        // 复用冻结快照缓存（与普通冻结榜同 key 同失效策略），避免每次滚榜全量重放榜单
-        StandingView frozen = contestStandingCache.getFrozen(contestId, false, freezeAt);
-        if (frozen == null) {
-            frozen = buildFrozenBoard(contest, false, freezeAt);
-            contestStandingCache.putFrozen(contestId, false, freezeAt, frozen);
+        // 使用同一次提交查询构造起始榜和揭晓数据，避免缓存与重判后的提交不一致。
+        List<SubmissionEntity> official = filterSubsForStanding(listSubmissionsForStanding(List.of(contestId)),
+                false, null, contest);
+        if (official.stream().anyMatch(s -> isPending(s.getVerdict()))) {
+            throw ApiException.conflict("仍有正式提交正在判题，请判题结束后再滚榜");
         }
+        StandingView frozen = buildFrozenBoard(contest, false, freezeAt, official);
         // 构建 rows 的 userId -> cells 索引，用于确定每个选手每题封榜前状态
         Map<String, Map<String, Object>> frozenCellsByUser = new HashMap<>();
         if (frozen.getRows() != null) {
@@ -922,7 +961,7 @@ public class ContestStandingService {
 
         // 2) 封榜后提交：official 且 submittedAt >= freezeAt（排除虚拟/免计分）
         Map<String, Map<Integer, List<SubmissionEntity>>> byUserProblem = new LinkedHashMap<>();
-        for (SubmissionEntity sub : listContestSubmissions(contest.getId())) {
+        for (SubmissionEntity sub : official) {
             if (sub.getUserId() == null || sub.getProblemId() == null) continue;
             if (!"official".equals(sub.getContestRunKind())) continue;
             OffsetDateTime t = sub.getSubmittedAt();
@@ -962,6 +1001,7 @@ public class ContestStandingService {
                             .submissionId(s.getId())
                             .verdict(s.getVerdict())
                             .submitMinutes(minutesFromStart(startAt, s.getSubmittedAt()))
+                            .submitTimeMs(elapsedMillis(startAt, s.getSubmittedAt()))
                             .build());
                 }
                 if (revealSubs.isEmpty()) continue;
@@ -1035,6 +1075,11 @@ public class ContestStandingService {
                     .build());
         }
 
+        finalRows.sort(Comparator.comparing(StandingView.StandingRowView::getSolved).reversed()
+                .thenComparing(StandingView.StandingRowView::getPenalty)
+                .thenComparing(StandingView.StandingRowView::getScoreTimeMs, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparingLong(row -> Long.parseLong(row.getUserId())));
+        for (int i = 0; i < finalRows.size(); i++) finalRows.get(i).setRank(i + 1);
         return RollboardView.builder()
                 .freezeAt(freezeAt.toString())
                 .startAt(startAt == null ? null : startAt.toString())
@@ -1051,22 +1096,21 @@ public class ContestStandingService {
      * 仅对封榜前无人 AC 的题生效（frozenFirstLabels 之外的题）；封榜前已有一血的题不再标记。
      */
     private static void markRevealFirstBlood(List<RollboardView.RevealGroupView> reveals, Set<String> frozenFirstLabels) {
-        // label -> (earliestAcTime, group, submissionIndex)
-        Map<String, Object[]> best = new HashMap<>();
-        for (RollboardView.RevealGroupView g : reveals) {
-            if (frozenFirstLabels.contains(g.getProblemLabel())) continue;
-            for (int i = 0; i < g.getSubmissions().size(); i++) {
-                RollboardView.RevealSubmissionView s = g.getSubmissions().get(i);
-                if (!isAcVerdict(s.getVerdict())) continue;
-                int time = s.getSubmitMinutes() == null ? Integer.MAX_VALUE : s.getSubmitMinutes();
-                Object[] prev = best.get(g.getProblemLabel());
-                if (prev == null || time < (int) prev[0]) {
-                    best.put(g.getProblemLabel(), new Object[]{time, g, i});
-                }
+        Map<String, FirstAc> best = new HashMap<>();
+        for (var group : reveals) {
+            String label = group.getProblemLabel();
+            if (frozenFirstLabels.contains(label)) continue;
+            for (var sub : group.getSubmissions()) {
+                if (!isAcVerdict(sub.getVerdict())) continue;
+                long ms = sub.getSubmitTimeMs() == null ? sub.getSubmitMinutes() * 60_000L : sub.getSubmitTimeMs();
+                best.merge(label, new FirstAc(ms, Long.parseLong(group.getUserId())),
+                        (a, b) -> a.compareTo(b) <= 0 ? a : b);
+                break;
             }
         }
-        for (Object[] entry : best.values()) {
-            ((RollboardView.RevealGroupView) entry[1]).setFirstBlood(true);
+        for (var group : reveals) {
+            FirstAc first = best.get(group.getProblemLabel());
+            group.setFirstBlood(first != null && first.userId() == Long.parseLong(group.getUserId()));
         }
     }
 
@@ -1118,13 +1162,8 @@ public class ContestStandingService {
         List<String> ids = new ArrayList<>();
         ids.add(contest.getId());
         if ("course".equals(contest.getOrigin())) {
-            try {
-                List<String> assignmentIds = jdbcTemplate.queryForList(
-                        "SELECT id::text FROM assignments WHERE activity_id = ?", String.class, contest.getId());
-                ids.addAll(assignmentIds);
-            } catch (Exception ex) {
-                log.warn("resolve course assignment ids failed activityId={}: {}", contest.getId(), ex.getMessage());
-            }
+            ids.addAll(jdbcTemplate.queryForList(
+                    "SELECT id::text FROM assignments WHERE activity_id = ?", String.class, contest.getId()));
         }
         return ids;
     }
@@ -1134,12 +1173,11 @@ public class ContestStandingService {
         if (contextIds == null || contextIds.isEmpty()) return List.of();
         // 榜单聚合只用状态/时间字段，投影排除 code/testcase_results 等大字段
         return submissionMapper.selectList(Wrappers.lambdaQuery(SubmissionEntity.class)
-.select(SubmissionEntity::getId, SubmissionEntity::getUserId, SubmissionEntity::getProblemId,
+                .select(SubmissionEntity::getId, SubmissionEntity::getUserId, SubmissionEntity::getProblemId,
                 SubmissionEntity::getContestRunKind, SubmissionEntity::getContestScoreEligible,
                 SubmissionEntity::getRejudgeRunKind, SubmissionEntity::getVerdict, SubmissionEntity::getScore,
                 SubmissionEntity::getLate, SubmissionEntity::getSubmittedAt)
-                .in(SubmissionEntity::getContextType, List.of("contest", "homework", "exam"))
-                .in(SubmissionEntity::getContextId, contextIds)
+                .and(q -> SubmissionMapper.matchActivity(q, contextIds))
                 .eq(SubmissionEntity::getContestScoreEligible, true));
     }
 
@@ -1171,16 +1209,7 @@ public class ContestStandingService {
             if (!"official".equals(sub.getContestRunKind())) return false;
             // 正式榜：排除虚拟时间窗内提交，避免污染正式成绩
             if (vs != null && ve != null && t != null && inVirtualWindow) return false;
-            // 再约束正式赛时间窗（有则应用）
-            OffsetDateTime cs = contest.getStartAt();
-            OffsetDateTime ce = contest.getEndAt();
-            if (cs != null && t != null && t.isBefore(cs)) return false;
-            // 课程作业（origin=course 且非考试模式）允许补交：截止后提交仍计分（docs/16），不按活动截止时间剔除；
-            // 考试模式截止后 handler 已拒绝提交，剔除不影响正确性
-            boolean courseHomeworkAllowLate = "course".equals(contest.getOrigin())
-                    && !Boolean.TRUE.equals(contest.getExamMode());
-            if (ce != null && t != null && !t.isBefore(ce) && !courseHomeworkAllowLate) return false;
-            return true;
+            return inOfficialWindow(contest, t);
         }).toList();
     }
 
@@ -1197,39 +1226,28 @@ public class ContestStandingService {
                 .orderByAsc(ContextProblemEntity::getLabel));
     }
 
-    private List<SubmissionEntity> listContestSubmissions(String contestId) {
-        // 投影排除 code/testcase_results 等大字段（同 listSubmissionsForStanding）
-        return submissionMapper.selectList(Wrappers.lambdaQuery(SubmissionEntity.class)
-.select(SubmissionEntity::getId, SubmissionEntity::getUserId, SubmissionEntity::getProblemId,
-                SubmissionEntity::getContestRunKind, SubmissionEntity::getContestScoreEligible,
-                SubmissionEntity::getRejudgeRunKind, SubmissionEntity::getVerdict, SubmissionEntity::getScore,
-                SubmissionEntity::getLate, SubmissionEntity::getSubmittedAt)
-                .eq(SubmissionEntity::getContextType, "contest")
-                .eq(SubmissionEntity::getContextId, contestId)
-                .eq(SubmissionEntity::getContestScoreEligible, true));
-    }
-
     private boolean isBeforeFreeze(SubmissionEntity submission, ContestEntity contest, OffsetDateTime freezeAt) {
         OffsetDateTime submittedAt = submission.getSubmittedAt();
-        if (submittedAt == null || freezeAt == null || !submittedAt.isBefore(freezeAt)) return false;
-        if (contest.getStartAt() != null && submittedAt.isBefore(contest.getStartAt())) return false;
-        return contest.getEndAt() == null || submittedAt.isBefore(contest.getEndAt());
+        return submittedAt != null && freezeAt != null && submittedAt.isBefore(freezeAt)
+                && inOfficialWindow(contest, submittedAt);
     }
 
-    private List<SubmissionEntity> listUserContestSubmissions(String contestId, Long userId) {
-        return listUserContestSubmissions(List.of(contestId), userId);
+    private static boolean inOfficialWindow(ContestEntity contest, OffsetDateTime submittedAt) {
+        if (submittedAt == null) return false;
+        // 作业受理时已按 assignment 校验开放时间和补交资格，旧活动的默认比赛窗口可能与之不同。
+        if ("course".equals(contest.getOrigin()) && !Boolean.TRUE.equals(contest.getExamMode())) return true;
+        return (contest.getStartAt() == null || !submittedAt.isBefore(contest.getStartAt()))
+                && (contest.getEndAt() == null || submittedAt.isBefore(contest.getEndAt()));
     }
 
-    /** 榜单提交查询：比赛(contest+活动id) 或 作业/考试(homework/exam+assignmentId) 都计入 */
     private List<SubmissionEntity> listUserContestSubmissions(List<String> contextIds, Long userId) {
         // 投影排除 code/testcase_results 等大字段（同 listSubmissionsForStanding）
         return submissionMapper.selectList(Wrappers.lambdaQuery(SubmissionEntity.class)
-.select(SubmissionEntity::getId, SubmissionEntity::getUserId, SubmissionEntity::getProblemId,
+                .select(SubmissionEntity::getId, SubmissionEntity::getUserId, SubmissionEntity::getProblemId,
                 SubmissionEntity::getContestRunKind, SubmissionEntity::getContestScoreEligible,
                 SubmissionEntity::getRejudgeRunKind, SubmissionEntity::getVerdict, SubmissionEntity::getScore,
                 SubmissionEntity::getLate, SubmissionEntity::getSubmittedAt)
-                .in(SubmissionEntity::getContextType, List.of("contest", "homework", "exam"))
-                .in(SubmissionEntity::getContextId, contextIds)
+                .and(q -> SubmissionMapper.matchActivity(q, contextIds))
                 .eq(SubmissionEntity::getContestScoreEligible, true)
                 .eq(SubmissionEntity::getUserId, userId)
                 .orderByAsc(SubmissionEntity::getSubmittedAt));
@@ -1247,38 +1265,7 @@ public class ContestStandingService {
         ContestEntity contest = mustContest(contestId);
         ensureExport(operatorId, canManageAll, contest);
         StandingView board = getStandings(operatorId, canManageAll, contestId, includeVirtual);
-        List<ContextProblemEntity> problems = listProblems(contestId);
-        boolean oi = isScoreFormat(contest.getFormat());
-
-        StringBuilder sb = new StringBuilder();
-        sb.append("rank,userId,username,realName,className,virtual,");
-        sb.append(oi ? "totalScore,scoreTimeMs" : "solved,penalty");
-        for (ContextProblemEntity p : problems) {
-            sb.append(',').append(csv(p.getLabel()));
-        }
-        sb.append('\n');
-
-        for (StandingView.StandingRowView row : board.getRows()) {
-            sb.append(row.getRank() == null ? "" : row.getRank()).append(',')
-              .append(csv(row.getUserId())).append(',')
-              .append(csv(row.getUsername())).append(',')
-              .append(csv(row.getRealName())).append(',')
-              .append(csv(row.getClassName())).append(',')
-              .append(row.isVirtual()).append(',');
-            if (oi) {
-                sb.append(row.getTotalScore() == null ? 0 : row.getTotalScore()).append(',')
-                  .append(row.getScoreTimeMs() == null ? "" : row.getScoreTimeMs());
-            } else {
-                sb.append(row.getSolved() == null ? 0 : row.getSolved()).append(',')
-                  .append(row.getPenalty() == null ? 0 : row.getPenalty());
-            }
-            for (ContextProblemEntity p : problems) {
-                Object cell = row.getCells() == null ? null : row.getCells().get(p.getLabel());
-                sb.append(',').append(csv(cellSummary(cell, oi)));
-            }
-            sb.append('\n');
-        }
-        return sb.toString();
+        return StandingCsv.format(board);
     }
 
     /** 若启用赛末自动封榜且到达时间，则封榜并消耗该次自动策略（幂等）。 */
@@ -1329,31 +1316,6 @@ public class ContestStandingService {
             throw new IllegalStateException("封榜状态缺少持久化 freeze_at，拒绝推导新的榜单截断时间");
         }
     }
-
-    private static String cellSummary(Object cell, boolean oi) {
-        if (!(cell instanceof Map<?, ?> raw)) return "";
-        Map<String, Object> map = castMap(raw);
-        String state = String.valueOf(map.getOrDefault("state", ""));
-        if ("ac".equals(state)) {
-            return "AC " + map.getOrDefault("time", "") + (Objects.equals(map.get("wrong"), 0) ? "" : "(+" + map.get("wrong") + ")");
-        }
-        if ("score".equals(state) || oi) {
-            return String.valueOf(map.getOrDefault("score", ""));
-        }
-        if ("wa".equals(state)) return "-" + map.getOrDefault("tries", "");
-        if ("pend".equals(state)) return "PEND";
-        return "";
-    }
-
-    private static String csv(Object raw) {
-        if (raw == null) return "";
-        String value = String.valueOf(raw);
-        if (value.contains(",") || value.contains("\"") || value.contains("\n")) {
-            return "\"" + value.replace("\"", "\"\"") + "\"";
-        }
-        return value;
-    }
-
 
     private static boolean isScoreFormat(String format) {
         return "OI".equalsIgnoreCase(format);

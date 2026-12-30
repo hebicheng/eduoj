@@ -1,3 +1,5 @@
+import { appBase } from '../lib/basePath';
+import { BASE_URL } from '../api/http';
 import { useEffect, useRef, useState } from 'react';
 import { ShieldCheck, ChevronRight, Check } from 'lucide-react';
 
@@ -23,13 +25,13 @@ import { ShieldCheck, ChevronRight, Check } from 'lucide-react';
 
 // 官方库依赖顺序：jquery 必须最先（verify.js 的 IIFE 依赖全局 jQuery），ase 依赖 crypto-js
 const SCRIPTS = [
-  '/captcha/js/jquery.min.js',
-  '/captcha/js/crypto-js.js',
-  '/captcha/js/ase.js',
-  '/captcha/js/verify.js',
+  appBase + '/captcha/js/jquery.min.js',
+  appBase + '/captcha/js/crypto-js.js',
+  appBase + '/captcha/js/ase.js',
+  appBase + '/captcha/js/verify.js',
 ] as const;
 // 先加载官方结构样式，再用主题样式覆盖（覆盖缺失 iconfont 与默认丑样式）
-const CSS_HREFS = ['/captcha/css/verify.css', '/captcha/css/captcha-theme.css'];
+const CSS_HREFS = [appBase + '/captcha/css/verify.css', appBase + '/captcha/css/captcha-theme.css'];
 
 function loadLink(href: string): Promise<void> {
   return new Promise((resolve) => {
@@ -117,7 +119,7 @@ export function SliderCaptcha({ onSuccess, resetKey, className }: SliderCaptchaP
         // 清空旧 DOM，避免重复初始化叠加
         libRef.current.innerHTML = '';
         el.slideVerify({
-          baseUrl: '/api', // verify.js 拼成 /api/captcha/get、/api/captcha/check：与其余后端接口统一挂 /api/ 前缀，
+          baseUrl: BASE_URL + '/api', // verify.js 拼成 /api/captcha/get、/api/captcha/check：与其余后端接口统一挂 /api/ 前缀，
                            // 生产 Nginx 的 location /api/ 反代天然覆盖，无需为验证码单独配代理规则
           mode: 'fixed', // 仅渲染拼图+滑块，弹框由本组件自绘，规避 pop 模式事件冲突
           captchaType: 'blockPuzzle',

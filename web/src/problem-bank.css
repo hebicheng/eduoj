@@ -1,0 +1,39 @@
+.bank-container { container: bank / inline-size; min-width: 0; }
+.bank-container .pset { grid-template-columns: minmax(0, 1fr) 300px; }
+.pset > *, .pset .problem-searchbox, .pset .searchbox input { min-width: 0; }
+.pset .bank-head, .pset .problem-toolbar, .pset .filter-chips { flex-wrap: wrap; }
+.pset .chip { max-width: 100%; }
+.pset .chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bank-link, .bank-status { display: none; }
+.bank-skeleton { padding: 20px; min-height: 180px; color: var(--ink-2); background: repeating-linear-gradient(white 0 48px,var(--border) 48px 49px); }
+@container bank (width < 1060px) {
+  .bank-container .pset { grid-template-columns: minmax(0, 1fr); }
+}
+.pset .problem-table .diff { white-space: nowrap; }
+@container bank (width < 800px) {
+  .pset .bank-head { align-items: stretch; flex-direction: column; gap: 10px; }
+  .pset .bank-head .sp, .pset .problem-toolbar .sp { display: none; }
+  .pset .problem-toolbar { gap: 8px; }
+  .pset .problem-toolbar .problem-searchbox { order: -1; flex: 1 1 100%; width: 100%; }
+  .pset .problem-toolbar .filter-pill, .pset .filter-select-trigger { min-height: 44px; padding-inline: 8px; }
+  .pset .problem-table, .pset .problem-table tbody { display: block; min-width: 0; width: 100%; }
+  .pset .problem-table thead, .pset .problem-table tr > :is(td:nth-child(2),td:nth-child(7)),
+  .pset .problem-table .title, .pset .problem-table .progress, .pset .row-status svg { display: none; }
+  .pset .problem-table tr {
+    display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center;
+    padding: 10px 14px 14px; gap: 4px 10px; border-top: 1px solid var(--border);
+  }
+  .pset .problem-table tr td { padding: 0; border: 0; min-width: 0; height: auto; width: auto; text-align: left; }
+  .pset .problem-table td:nth-child(3) { grid-area: 1 / 1 / 2 / 3; white-space: normal; }
+  .pset .problem-table .row-status { grid-area: 1 / 3; text-align: right; }
+  .pset .problem-table td:nth-child(5) { grid-area: 2 / 1; }
+  .pset .problem-table .tag-cell { grid-area: 2 / 2; }
+  .pset .problem-table .tag-list { justify-content: flex-start; }
+  .pset .problem-table .acc-mini { width: auto; }
+  .pset .problem-table .acc-mini::before { content: '通过率'; color: var(--ink-3); font-size: 12px; }
+  .bank-link { display: flex; align-items: center; min-height: 44px; line-height: 22px; overflow-wrap: anywhere; font-weight: 600; }
+  .bank-status { display: inline; font-size: 13px; color: var(--ink-2); }
+  .row-status:has(.st-ac) .bank-status { color: #0c6844; font-weight: 600; }
+}
+
+.receipt-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; color: var(--brand-ink); background: var(--brand-soft); border-radius: 8px; }

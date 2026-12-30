@@ -87,7 +87,7 @@ export function SubmissionListPanel(props: {
                   <Badge tone={isActiveJudge ? 'pe' : verdictTone(submission.verdict)}>
                     {isActiveJudge ? judgeStatusName(submission.judgeStatus) : submission.verdict}
                   </Badge>
-                  <b>{submission.score ?? '-'} 分</b>
+                  <b>{submission.verdict === 'PENDING' || submission.verdict === 'SUBMITTED' ? '—' : (submission.score ?? '—') + ' 分'}</b>
                   <span className="submission-id">#{submission.id}</span>
                 </div>
                 <div className="submission-time">

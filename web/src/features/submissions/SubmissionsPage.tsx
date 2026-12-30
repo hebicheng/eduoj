@@ -26,8 +26,8 @@ export function SubmissionsPage({ user }: { user: User | null }) {
 
   const title = mode === 'mine' ? '我的提交' : '提交中心';
   const subtitle = mode === 'mine'
-    ? '查看自己的提交记录'
-    : '浏览全站提交记录 · 所有用户可见';
+    ? '查看自己在公开题库的提交记录'
+    : '公开题库提交 · 所有用户可见';
 
   const canRejudgeAny = user != null && hasCapability(user, 'problem.manage.all');
 
@@ -42,7 +42,7 @@ export function SubmissionsPage({ user }: { user: User | null }) {
       await api.rejudgeSubmission(target.id);
       setRejudgeTarget(null);
       // 原地更新: 重置为 queued 状态(不刷新整页)
-      upsertSubmission({ ...target, verdict: 'PENDING', score: 0, judgeStatus: 'queued' });
+      upsertSubmission({ ...target, verdict: 'PENDING', score: undefined, judgeStatus: 'queued' });
       // 异步获取最新状态(如果已终态则更新, blank 题同步完成)
       fetchLatestStatus(target.id);
     } catch {

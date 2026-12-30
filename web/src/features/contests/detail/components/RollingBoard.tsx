@@ -1,3 +1,4 @@
+import { AppLink } from '../../../../shared/ui/AppLink';
 import { ChevronLeft, ChevronRight, Maximize2, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ContestRollboard } from '../../../../shared/types';
@@ -322,7 +323,7 @@ function RollRowView({
           )}
           <div>
             {profileHref(row.userId) ? (
-              <a className="board-player-name" href={profileHref(row.userId)!}>{row.name}</a>
+              <AppLink className="board-player-name" href={profileHref(row.userId)!}>{row.name}</AppLink>
             ) : (
               <b>{row.name}</b>
             )}

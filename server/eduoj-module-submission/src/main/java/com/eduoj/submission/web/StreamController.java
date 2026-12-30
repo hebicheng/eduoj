@@ -70,7 +70,7 @@ public class StreamController {
     public ApiResponse<String> issueRunToken(@AuthenticationPrincipal AuthPrincipal me,
                                              @PathVariable("id") String id) {
         requireAuth(me);
-        // run 没有持久化 run id，客户端发哪个 id 就在 redis 里写 60s 临时 id = 信任客户端的 runId
+        if (!ticketService.ownsRun(me.userId(), id)) throw ApiException.notFound("运行不存在或已过期");
         String ticket = ticketService.issue(me.userId(), id, "run");
         return ApiResponse.ok(ticket);
     }
@@ -99,50 +99,19 @@ public class StreamController {
         long timeoutMs = judgeProperties.getStreamTimeoutSeconds() * 1000L;
         SseEmitter emitter = new SseEmitter(timeoutMs);
 
-        // 如果已注册（老连接还没关），先 take over
-        registry.register(targetId, emitter);
-
-        // 封榜隐藏：提交即返回"已提交"，不等判题机（02 §4.5 不分发语义）
         if ("submit".equals(runKind)) {
             SubmissionEntity submission = submissionMapper.selectById(targetId);
-            if (submission != null && resolveResultHidden(submission)) {
-                registry.pushFinal(targetId, hiddenFinalPayload(submission));
+            if (submission == null) throw ApiException.notFound("提交不存在");
+            if (resolveResultHidden(submission)) {
+                try {
+                    emitter.send(SseEmitter.event().name("final").data(hiddenFinalPayload(submission)));
+                    emitter.complete();
+                } catch (Exception ex) { emitter.completeWithError(ex); }
                 return emitter;
             }
         }
-
-        // keepalive ping（每 25s 发注释帧防代理断开）
-        // ScheduledExecutorService？用 Timer 简单做
-        java.util.concurrent.ScheduledExecutorService scheduler =
-                java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
-        java.util.concurrent.ScheduledFuture<?> keepalive = scheduler.scheduleAtFixedRate(() -> {
-            try {
-                emitter.send(SseEmitter.event().comment("ping"));
-            } catch (Exception ex) {
-                // noop：onTimeout/onError 回调会做注册表清理
-            }
-        }, judgeProperties.getStreamKeepaliveSeconds(),
-           judgeProperties.getStreamKeepaliveSeconds(),
-           java.util.concurrent.TimeUnit.SECONDS);
-
-        emitter.onCompletion(() -> {
-            keepalive.cancel(true);
-            scheduler.shutdownNow();
-        });
-        emitter.onTimeout(() -> {
-            keepalive.cancel(true);
-            scheduler.shutdownNow();
-        });
-        emitter.onError(ex -> {
-            keepalive.cancel(true);
-            scheduler.shutdownNow();
-        });
-
-        if ("run".equals(runKind) && registry.replayCached(targetId, emitter)) {
-            keepalive.cancel(true);
-            scheduler.shutdownNow();
-            return emitter;
-        }
+        registry.register(me.userId(), targetId, emitter);
+        if ("run".equals(runKind)) return emitter;
 
         // catchup：追补 DB 中已有的 testcase（用于 SSE 断线重连）
         if (catchup && "submit".equals(runKind)) {
@@ -158,7 +127,7 @@ public class StreamController {
                         m.put("score", l.getScore());
                         m.put("timeMs", l.getTimeMs());
                         m.put("memoryKb", l.getMemoryKb());
-                        emitter.send(SseEmitter.event().name("testcase").data(m));
+                        registry.catchUp(targetId, emitter, "testcase", m);
                     }
                 }
             } catch (Exception ex) {
@@ -170,9 +139,12 @@ public class StreamController {
         try {
             SubmissionEntity e = submissionMapper.selectById(targetId);
             if (e != null) {
-                registry.pushStatus(targetId, e.getJudgeStatus(),
-                        (int) testcaseResultMapper.selectBySubmission(targetId).stream().count(),
-                        0);
+                if (resolveResultHidden(e)) {
+                    registry.catchUp(targetId, emitter, "final", hiddenFinalPayload(e));
+                    return emitter;
+                }
+                registry.catchUp(targetId, emitter, "status", new SseEmitterRegistry.StatusEvent(
+                        e.getJudgeStatus(), testcaseResultMapper.selectBySubmission(targetId).size(), 0));
                 if ("finished".equals(e.getJudgeStatus()) || "failed".equals(e.getJudgeStatus())) {
                     // 立刻 complete，front-end 退化为 polling getSubmission
                     boolean resultHidden = resolveResultHidden(e);
@@ -184,9 +156,7 @@ public class StreamController {
                     payload.put("compileOutput", e.getCompileOutput());
                     payload.put("testcases", e.getTestcaseResults() != null ? e.getTestcaseResults() : List.of());
                     payload.put("finishedAt", e.getJudgedAt() != null ? e.getJudgedAt().toString() : "");
-                    emitter.send(SseEmitter.event().name("final").data(maskFinalPayload(payload, resultHidden)));
-                    emitter.complete();
-                    registry.unregister(targetId);
+                    registry.catchUp(targetId, emitter, "final", maskFinalPayload(payload, resultHidden));
                 }
             }
         } catch (Exception ex) {
@@ -205,7 +175,7 @@ public class StreamController {
             }
             return;
         }
-        if (ticket == null || ticket.isBlank()) {
+        if (ticket == null || ticket.isBlank() || !ticketService.ownsRun(me.userId(), targetId)) {
             throw ApiException.unauthorized();
         }
     }

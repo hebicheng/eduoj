@@ -1,3 +1,4 @@
+import { AppLink } from '../../shared/ui/AppLink';
 import {
   BarChart3,
   Calendar,
@@ -226,7 +227,7 @@ function ContestHero({ contest }: { contest: ContestListItem }) {
               <DurationText startAt={contest.startAt} endAt={contest.endAt} />
             </>
           )}
-          <a href={`/contests/${contest.id}`} className="btn btn-lg btn-enter"><Play />进入详情</a>
+          <AppLink href={`/contests/${contest.id}`} className="btn btn-lg btn-enter"><Play />进入详情</AppLink>
         </div>
       </div>
     </div>
@@ -283,7 +284,7 @@ function ContestCard({ contest, fmtLabel, toast }: { contest: ContestListItem; f
       <div className="cc-top">
         <div className="cc-title">
           <div>
-            <h4><a href={`/contests/${contest.id}`}>{contest.title}</a></h4>
+            <h4><AppLink href={`/contests/${contest.id}`}>{contest.title}</AppLink></h4>
             <div className="flex items-center gap-8 mt-8">
               <span className={`fmt ${contest.format.toLowerCase()}`}>{fmtLabel} 赛制</span>
               {statusBadge(contest.status)}
@@ -300,10 +301,10 @@ function ContestCard({ contest, fmtLabel, toast }: { contest: ContestListItem; f
       </div>
       <div className="cc-foot">
         {contest.status === 'running'
-          ? <a className="btn btn-sm btn-primary" href={`/contests/${contest.id}`}><Play />进入详情</a>
-          : <a className="btn btn-sm btn-ghost" href={`/contests/${contest.id}`}><Eye />详情</a>}
-        {contest.status === 'ended' ? <a className="btn btn-sm btn-soft" href={`/contests/${contest.id}`}><BarChart3 />查看榜单</a> : null}
-        {contest.access?.canJoinVirtual ? <a className="btn btn-sm btn-ghost" href={`/contests/${contest.id}`}><History />虚拟参赛</a> : null}
+          ? <AppLink className="btn btn-sm btn-primary" href={`/contests/${contest.id}`}><Play />进入详情</AppLink>
+          : <AppLink className="btn btn-sm btn-ghost" href={`/contests/${contest.id}`}><Eye />详情</AppLink>}
+        {contest.status === 'ended' ? <AppLink className="btn btn-sm btn-soft" href={`/contests/${contest.id}`}><BarChart3 />查看榜单</AppLink> : null}
+        {contest.access?.canJoinVirtual ? <AppLink className="btn btn-sm btn-ghost" href={`/contests/${contest.id}`}><History />虚拟参赛</AppLink> : null}
         <span className="sp" />
         <FavoriteButton type="contest" targetId={contest.id} favorited={contest.favorited} toast={toast} />
       </div>

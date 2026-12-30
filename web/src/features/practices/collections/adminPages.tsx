@@ -1,3 +1,4 @@
+import { AppLink } from '../../../shared/ui/AppLink';
 import { ChevronDown, ChevronUp, FolderKanban, Globe, GripVertical, Info, ListPlus, Lock, Plus, Save, SearchX, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../../shared/api';
@@ -503,7 +504,7 @@ function CollectionItemsEditor({
                         </div>
                       </td>
                       <td>
-                        <a className="link-strong" style={{ cursor: 'pointer' }} onClick={(e) => { e.preventDefault(); navigate(`/practices/${p.id}`); }}>{p.title}</a>
+                        <AppLink className="link-strong" style={{ cursor: 'pointer' }} onClick={(e) => { e.preventDefault(); navigate(`/practices/${p.id}`); }}>{p.title}</AppLink>
                         {p.tagline ? <div className="muted t-xs">{p.tagline}</div> : null}
                       </td>
                       <td>{p.problemCount ?? 0}</td>

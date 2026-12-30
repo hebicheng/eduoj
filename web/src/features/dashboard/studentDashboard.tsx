@@ -1,3 +1,4 @@
+import { AppLink } from '../../shared/ui/AppLink';
 import {
   AlignLeft,
   Award,
@@ -281,7 +282,7 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
           <p><Flame />{todayLabel} · 你已连续打卡 {stats.currentStreak} 天</p>
         </div>
         <div className="sp" />
-        <a href="/problems" className="btn btn-primary"><Play />开始刷题</a>
+        <AppLink href="/problems" className="btn btn-primary"><Play />开始刷题</AppLink>
       </div>
 
       <div className="grid grid-3">
@@ -305,7 +306,7 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
                   <small>{task.meta}</small>
                 </div>
                 <Badge tone={task.badgeTone}>{task.badge}</Badge>
-                <a className="btn btn-sm btn-primary" href={task.href}>{task.badge === '未开始' ? '查看' : '继续'}</a>
+                <AppLink className="btn btn-sm btn-primary" href={task.href}>{task.badge === '未开始' ? '查看' : '继续'}</AppLink>
               </div>
             ))}
             {todoItems.length > TODO_PAGE_SIZE ? (
@@ -333,7 +334,7 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
                   <span>{diffName(dailyProblem.difficulty ?? 'mid')}</span>
                   {(dailyProblem.tags ?? []).slice(0, 2).map((tag) => <span key={tag}>{tag}</span>)}
                 </div>
-                <a href={`/problems/${problemCanonicalId(dailyProblem)}`} className="btn btn-white"><Play />去挑战</a>
+                <AppLink href={`/problems/${problemCanonicalId(dailyProblem)}`} className="btn btn-white"><Play />去挑战</AppLink>
               </>
             ) : (
               <EmptyState title="今日暂无推荐" detail="每日一题稍后更新，可以先做推荐练习。" />
@@ -424,14 +425,14 @@ function RecommendedProblem({ problem }: { problem: UserRecommendedProblem }) {
     <div className="rec-row">
       <span className={`ddot ${difficulty}`} />
       <div className="t">
-        <a href={`/problems/${problemId}`}>{problem.title}</a>
+        <AppLink href={`/problems/${problemId}`}>{problem.title}</AppLink>
         <div className="m">
           <span className={`diff ${difficulty}`}>{diffName(difficulty)}</span>
           <span className="tag kp">{tag}</span>
           <span className="muted t-xs tabnum">正确率 {problem.acceptance ?? 0}%</span>
         </div>
       </div>
-      <a href={`/problems/${problemId}`} className="btn btn-sm btn-ghost btn-icon"><ChevronRight /></a>
+      <AppLink href={`/problems/${problemId}`} className="btn btn-sm btn-ghost btn-icon"><ChevronRight /></AppLink>
     </div>
   );
 }

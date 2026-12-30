@@ -1,0 +1,90 @@
+version: '2.1'
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    env_file: ./runtime/db.env
+    volumes:
+      - pg:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -U, eduoj, -d, eduoj, -h, 127.0.0.1]
+      interval: 5s
+      retries: 30
+  cache:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: [redis-server, --appendonly, 'yes']
+    volumes:
+      - cache:/data
+  mq:
+    image: rabbitmq:4.1-alpine
+    hostname: eduojnew-mq
+    restart: unless-stopped
+    env_file: ./runtime/mq.env
+    volumes:
+      - mq:/var/lib/rabbitmq
+    healthcheck:
+      test: [CMD, rabbitmq-diagnostics, -q, check_running]
+      interval: 10s
+      retries: 30
+  judger:
+    build: ../../judger
+    restart: unless-stopped
+    privileged: true
+    env_file: ./runtime/judger.env
+    environment:
+      JUDGER_PARALLELISM: '2'
+      JUDGER_CGROUP_PREFIX: eduojnew
+    volumes:
+      - judge:/judge-testcase
+    networks: [judge]
+  api:
+    build:
+      context: ../..
+      dockerfile: deploy/new/api.Dockerfile
+    restart: unless-stopped
+    env_file: ./runtime/api.env
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      STORAGE_PROVIDER: local
+      STORAGE_UPLOADS_DIR: /data/uploads
+      STORAGE_UPLOADS_URL: https://acm.sicnu.edu.cn/new/uploads
+      STORAGE_FEEDBACK_DIR: /data/feedback
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/eduoj?stringtype=unspecified
+      SPRING_DATASOURCE_USERNAME: eduoj
+      SPRING_DATA_REDIS_HOST: cache
+      SPRING_RABBITMQ_HOST: mq
+      SPRING_RABBITMQ_USERNAME: eduoj
+      EDUOJ_JUDGER_ENDPOINT: http://judger:5090
+      EDUOJ_JUDGE_ENDPOINT: http://judger:5050
+      EDUOJ_JUDGE_SUBMIT_CONCURRENCY: '2'
+      EDUOJ_JUDGE_SUBMIT_MAX: '2'
+      EDUOJ_JUDGE_RUN_CONCURRENCY: '2'
+      EDUOJ_JUDGE_RUN_MAX: '2'
+    volumes:
+      - ./data/uploads:/data/uploads
+      - ./data/feedback:/data/feedback
+      - ./runtime/testcase:/home/eduoj/.eduoj/testcase
+    networks: [default, judge]
+    depends_on:
+      db: {condition: service_healthy}
+      mq: {condition: service_healthy}
+      cache: {condition: service_started}
+      judger: {condition: service_started}
+  web:
+    build:
+      context: ../..
+      dockerfile: deploy/new/web.Dockerfile
+    restart: unless-stopped
+    volumes:
+      - ./data/uploads:/usr/share/nginx/html/new/uploads:ro
+    ports: ['127.0.0.1:18190:80']
+    depends_on: [api]
+networks:
+  judge:
+    internal: true
+volumes:
+  pg: {}
+  cache: {}
+  mq: {}
+  judge: {}

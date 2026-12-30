@@ -19,3 +19,6 @@ import 'monaco-editor/esm/vs/basic-languages/python/python.contribution.js';
 };
 
 loader.config({ monaco });
+
+// 动态导入这个入口时，本地语言和 worker 已在编辑器挂载前配置好。
+export { default as Editor } from '@monaco-editor/react';

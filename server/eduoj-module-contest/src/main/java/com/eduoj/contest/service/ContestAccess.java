@@ -23,6 +23,11 @@ import java.util.Objects;
 public final class ContestAccess {
     private ContestAccess() {}
 
+    public static boolean problemDiscussionEnabled(ContestEntity contest) {
+        return !Boolean.TRUE.equals(contest.getExamMode()) && ContestCompetitiveConfig.interactionEnabled(
+                contest, "problemDiscussionEnabled", "course".equals(contest.getOrigin()));
+    }
+
     /**
      * 比赛衍生相位(统一真相源): waiting / running / ended / archived。
      * v2: draft → waiting;兼容存量 draft 数据。

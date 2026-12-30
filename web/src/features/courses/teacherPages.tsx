@@ -1,3 +1,4 @@
+import { AppLink } from '../../shared/ui/AppLink';
 import { Archive, BookOpen, GraduationCap, KeyRound, Plus, SearchX, Send, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
@@ -110,7 +111,7 @@ export function TeacherCoursesPage({ user, toast }: { user: User; toast: ToastFn
                   <CourseThumb course={course} />
                   <div className="card-row-main">
                     <div className="card-row-title">
-                      <a className="title" href={`/teacher/courses/${course.id}/edit`}>{course.name}</a>
+                      <AppLink className="title" href={`/teacher/courses/${course.id}/edit`}>{course.name}</AppLink>
                       <Badge tone={visibility.tone}>{visibility.label}</Badge>
                     </div>
                     <div className="card-row-meta">
@@ -129,7 +130,7 @@ export function TeacherCoursesPage({ user, toast }: { user: User; toast: ToastFn
                         <Button className="btn-icon btn-sm btn-ghost" icon={<Archive />} title="归档"
                           onClick={() => setConfirm({ title: '归档课程', detail: '归档后课程进入只读状态，学生仍可查看但不可加入。', action: async () => { await api.archiveCourse(course.id); toast('success', '课程已归档'); load(); } })} />
                       ) : null}
-                      <a className="btn btn-sm btn-ghost" href={`/teacher/courses/${course.id}/edit`}>管理</a>
+                      <AppLink className="btn btn-sm btn-ghost" href={`/teacher/courses/${course.id}/edit`}>管理</AppLink>
                     </div>
                   </div>
                 </div>

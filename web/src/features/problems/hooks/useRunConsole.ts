@@ -20,7 +20,7 @@ export function useRunConsole(
   language: string,
   getCode: () => string,
   toast: ToastFn,
-  opts?: { onSetConsoleTab?: (tab: 'result' | 'cases') => void; solveMode?: ProblemMode; contextId?: string },
+  opts?: { userId?: string; onSetConsoleTab?: (tab: 'result' | 'cases') => void; solveMode?: ProblemMode; contextId?: string },
 ) {
   const [lastRun, setLastRun] = useState<RunResult | null>(null);
   const [runningSample, setRunningSample] = useState(false);
@@ -35,6 +35,9 @@ export function useRunConsole(
 
   // 当前 stream 对应的 run id（null 表示无激活流）
   const [runTargetId, setRunTargetId] = useState<string | null>(null);
+  const [ticket, setTicket] = useState<string>();
+  const [expired, setExpired] = useState(false);
+  const generation = useRef(0);
   const streamFinalizedFor = useRef<string | null>(null);
 
   // 切题：清空运行结果与流，避免旧题控制台残留
@@ -46,29 +49,35 @@ export function useRunConsole(
     setConsoleTabState('cases');
     setRunTargetId(null);
     streamFinalizedFor.current = null;
-  }, [problem?.id]);
+    setExpired(false);
+    return () => { generation.current++; };
+  }, [problem?.id, opts?.solveMode, opts?.contextId, opts?.userId]);
 
   const runView = useJudgeStreamView({
     targetId: runTargetId ?? '',
     kind: 'run',
+    initialTicket: ticket,
     enabled: !!runTargetId,
   });
+
+  useEffect(() => {
+    if (!runTargetId || runView.hasFinal) return;
+    const expire = () => {
+      setExpired(true);
+      setRunTargetId(null);
+      setRunningSample(false);
+      setRunVerdict('idle');
+    };
+    if (runView.fatalError) { expire(); return; }
+    const timer = window.setTimeout(expire, 60000);
+    return () => window.clearTimeout(timer);
+  }, [runTargetId, runView.hasFinal, runView.fatalError, runView.done, runView.testcaseEvents]);
 
   // 累积 SSE testcase 事件 → 构造一个假 RunResult（在 stream 到达 final 前给 UI 渲染）
   const streamingResult = useMemo<RunResult | null>(() => {
     if (!runTargetId) return null;
-    const received: TestcaseResult[] = runView.testcaseEvents.map((tc) => ({
-      tcIndex: tc.tcIndex,
-      verdict: tc.verdict,
-      score: tc.score,
-      timeMs: tc.timeMs,
-      memoryKb: tc.memoryKb,
-      isSample: tc.isSample,
-      input: tc.input,
-      expected: tc.expected,
-      output: tc.output,
-      error: tc.error,
-    }));
+    const received: TestcaseResult[] = runView.finalEvent?.testcases?.length
+      ? runView.finalEvent.testcases : runView.testcaseEvents;
     const seedCases = problem ? visibleSampleCases(problem) : [];
     const cases = mergeCasePlaceholders(runView.total || seedCases.length || received.length, received, seedCases);
     const verdict: RunResult['verdict'] = runView.finalEvent
@@ -93,6 +102,8 @@ export function useRunConsole(
       toast('error', '请先输入代码');
       return;
     }
+    const seq = ++generation.current;
+    setExpired(false);
     setRunningSample(true);
     setRunVerdict('running');
     setConsoleOpen(true);
@@ -103,11 +114,14 @@ export function useRunConsole(
     let streamingStarted = false;
     try {
       const result = await api.runCode(problem.id, toJudgerKey(language), currentCode, opts?.solveMode, opts?.contextId);
-      if ('streamToken' in result && 'streamEndpoint' in result) {
+      if (generation.current !== seq) return;
+      if ('targetId' in result || 'streamEndpoint' in result) {
         // AckView：后端异步路径，设置 runTargetId 触发 SSE 订阅
         const ack = result as AckView;
+        if (!ack.targetId && !ack.runId) throw new Error('缺少运行编号');
+        setTicket(ack.streamToken);
         streamingStarted = true;
-        setRunTargetId(ack.targetId ?? null);
+        setRunTargetId(ack.targetId ?? ack.runId ?? null);
         setActiveCase(1);
         return;
       }
@@ -117,12 +131,13 @@ export function useRunConsole(
       setActiveCase(rr.testcaseResults?.[0]?.tcIndex ?? 1);
       setRunVerdict(rr.verdict === 'AC' ? 'passed' : 'failed');
     } catch (error) {
+      if (generation.current !== seq) return;
       setRunVerdict('failed');
       toast('error', error instanceof Error ? error.message : '运行失败');
     } finally {
-      if (!streamingStarted) setRunningSample(false);
+      if (!streamingStarted && generation.current === seq) setRunningSample(false);
     }
-  }, [problem, language, getCode, toast]);
+  }, [problem, language, getCode, toast, opts?.solveMode, opts?.contextId, setConsoleTab]);
 
   // SSE 流 final 到达 → 固化 streamingResult 到 lastRun 并清理 targetId
   useEffect(() => {
@@ -166,6 +181,7 @@ export function useRunConsole(
     consoleCases,
     activeConsoleCase,
     sampleCases,
+    expired,
     subView: runView,
   };
 }

@@ -1,3 +1,4 @@
+import { AppLink } from '../../shared/ui/AppLink';
 import { ArrowLeft, Braces, CheckCircle2, Eye, EyeOff, KeyRound, Loader2, Lock, Mail, ShieldAlert, User, UserPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
@@ -16,7 +17,7 @@ function AuthShell({ children }: { children: React.ReactNode }) {
     <div className="login-page">
       <div className="login-card">
         <section className="login-intro">
-          <a
+          <AppLink
             className="brand"
             href="/"
             onClick={(e) => { e.preventDefault(); navigate('/'); }}
@@ -25,7 +26,7 @@ function AuthShell({ children }: { children: React.ReactNode }) {
             {siteInfo === undefined ? <span className="brand-skeleton" aria-hidden /> : (
               <span className="name">{brandParts.accent ? <><span>{brandParts.prefix}</span><span>{brandParts.accent}</span></> : brandParts.prefix}</span>
             )}
-          </a>
+          </AppLink>
           <h1>{siteInfo?.subtitle?.trim() || '在线评测与教学一体化平台'}</h1>
           <p>从公开刷题、课程作业、比赛训练到教学统计，统一账号和统一权限边界。</p>
         </section>
@@ -81,7 +82,7 @@ export function ForgotPasswordPage({ toast }: { toast: ToastFn }) {
           <div className="flex items-center gap-10 mt-12">
             <Lock size={14} style={{ color: 'var(--ink-3)' }} />
             <span className="muted t-sm">记得密码了？</span>
-            <a className="t-sm" href="/login" style={{ color: 'var(--brand-ink)' }}><ArrowLeft size={14} /> 返回登录</a>
+            <AppLink className="t-sm" href="/login" style={{ color: 'var(--brand-ink)' }}><ArrowLeft size={14} /> 返回登录</AppLink>
           </div>
         </>
       )}
@@ -166,7 +167,7 @@ export function ResetPasswordPage({ token, toast }: { token: string; toast: Toas
             onClick={submit}>{busy ? '提交中' : '重置密码'}</Button>
           <div className="flex items-center gap-10 mt-12">
             <Lock size={14} style={{ color: 'var(--ink-3)' }} />
-            <a className="t-sm" href="/login" style={{ color: 'var(--brand-ink)' }}><ArrowLeft size={14} /> 返回登录</a>
+            <AppLink className="t-sm" href="/login" style={{ color: 'var(--brand-ink)' }}><ArrowLeft size={14} /> 返回登录</AppLink>
           </div>
         </>
       )}
@@ -270,7 +271,7 @@ export function RegisterPage({ openRegister, toast }: { openRegister: boolean; t
       <div className="flex items-center gap-10 mt-12">
         <Lock size={14} style={{ color: 'var(--ink-3)' }} />
         <span className="muted t-sm">已有账号？</span>
-        <a className="t-sm" href="/login" style={{ color: 'var(--brand-ink)' }}>返回登录</a>
+        <AppLink className="t-sm" href="/login" style={{ color: 'var(--brand-ink)' }}>返回登录</AppLink>
       </div>
     </AuthShell>
   );

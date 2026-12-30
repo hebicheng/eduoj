@@ -1,5 +1,9 @@
 package com.eduoj.submission.mq;
 
+import com.eduoj.submission.entity.JudgeTaskEntity;
+import com.eduoj.submission.config.AmqpConfig;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
@@ -20,7 +24,8 @@ public record JudgeMessage(
         @JsonProperty("enqueuedAt") OffsetDateTime enqueuedAt,
         @JsonProperty("problemId") Integer problemId,
         @JsonProperty("language") String language,
-        @JsonProperty("code") String code
+        @JsonProperty("code") String code,
+        @JsonProperty("generation") Long generation
 ) {
     public static final String PROTOCOL = "judge.v1";
     public static final String KIND_SUBMIT = "submit";
@@ -29,14 +34,21 @@ public record JudgeMessage(
     @JsonCreator
     public JudgeMessage { }
 
-    public static JudgeMessage submit(String submissionId, int testcaseVersion, int priority, OffsetDateTime now) {
-        return new JudgeMessage(PROTOCOL, submissionId, KIND_SUBMIT, testcaseVersion, priority, now,
-                null, null, null);
+    public static JudgeMessage submit(JudgeTaskEntity task) {
+        return new JudgeMessage(PROTOCOL, task.getSubmissionId(), KIND_SUBMIT, task.getTestcaseVersion(),
+                task.getPriority(), task.getEnqueuedAt(), null, null, null, task.getGeneration());
+    }
+
+    public void publish(RabbitTemplate template, CorrelationData correlation) {
+        template.convertAndSend(AmqpConfig.EXCHANGE, AmqpConfig.SUBMIT_ROUTING_KEY, this, message -> {
+            message.getMessageProperties().setPriority(4 - Math.clamp(priority, 0, 3));
+            return message;
+        }, correlation);
     }
 
     public static JudgeMessage run(String runId, int testcaseVersion, OffsetDateTime now,
                                    Integer problemId, String language, String code) {
         return new JudgeMessage(PROTOCOL, runId, KIND_RUN, testcaseVersion, 1, now,
-                problemId, language, code);
+                problemId, language, code, 0L);
     }
 }

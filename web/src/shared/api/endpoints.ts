@@ -35,7 +35,7 @@ type ProblemPatch = Partial<Pick<Problem,
 type ProblemQuery = { owner?: 'mine' | 'all'; manageScope?: 'teacher' | 'admin'; status?: string; type?: string; search?: string; difficulty?: string; tag?: string; source?: string; assetScope?: 'personal' | 'public'; practiceMode?: 'acm' | 'oi'; contextType?: 'contest' | 'course' };
 type ProblemPageQuery = ProblemQuery & { pageNo?: number; pageSize?: number };
 type ProblemCreatePayload = Partial<Problem> & { manageScope?: 'teacher' | 'admin' };
-type SubmissionFilter = { contextType?: Submission['contextType']; contextId?: string; problemId?: string; verdict?: string; userId?: string; pageNo?: number; pageSize?: number };
+type SubmissionFilter = { ids?: string; contextType?: Submission['contextType']; contextId?: string; problemId?: string; verdict?: string; userId?: string; pageNo?: number; pageSize?: number };
 
 /** 统一分页结果（docs/19：比赛/课程列表服务端分页，业界标准 items+total；
  *  counts/memberTotal 为课程/比赛列表附加的管理端统计字段） */
@@ -179,17 +179,18 @@ export type ContestListQuery = {
 // 不再需要调用方传入 user —— 谁能看到什么、谁能操作什么，由后端根据 token 判断。
 export const api = {
   listProblems: (query: ProblemQuery = {}) => http.get<Problem[]>('/api/problems', query),
-  listProblemsPage: (query: ProblemPageQuery = {}) =>
-    http.getEnvelope<Problem[], ProblemListMeta>('/api/problems', query),
-  getProblemBankProgress: () => http.get<ProblemBankProgress>('/api/problems/my-progress'),
+  listProblemsPage: (query: ProblemPageQuery = {}, signal?: AbortSignal) =>
+    http.getEnvelope<Problem[], ProblemListMeta>('/api/problems', query, signal),
+  getProblemBankProgress: (signal?: AbortSignal) => http.get<ProblemBankProgress>('/api/problems/my-progress', undefined, signal),
   getRandomProblem: (mode?: 'unsolved') => http.get<Problem | null>('/api/problems/random', mode ? { mode } : undefined),
   getProblem: (id: string) => http.get<Problem>(`/api/problems/${normalizeProblemIdLike(id)}`),
   /** 做题页统一响应：题目快照 + 策略 + 状态 + 导航 */
   getProblemSolve: (id: string, contextType?: string, contextId?: string) =>
     http.get<ProblemSolveEnvelope>(`/api/problems/${normalizeProblemIdLike(id)}/solve`, contextType ? { contextType, contextId } : undefined),
   /** 草稿保存(FR-P0232): 防抖 2–3s 调用,按场景区分,不产生提交记录 */
-  saveProblemDraft: (id: string, body: { contextType?: string; contextId?: string; language: string; code: string }) =>
-    http.patch<void>(`/api/problems/${normalizeProblemIdLike(id)}/draft`, body),
+  saveProblemDraft: (id: string, body: { expectedUserId: string; contextType?: string; contextId?: string; language: string; code: string }, leaving = false) =>
+    http.patch<void>(`/api/problems/${normalizeProblemIdLike(id)}/draft`, body,
+      leaving && new Blob([JSON.stringify(body)]).size < 65536),
   createProblem: (payload: ProblemCreatePayload) => http.post<Problem>('/api/problems', payload),
   updateProblem: (id: string, patch: ProblemPatch) => http.patch<Problem>(`/api/problems/${normalizeProblemIdLike(id)}`, patch),
   /** 比赛/课程题复制到我的题库（context → asset）；manageScope 决定归属域 */
@@ -286,13 +287,13 @@ export const api = {
     http.post<AckView | RunResult>('/api/submissions/run', { problemId: normalizeProblemIdLike(problemId), language, code, contextType, contextId }),
   // 填空题走同一入口,以 `answer` 字段承载用户填的答案;后端按题目 type 走字符串比对分支
   // 202 + AckView(streamToken) when eduoj.judge.async=true and program/function; otherwise SubmissionView
-  submit: (problemId: string, contextType: Submission['contextType'] = 'public', contextId?: string, language?: string, code?: string, answer?: string) =>
-    http.post<AckView | Submission>('/api/submissions', { problemId: normalizeProblemIdLike(problemId), contextType, contextId, language, code, answer }),
-  listSubmissions: (filter: SubmissionFilter = {}) =>
-    http.getEnvelope<Submission[]>('/api/submissions', filter),
+  submit: (problemId: string, contextType: Submission['contextType'] = 'public', contextId?: string, language?: string, code?: string, answer?: string, requestId?: string) =>
+    http.post<AckView | Submission>('/api/submissions', { problemId: normalizeProblemIdLike(problemId), contextType, contextId, language, code, answer, requestId }),
+  listSubmissions: (filter: SubmissionFilter = {}, signal?: AbortSignal) =>
+    http.getEnvelope<Submission[]>('/api/submissions', filter, signal),
   getSubmissionSummary: (scope: 'all' | 'public' | 'contest' | 'homework' = 'public', userId?: string) =>
     http.get<SubmissionSummary>('/api/submissions/summary', { scope, userId }),
-  getSubmission: (id: string) => http.get<Submission>(`/api/submissions/${id}`),
+  getSubmission: (id: string, signal?: AbortSignal) => http.get<Submission>(`/api/submissions/${id}`, undefined, signal),
   getSubmissionCode: (id: string) => http.get<string>(`/api/submissions/${id}/code`),
   // 重判
   previewRejudge: (id: string) => http.get<import('../types').RejudgePreview>(`/api/submissions/${id}/rejudge/preview`),
@@ -322,8 +323,8 @@ export const api = {
   importContestProblemFromAsset: (contestId: string, assetProblemId: string, body: { label?: string; aliasTitle?: string; weight?: number } = {}) =>
     http.post<Contest>(`/api/contests/${contestId}/problems/import-from-asset`, { assetProblemId: normalizeProblemIdLike(assetProblemId), ...body }),
   createContestProblem: (contestId: string, body: { title: string; type?: Problem['type']; difficulty?: Problem['difficulty']; label?: string; aliasTitle?: string; weight?: number }) =>
-    http.post<Contest>(`/api/contests/${contestId}/problems`, body),
-  updateContestProblem: (contestId: string, problemId: string, patch: Partial<Pick<import('../types').ContextProblemRef, 'label' | 'aliasTitle' | 'released' | 'weight'>>) =>
+    http.post<Contest & { createdProblemId: string }>(`/api/contests/${contestId}/problems`, body),
+  updateContestProblem: (contestId: string, problemId: string, patch: Partial<Pick<import('../types').ContextProblemRef, 'label' | 'aliasTitle' | 'released' | 'weight'>> & { content?: ProblemPatch }) =>
     http.patch<Contest>(`/api/contests/${contestId}/problems/${normalizeProblemIdLike(problemId)}`, patch),
   removeContestProblem: (contestId: string, problemId: string) => http.delete<Contest>(`/api/contests/${contestId}/problems/${normalizeProblemIdLike(problemId)}`),
   // v2 移除 registerContest / unregisterContest(无报名机制)
@@ -347,7 +348,7 @@ export const api = {
   // v2 移除 getContestStandingsStreamToken / contestStandingsStreamUrl(榜单改为 30s 轮询,不再 SSE)
   getContestRollboard: (id: string) => http.get<import('../types').ContestRollboard>(`/api/contests/${id}/rollboard`),
   recomputeContestStandings: (id: string) => http.post<import('../types').ContestStandingBoard>(`/api/contests/${id}/standings/recompute`),
-  exportContestStandingsUrl: (id: string, includeVirtual = false) => `/api/contests/${id}/export?includeVirtual=${includeVirtual ? 'true' : 'false'}`,
+  exportContestStandingsUrl: (id: string, includeVirtual = false) => `${BASE_URL}/api/contests/${id}/export?includeVirtual=${includeVirtual ? 'true' : 'false'}`,
   copyContest: (id: string) => http.post<Contest>(`/api/contests/${id}/copy`),
   listContestAudits: (id: string, query: { limit?: number } = {}) => http.get<import('../types').ContestAuditLog[]>(`/api/contests/${id}/audits`, query),
   listContestAnnouncements: (id: string) => http.get<import('../types').ContestAnnouncement[]>(`/api/contests/${id}/announcements`),
@@ -367,8 +368,8 @@ export const api = {
   listPracticeSubmissions: (id: string, query: { pageNo?: number; pageSize?: number; verdict?: string; problemId?: string; scope?: 'official' | 'admin_test' } = {}) => http.get<PageResult<Record<string, unknown>>>(`/api/practices/${id}/submissions`, query),
   importPracticeProblemFromAsset: (id: string, payload: { assetProblemId: string | number; label?: string; aliasTitle?: string }) => http.post<Practice>(`/api/practices/${id}/problems/import-from-asset`, payload),
   createPracticeProblem: (id: string, body: { title: string; type?: Problem['type']; difficulty?: Problem['difficulty']; label?: string; aliasTitle?: string; weight?: number }) =>
-    http.post<Practice>(`/api/practices/${id}/problems`, body),
-  updatePracticeProblem: (id: string, problemId: string, patch: { label?: string; aliasTitle?: string; released?: boolean; weight?: number }) =>
+    http.post<Practice & { createdProblemId: string }>(`/api/practices/${id}/problems`, body),
+  updatePracticeProblem: (id: string, problemId: string, patch: { label?: string; aliasTitle?: string; released?: boolean; weight?: number } & { content?: ProblemPatch }) =>
     http.patch<Practice>(`/api/practices/${id}/problems/${normalizeProblemIdLike(problemId)}`, patch),
   removePracticeProblem: (id: string, problemId: string) => http.delete<Practice>(`/api/practices/${id}/problems/${problemId}`),
   listPracticeAnnouncements: (id: string) => http.get<import('../types').ContestAnnouncement[]>(`/api/practices/${id}/announcements`),

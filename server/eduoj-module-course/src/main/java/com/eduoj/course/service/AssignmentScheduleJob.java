@@ -1,5 +1,6 @@
 package com.eduoj.course.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.eduoj.course.entity.AssignmentEntity;
 import com.eduoj.course.entity.CourseMemberEntity;
@@ -10,6 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -25,6 +27,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class AssignmentScheduleJob {
 
+    private final TransactionTemplate transactions;
     private final AssignmentMapper assignmentMapper;
     private final CourseMemberMapper memberMapper;
     private final com.eduoj.infra.notification.service.NotificationService notificationService;
@@ -38,12 +41,9 @@ public class AssignmentScheduleJob {
         OffsetDateTime deadline = now.plusHours(Math.max(1, remindBeforeHours));
         List<AssignmentEntity> rows;
         try {
-            rows = assignmentMapper.selectList(Wrappers.lambdaQuery(AssignmentEntity.class)
-                    .eq(AssignmentEntity::getStatus, "published")
-                    .isNotNull(AssignmentEntity::getEndsAt)
-                    .isNull(AssignmentEntity::getRemindSentAt)
-                    .le(AssignmentEntity::getEndsAt, deadline)
-                    .gt(AssignmentEntity::getEndsAt, now)
+            rows = assignmentMapper.selectList(upcoming(now, deadline)
+                    .select(AssignmentEntity::getId)
+                    .orderByAsc(AssignmentEntity::getEndsAt, AssignmentEntity::getId)
                     .last("limit 200"));
         } catch (Exception ex) {
             log.warn("assignment deadline remind scan failed: {}", ex.getMessage());
@@ -51,20 +51,39 @@ public class AssignmentScheduleJob {
         }
         for (AssignmentEntity a : rows) {
             try {
-                List<Long> studentIds = memberMapper.selectList(Wrappers.lambdaQuery(CourseMemberEntity.class)
-                                .eq(CourseMemberEntity::getCourseId, a.getCourseId())
-                                .eq(CourseMemberEntity::getRole, "student"))
-                        .stream().map(CourseMemberEntity::getUserId).distinct().toList();
-                String typeLabel = "exam".equals(a.getType()) ? "考试" : "作业";
-                notificationService.notifyMany(studentIds, "activity",
-                        typeLabel + "「" + a.getTitle() + "」即将截止",
-                        "请在 " + a.getEndsAt() + " 前完成提交。",
-                        "/course/" + a.getCourseId(), "assignment", String.valueOf(a.getId()), null);
-                a.setRemindSentAt(now);
-                assignmentMapper.updateById(a);
+                transactions.executeWithoutResult(status -> remind(a.getId(), deadline));
             } catch (Exception ex) {
                 log.warn("assignment deadline remind failed id={}: {}", a.getId(), ex.getMessage());
             }
         }
+    }
+
+    private LambdaQueryWrapper<AssignmentEntity> upcoming(OffsetDateTime now, OffsetDateTime deadline) {
+        return Wrappers.lambdaQuery(AssignmentEntity.class)
+                .eq(AssignmentEntity::getStatus, "published")
+                .eq(AssignmentEntity::getHidden, false)
+                .exists("SELECT 1 FROM courses c WHERE c.id = assignments.course_id AND c.status = 'published'")
+                .isNull(AssignmentEntity::getRemindSentAt)
+                .le(AssignmentEntity::getEndsAt, deadline)
+                .gt(AssignmentEntity::getEndsAt, now);
+    }
+
+    private void remind(Long id, OffsetDateTime deadline) {
+        // 同一事务内重新校验、写通知并标记。其他实例或教师正在编辑时留待下一轮。
+        OffsetDateTime now = OffsetDateTime.now();
+        AssignmentEntity a = assignmentMapper.selectOne(upcoming(now, deadline)
+                .eq(AssignmentEntity::getId, id).last("FOR UPDATE SKIP LOCKED"));
+        if (a == null) return;
+        List<Long> studentIds = memberMapper.selectList(Wrappers.lambdaQuery(CourseMemberEntity.class)
+                        .eq(CourseMemberEntity::getCourseId, a.getCourseId())
+                        .eq(CourseMemberEntity::getRole, "student"))
+                .stream().map(CourseMemberEntity::getUserId).distinct().toList();
+        String typeLabel = "exam".equals(a.getType()) ? "考试" : "作业";
+        notificationService.notifyMany(studentIds, "activity",
+                typeLabel + "「" + a.getTitle() + "」即将截止",
+                "请在 " + a.getEndsAt() + " 前完成提交。",
+                "/course/" + a.getCourseId(), "assignment", String.valueOf(id), null);
+        assignmentMapper.update(null, Wrappers.lambdaUpdate(AssignmentEntity.class)
+                .eq(AssignmentEntity::getId, id).set(AssignmentEntity::getRemindSentAt, now));
     }
 }

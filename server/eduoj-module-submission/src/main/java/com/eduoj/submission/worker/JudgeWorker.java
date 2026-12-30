@@ -59,6 +59,7 @@ public class JudgeWorker {
 
     private static final int MAX_ATTEMPTS = 3;
 
+    private final org.springframework.transaction.support.TransactionTemplate transactions;
     private final JudgeTaskMapper judgeTaskMapper;
     private final SubmissionMapper submissionMapper;
     private final ProblemMapper problemMapper;
@@ -110,14 +111,15 @@ public class JudgeWorker {
             return;
         }
         int attempts = task.getAttempts() == null ? 0 : task.getAttempts();
-        if (attempts >= MAX_ATTEMPTS) {
-            log.error("judge_task exhausted attempts, send to DLQ submissionId={}", submissionId);
-            markSubmissionSystemError(submissionId, "max attempts exhausted");
-            return;
-        }
+        long generation = msg.generation() == null ? 0L : msg.generation();
+        if (task.getGeneration() != generation) return;
+        task.setLeaseId(java.util.UUID.randomUUID().toString());
         OffsetDateTime startedAt = OffsetDateTime.now();
         var claim = new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<JudgeTaskEntity>()
                 .eq(JudgeTaskEntity::getId, submissionId)
+                .eq(JudgeTaskEntity::getGeneration, generation)
+                .eq(JudgeTaskEntity::getAttempts, attempts)
+                .set(JudgeTaskEntity::getLeaseId, task.getLeaseId())
                 .isNull(JudgeTaskEntity::getStartedAt)
                 .set(JudgeTaskEntity::getNodeId, getNodeId())
                 .set(JudgeTaskEntity::getStartedAt, startedAt)
@@ -132,28 +134,30 @@ public class JudgeWorker {
         task.setStartedAt(startedAt);
         task.setAttempts(attempts + 1);
 
-        // 2. 取 submission
-        SubmissionEntity submission = submissionMapper.selectById(submissionId);
-        if (submission == null) {
-            markTaskDead(submissionId, "submission not found");
-            return;
+        try {
+            if (attempts >= MAX_ATTEMPTS) throw new IllegalStateException("max attempts exhausted");
+            executeClaimed(task);
+        } catch (Exception ex) {
+            log.error("judge failed submissionId={} generation={} cause={}", submissionId, generation, ex.getClass().getSimpleName());
+            failClaim(task);
         }
-        if (!"PENDING".equals(submission.getVerdict())) {
-            log.info("submission already finished verdict={}, skip submissionId={}", submission.getVerdict(), submissionId);
-            judgeTaskMapper.deleteById(submissionId);
+    }
+
+    private void executeClaimed(JudgeTaskEntity task) throws Exception {
+        String submissionId = task.getId();
+        SubmissionEntity submission = submissionMapper.selectById(submissionId);
+        if (submission == null || !"PENDING".equals(submission.getVerdict())) {
+            withLease(task, () -> judgeTaskMapper.deleteById(submissionId));
             return;
         }
         ProblemEntity problem = problemMapper.selectById(submission.getProblemId());
-        if (problem == null) {
-            markSubmissionSystemError(submissionId, "problem not found: " + submission.getProblemId());
-            return;
+        if (problem == null || !java.util.Objects.equals(task.getTestcaseVersion(), problem.getTestcaseVersion())
+                || (task.getTestcaseId() != null && !task.getTestcaseId().equals(problem.getTestcaseId()))) {
+            throw new IllegalStateException("Problem or testcase version changed");
         }
         String tcId = problem.getTestcaseId();
-        if (tcId == null || tcId.isBlank()) {
-            markSubmissionSystemError(submissionId, "problem has no testcaseId");
-            return;
-        }
-        clearPreviousTestcaseResults(submissionId);
+        if (tcId == null || tcId.isBlank()) throw new IllegalStateException("Missing testcase package");
+        if (!withLease(task, () -> clearPreviousTestcaseResults(submissionId))) return;
         testcaseService.ensureSynced(tcId);
 
         int timeLimitMs = problem.getTimeLimitMs() != null ? problem.getTimeLimitMs() : 1000;
@@ -178,32 +182,19 @@ public class JudgeWorker {
         }
 
         // 3. 构造回调（匿名内部类）  ──── 每帧回调写库 + 推 SSE
-        JudgerClient.JudgeEventListener listener = new WorkerJudgeEventListener(submissionId, problem, realtimeReport, resultHidden);
+        JudgerClient.JudgeEventListener listener = new WorkerJudgeEventListener(task, problem, realtimeReport, resultHidden);
 
         // 4. SPJ 透传（handleRun 已这么用 spjConfig 取 language/sourceCode）
         Map<String, Object> spjCfg = spjConfig(problem);
         String spjLang = spjCfg != null ? String.valueOf(spjCfg.getOrDefault("language", "cpp17")) : null;
         String spjSrc = spjCfg != null ? String.valueOf(spjCfg.getOrDefault("sourceCode", "")) : null;
 
-        // 5. 调用 judger
-        try {
-            judgerClient.judge(
-                    tcId, submissionId, code, LanguageNormalizer.normalize(submission.getLanguage()),
-                    timeLimitMs, memoryLimitMb, 65536,
-                    stopOnFirst, checker, spjLang, spjSrc,
-                    listener
-            );
-            // judger 返常 = 判题完成；listener 已 onFinal → emitter.complete
-        } catch (Exception ex) {
-            log.error("judge worker error submissionId={}: {}", submissionId, ex.getMessage(), ex);
-            // 1. 写 SE（status fallback：worker 重启 / 前端未连 SSE 场景仍能查到终态）
-            markSubmissionSe(submissionId, ex.getMessage());
-            // 2. 推 SSE final（前端立刻看到错误，不再卡"排队中"）
-            pushSubmitSystemError(submissionId, ex.getMessage());
-            // 3. 不再 throw → AMQP ACK，不触发 Spring Retry 无限入队。
-            //    参数级错误（如 checker=spj 但缺少 spjSource）重试毫无意义；
-            //    瞬态网络故障由外部哨兵重发 SUBMIT 消息（待定）兜底，而非 MQ requeue。
-        }
+        judgerClient.judge(
+                tcId, submissionId, code, LanguageNormalizer.normalize(submission.getLanguage()),
+                timeLimitMs, memoryLimitMb, 65536,
+                stopOnFirst, checker, spjLang, spjSrc,
+                listener
+        );
     }
 
     private void handleRun(JudgeMessage msg) {
@@ -217,18 +208,20 @@ public class JudgeWorker {
             throw new AmqpRejectAndDontRequeueException("bad runKind: " + msg.runKind());
         }
 
-        JudgeTaskEntity task = judgeTaskMapper.selectById(runId);
-        if (task != null) {
-            if (task.getStartedAt() != null) {
-                log.info("run judge_task already picked up node={}, skip runId={}", task.getNodeId(), runId);
-                return;
-            }
-            task.setNodeId(getNodeId());
-            task.setStartedAt(OffsetDateTime.now());
-            task.setAttempts((task.getAttempts() == null ? 0 : task.getAttempts()) + 1);
-            judgeTaskMapper.updateById(task);
+        var claim = new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<JudgeTaskEntity>()
+                .eq(JudgeTaskEntity::getId, runId).eq(JudgeTaskEntity::getRunKind, JudgeMessage.KIND_RUN)
+                .isNull(JudgeTaskEntity::getStartedAt)
+                .set(JudgeTaskEntity::getNodeId, getNodeId()).set(JudgeTaskEntity::getStartedAt, OffsetDateTime.now())
+                .setSql("attempts = attempts + 1");
+        if (judgeTaskMapper.update(null, claim) != 1) return;
+        try {
+            executeRun(msg, runId);
+        } finally {
+            judgeTaskMapper.deleteById(runId);
         }
+    }
 
+    private void executeRun(JudgeMessage msg, String runId) {
         ProblemEntity problem = problemMapper.selectById(msg.problemId());
         if (problem == null) {
             pushRunSystemError(runId, "problem not found: " + msg.problemId());
@@ -248,7 +241,6 @@ public class JudgeWorker {
             code = assembleFunctionCode(problem, msg.language(), code);
         }
 
-        waitForEmitter(runId);
         registry.pushStatus(runId, "queued", 0, samples.size());
 
         int timeLimitMs = problem.getTimeLimitMs() != null ? problem.getTimeLimitMs() : 1000;
@@ -343,48 +335,40 @@ public class JudgeWorker {
         payload.put("testcases", List.of());
         payload.put("judgeNodeId", getNodeId());
         payload.put("finishedAt", OffsetDateTime.now().toString());
-        registry.pushFinal(submissionId, payload);
-    }
-
-    private void waitForEmitter(String targetId) {
-        long deadline = System.currentTimeMillis() + 2000;
-        while (!registry.isRegistered(targetId) && System.currentTimeMillis() < deadline) {
-            try {
-                Thread.sleep(50);
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-                return;
-            }
+        SubmissionEntity current = submissionMapper.selectById(submissionId);
+        if (current != null && "SE".equals(current.getVerdict())) {
+            registry.pushFinal(submissionId, maskFinalPayload(payload, resultHiddenPolicy.isHidden(current)));
         }
     }
 
-    private void markTaskDead(String submissionId, String reason) {
-        try {
-            JudgeTaskEntity t = judgeTaskMapper.selectById(submissionId);
-            if (t != null) {
-                t.setNodeId(getNodeId() + ":dead:" + reason);
-                judgeTaskMapper.updateById(t);
+    private boolean withLease(JudgeTaskEntity task, Runnable write) {
+        return Boolean.TRUE.equals(transactions.execute(status -> {
+            if (judgeTaskMapper.lockLease(task.getId(), task.getGeneration(), task.getLeaseId()) == null) return false;
+            write.run();
+            return true;
+        }));
+    }
+
+    private void failClaim(JudgeTaskEntity task) {
+        String id = task.getId();
+        String message = "判题服务异常，请联系管理员并提供提交编号";
+        Boolean changed = transactions.execute(status -> {
+            if (judgeTaskMapper.lockLease(id, task.getGeneration(), task.getLeaseId()) == null) return false;
+            int rows = submissionMapper.update(null, com.baomidou.mybatisplus.core.toolkit.Wrappers.<SubmissionEntity>lambdaUpdate()
+                    .eq(SubmissionEntity::getId, id).eq(SubmissionEntity::getVerdict, "PENDING")
+                    .set(SubmissionEntity::getVerdict, "SE").set(SubmissionEntity::getJudgeStatus, "failed")
+                    .set(SubmissionEntity::getRejudgeRunKind, "submit").set(SubmissionEntity::getCompileOutput, message)
+                    .set(SubmissionEntity::getJudgedAt, OffsetDateTime.now()));
+            if (rows == 1) {
+                SubmissionEntity failed = submissionMapper.selectById(id);
+                if (failed != null && !"admin_test".equals(failed.getContestRunKind())) {
+                    submissionMapper.recalculateStats(failed.getProblemId());
+                }
             }
-        } catch (Exception ignored) { }
-    }
-
-    private void markSubmissionSystemError(String submissionId, String message) {
-        markSubmissionSe(submissionId, message);
-    }
-
-    private void markSubmissionSe(String submissionId, String message) {
-        try {
-            SubmissionEntity e = submissionMapper.selectById(submissionId);
-            if (e == null || !"PENDING".equals(e.getVerdict())) return;
-            e.setVerdict("SE");
-            e.setJudgeStatus("failed");
-            e.setCompileOutput(message != null && message.length() > 16384
-                    ? message.substring(0, 16384) : message);
-            e.setJudgedAt(OffsetDateTime.now());
-            submissionMapper.updateById(e);
-        } catch (Exception ex) {
-            log.warn("markSubmissionSe failed submissionId={}: {}", submissionId, ex.getMessage());
-        }
+            judgeTaskMapper.deleteById(id);
+            return rows == 1;
+        });
+        if (Boolean.TRUE.equals(changed)) pushSubmitSystemError(id, message);
     }
 
     private void clearPreviousTestcaseResults(String submissionId) {
@@ -396,7 +380,7 @@ public class JudgeWorker {
                 log.info("cleared previous testcase_results submissionId={} count={}", submissionId, deleted);
             }
         } catch (Exception ex) {
-            log.warn("clear previous testcase_results failed submissionId={}: {}", submissionId, ex.getMessage());
+            throw new IllegalStateException("Cannot clear previous testcase results", ex);
         }
     }
 
@@ -407,6 +391,7 @@ public class JudgeWorker {
         } catch (Exception e) {
             nodeId = "unknown:" + System.identityHashCode(this);
         }
+        if (nodeId.length() > 32) nodeId = nodeId.substring(nodeId.length() - 32);
         return nodeId;
     }
 
@@ -416,14 +401,16 @@ public class JudgeWorker {
      * 内嵌在 worker 线程内的判题回调：每帧事件落 DB + 推 SSE。
      */
     private class WorkerJudgeEventListener implements JudgerClient.JudgeEventListener {
+        private final JudgeTaskEntity task;
         private final String submissionId;
         private final ProblemEntity problem;
         private final boolean realtimeReport;
         private final boolean resultHidden;
         private final List<Map<String, Object>> receivedTestcases = new ArrayList<>();
 
-        WorkerJudgeEventListener(String submissionId, ProblemEntity problem, boolean realtimeReport, boolean resultHidden) {
-            this.submissionId = submissionId;
+        WorkerJudgeEventListener(JudgeTaskEntity task, ProblemEntity problem, boolean realtimeReport, boolean resultHidden) {
+            this.task = task;
+            this.submissionId = task.getId();
             this.problem = problem;
             this.realtimeReport = realtimeReport;
             this.resultHidden = resultHidden;
@@ -431,31 +418,26 @@ public class JudgeWorker {
 
         @Override
         public void onStatus(String judgeStatus, int done, int total) {
-            try {
-                SubmissionEntity e = submissionMapper.selectById(submissionId);
-                if (e == null) return;
-                e.setJudgeStatus(judgeStatus);
-                submissionMapper.updateById(e);
-            } catch (Exception ex) {
-                log.warn("onStatus write failed submissionId={}: {}", submissionId, ex.getMessage());
-            }
-            registry.pushStatus(submissionId, judgeStatus, done, total);
+            if (!withLease(task, () -> submissionMapper.update(null,
+                    com.baomidou.mybatisplus.core.toolkit.Wrappers.<SubmissionEntity>lambdaUpdate()
+                            .eq(SubmissionEntity::getId, submissionId).eq(SubmissionEntity::getVerdict, "PENDING")
+                            .ne(SubmissionEntity::getJudgeStatus, judgeStatus)
+                            .set(SubmissionEntity::getJudgeStatus, judgeStatus)))) return;
+            if (!resultHidden) registry.pushStatus(submissionId, judgeStatus, done, total);
         }
 
         @Override
         public void onTestcase(Map<String, Object> testcase) {
             Map<String, Object> enriched = enrichSubmitTestcase(problem, testcase);
             receivedTestcases.add(enriched);
-            try {
+            if (!withLease(task, () -> {
                 int index = ((Number) enriched.getOrDefault("tcIndex", 0)).intValue();
                 String verdict = (String) enriched.getOrDefault("verdict", "SE");
                 int score = ((Number) enriched.getOrDefault("score", 0)).intValue();
                 int timeMs = ((Number) enriched.getOrDefault("timeMs", 0)).intValue();
                 int memoryKb = ((Number) enriched.getOrDefault("memoryKb", 0)).intValue();
                 testcaseResultMapper.upsert(submissionId, index, verdict, score, timeMs, memoryKb);
-            } catch (Exception ex) {
-                log.warn("onTestcase write failed submissionId={}: {}", submissionId, ex.getMessage());
-            }
+            })) return;
             if (realtimeReport) {
                 registry.pushTestcase(submissionId, enriched);
             }
@@ -465,10 +447,10 @@ public class JudgeWorker {
         public void onFinal(String verdict, int totalTimeMs, int maxMemoryKb,
                             String compileOutput, boolean compileError, String error,
                             List<Map<String, Object>> testcases) {
-            try {
+            SubmissionEntity settled = transactions.execute(status -> {
+                if (judgeTaskMapper.lockLease(submissionId, task.getGeneration(), task.getLeaseId()) == null) return null;
                 SubmissionEntity e = submissionMapper.selectById(submissionId);
-                if (e == null) return;
-
+                if (e == null || !"PENDING".equals(e.getVerdict())) return null;
                 List<Integer> perCaseScore = readPerCaseScore(problem.getTestcaseId());
                 int configuredTotal = perCaseScore.stream().mapToInt(Integer::intValue).sum();
                 List<Map<String, Object>> sourceCases = testcases != null && !testcases.isEmpty()
@@ -484,6 +466,7 @@ public class JudgeWorker {
                     e.setCompileOutput(compileOutput.length() > 16384
                             ? compileOutput.substring(0, 16384) : compileOutput);
                 }
+                e.setJudgeNodeId(getNodeId());
                 e.setJudgeStatus("finished");
                 e.setJudgedAt(OffsetDateTime.now());
 
@@ -514,7 +497,7 @@ public class JudgeWorker {
                 } else {
                     e.setTestcaseResults(enrichedCases);
                 }
-                submissionMapper.updateById(e);
+                if (submissionMapper.updateById(e) != 1) throw new IllegalStateException("Final write failed");
 
                 // 重判完成：把 rejudge_run_kind 恢复为 'submit'（不新增行，原地覆盖同一行），
                 // 使该提交重新计入个人统计/全站排行/题目 solved 标记等统计口径。
@@ -532,46 +515,48 @@ public class JudgeWorker {
                 if ("admin_test".equals(e.getContestRunKind())) {
                     // 管理员验题只验证判题链路，不影响全局题库统计。
                 } else if (!"submit".equals(e.getRejudgeRunKind())) {
-                    recalcProblemStats(problem);
+                    submissionMapper.recalculateStats(problem.getId());
                 } else {
-                    updateProblemStats(problem, "AC".equals(finalVerdict));
+                    submissionMapper.incrementStats(problem.getId(), "AC".equals(finalVerdict) ? 1 : 0);
                 }
 
-                // 通知竞赛榜单等消费者
-                try {
-                    eventPublisher.publishEvent(new SubmissionJudgedEvent(
-                            submissionId,
-                            e.getUserId(),
-                            e.getProblemId(),
-                            e.getContextType(),
-                            e.getContextId(),
-                            finalVerdict,
-                            e.getScore(),
-                            e.getSubmittedAt() == null ? null : e.getSubmittedAt().toString(),
-                            e.getJudgedAt() == null ? null : e.getJudgedAt().toString(),
-                            !"submit".equals(e.getRejudgeRunKind()),
-                            e.getContestRunKind()
-                    ));
-                } catch (Exception pubEx) {
-                    log.warn("publish SubmissionJudgedEvent failed submissionId={}: {}", submissionId, pubEx.getMessage());
-                }
-
-                // SSE final（含 verdict、所有 testcases、finishedAt timestamp）
-                Map<String, Object> payload = new HashMap<>();
-                payload.put("verdict", finalVerdict);
-                payload.put("totalTimeMs", totalTimeMs);
-                payload.put("maxMemoryKb", maxMemoryKb);
-                payload.put("compileOutput", compileOutput);
-                payload.put("error", error);
-                payload.put("testcases", e.getTestcaseResults());
-                payload.put("score", e.getScore());
-                payload.put("judgeNodeId", getNodeId());
-                payload.put("finishedAt", e.getJudgedAt().toString());
-                registry.pushFinal(submissionId, maskFinalPayload(payload, resultHidden));
-            } catch (Exception ex) {
-                log.error("onFinal failed submissionId={}: {}", submissionId, ex.getMessage(), ex);
-                registry.completeWithError(submissionId, ex);
+                if (judgeTaskMapper.deleteById(submissionId) != 1) throw new IllegalStateException("Task cleanup failed");
+                return e;
+            });
+            if (settled == null) return;
+            SubmissionEntity e = settled;
+            String finalVerdict = e.getVerdict();
+            // 通知竞赛榜单等消费者
+            try {
+                eventPublisher.publishEvent(new SubmissionJudgedEvent(
+                        submissionId,
+                        e.getUserId(),
+                        e.getProblemId(),
+                        e.getContextType(),
+                        e.getContextId(),
+                        finalVerdict,
+                        e.getScore(),
+                        e.getSubmittedAt() == null ? null : e.getSubmittedAt().toString(),
+                        e.getJudgedAt() == null ? null : e.getJudgedAt().toString(),
+                        !"submit".equals(e.getRejudgeRunKind()),
+                        e.getContestRunKind()
+                ));
+            } catch (Exception pubEx) {
+                log.warn("publish SubmissionJudgedEvent failed submissionId={}: {}", submissionId, pubEx.getMessage());
             }
+
+            // SSE final（含 verdict、所有 testcases、finishedAt timestamp）
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("verdict", finalVerdict);
+            payload.put("totalTimeMs", totalTimeMs);
+            payload.put("maxMemoryKb", maxMemoryKb);
+            payload.put("compileOutput", compileOutput);
+            payload.put("error", error);
+            payload.put("testcases", e.getTestcaseResults());
+            payload.put("score", e.getScore());
+            payload.put("judgeNodeId", getNodeId());
+            payload.put("finishedAt", e.getJudgedAt().toString());
+            registry.pushFinal(submissionId, maskFinalPayload(payload, resultHidden || resultHiddenPolicy.isHidden(e)));
         }
     }
 
@@ -877,47 +862,6 @@ public class JudgeWorker {
 
     private int numberValue(Object value, int fallback) {
         return value instanceof Number n ? n.intValue() : fallback;
-    }
-
-    /** 题目统计：提交数 +1，AC 时通过数 +1（与 SubmissionService.updateProblemStats 同步路径一致） */
-    private void updateProblemStats(ProblemEntity problem, boolean ac) {
-        problem.setSubmissionCount(defaultZero(problem.getSubmissionCount()) + 1);
-        if (ac) problem.setAcceptedCount(defaultZero(problem.getAcceptedCount()) + 1);
-        problemMapper.updateById(problem);
-    }
-
-    /**
-     * 重判后全量重算题目统计（提交行数不变，但 verdict 可能翻转导致 acceptedCount 变化）。
-     * 按 problemId 聚合 submissions 表，回写 submission_count / accepted_count。
-     */
-    private void recalcProblemStats(ProblemEntity problem) {
-        var w = new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SubmissionEntity>()
-                .eq(SubmissionEntity::getProblemId, problem.getId())
-                .and(this::excludeAdminTestSubmissions);
-        Long total = submissionMapper.selectCount(w);
-        Long ac = submissionMapper.selectCount(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SubmissionEntity>()
-                .eq(SubmissionEntity::getProblemId, problem.getId())
-                .eq(SubmissionEntity::getVerdict, "AC")
-                .and(this::excludeAdminTestSubmissions));
-        problem.setSubmissionCount(intVal(total));
-        problem.setAcceptedCount(intVal(ac));
-        problemMapper.updateById(problem);
-    }
-
-    private void excludeAdminTestSubmissions(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SubmissionEntity> query) {
-        query.ne(SubmissionEntity::getContextType, "contest")
-                .or()
-                .ne(SubmissionEntity::getContestRunKind, "admin_test")
-                .or()
-                .isNull(SubmissionEntity::getContestRunKind);
-    }
-
-    private static int defaultZero(Integer v) {
-        return v == null ? 0 : v;
-    }
-
-    private static int intVal(Long v) {
-        return v == null ? 0 : v.intValue();
     }
 
     private record ScoreResult(String verdict, int score) {}

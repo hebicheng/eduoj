@@ -1,3 +1,4 @@
+import { AppLink } from '../ui/AppLink';
 import { ShieldAlert } from 'lucide-react';
 
 /**
@@ -22,8 +23,8 @@ export function ResourceNotFound({
       <h2>{title}</h2>
       <p>{detail}</p>
       <div style={{ display: 'flex', gap: 12 }}>
-        <a className="btn btn-ghost" href="/">返回主页</a>
-        <a className="btn btn-primary" href={backHref}>{backLabel}</a>
+        <AppLink className="btn btn-ghost" href="/">返回主页</AppLink>
+        <AppLink className="btn btn-primary" href={backHref}>{backLabel}</AppLink>
       </div>
     </div>
   );

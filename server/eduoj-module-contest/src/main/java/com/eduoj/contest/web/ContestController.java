@@ -489,7 +489,7 @@ public class ContestController {
         requireCapability(me, Capability.CONTEST_UPDATE_OWN); // P1-6 纵深防御
         blockCourseActivity(id); // P1-1
         int problemId = ProblemIds.require(problemIdRaw);
-        return ApiResponse.ok(contestService.updateContestProblem(me.userId(),
+        return ApiResponse.ok(contestService.updateContestProblem(me,
                 me.can(Capability.CONTEST_MANAGE_ALL),
                 id,
                 problemId,

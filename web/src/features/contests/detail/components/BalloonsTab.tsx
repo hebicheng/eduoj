@@ -1,3 +1,4 @@
+import { AppLink } from '../../../../shared/ui/AppLink';
 import { Check, PartyPopper, SearchX, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../../../shared/api';
@@ -140,13 +141,13 @@ export function BalloonsTab({ contest, problems, toast }: {
                     <span className="flex items-center gap-8">
                       <Avatar name={balloon.realName || balloon.username || undefined} avatarUrl={balloon.avatarUrl} size="sm" />
                       {profileHref(balloon.userId) ? (
-                        <a className="balloon-username" href={profileHref(balloon.userId)!}>{balloon.username || `ID ${balloon.userId}`}</a>
+                        <AppLink className="balloon-username" href={profileHref(balloon.userId)!}>{balloon.username || `ID ${balloon.userId}`}</AppLink>
                       ) : <span>{balloon.username || `ID ${balloon.userId}`}</span>}
                     </span>
                   </td>
                   <td>
                     {profileHref(balloon.userId) ? (
-                      <a className="balloon-username" href={profileHref(balloon.userId)!}>{balloon.realName || balloon.username || '—'}</a>
+                      <AppLink className="balloon-username" href={profileHref(balloon.userId)!}>{balloon.realName || balloon.username || '—'}</AppLink>
                     ) : <span>{balloon.realName || balloon.username || '—'}</span>}
                   </td>
                   <td>

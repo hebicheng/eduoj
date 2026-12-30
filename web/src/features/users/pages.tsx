@@ -1,3 +1,4 @@
+import { AppLink } from '../../shared/ui/AppLink';
 import {
   Check,
   Copy,
@@ -308,31 +309,43 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
     }
   };
 
+  const [exporting, setExporting] = useState(false);
+  const [partial, setPartial] = useState<{ items: User[]; total: number } | null>(null);
+  const saveCsv = ({ items, total }: { items: User[]; total: number }) => {
+    const truncated = items.length < total;
+    downloadCsv(
+      'eduoj-users-' + new Date().toISOString().slice(0, 10) + (truncated ? '-partial' : '') + '.csv',
+      ['用户名', '姓名', '角色', '邮箱', '班级', '院系', '状态'],
+      items.map(u => [u.username, u.realName, (u.roles?.length ? u.roles : [u.role]).map(r => ROLE_LABEL[r] ?? r).join('、'),
+        u.email, u.className, u.department, STATUS_LABEL[u.status] ?? u.status]),
+    );
+    toast(truncated ? 'info' : 'success', '已导出' + (truncated ? '前 ' : ' ') + items.length + ' / 共 ' + total + ' 条');
+    setPartial(null);
+  };
   const exportCsv = async () => {
+    setExporting(true);
     try {
-      // 导出当前筛选范围（后端 pageSize 上限 500）
       const res = await api.listUsers({
-        keyword: keyword || undefined,
-        role: roleTab === 'all' ? undefined : roleTab,
-        status: statusFilter === 'all' ? undefined : statusFilter,
-        pageNo: 1,
-        pageSize: 500,
+        keyword: keyword || undefined, role: roleTab === 'all' ? undefined : roleTab,
+        status: statusFilter === 'all' ? undefined : statusFilter, pageNo: 1, pageSize: 500,
       });
-      downloadCsv(
-        `eduoj-users-${new Date().toISOString().slice(0, 10)}.csv`,
-        ['用户名', '姓名', '角色', '邮箱', '班级', '院系', '状态'],
-        res.items.map((u) => [u.username, u.realName, ROLE_LABEL[u.role] ?? u.role, u.email, u.className, u.department, STATUS_LABEL[u.status] ?? u.status]),
-      );
-      toast('success', `已导出 ${res.items.length} 条（当前筛选范围）`);
+      if (!Number.isSafeInteger(res.total) || res.total < res.items.length || (res.total && !res.items.length)) {
+        throw new Error('导出数量不一致');
+      }
+      if (!res.total) toast('info', '当前筛选范围没有可导出的用户');
+      else if (res.items.length < res.total) setPartial(res);
+      else saveCsv(res);
     } catch {
-      toast('error', '导出失败');
+      toast('error', '导出失败，请刷新列表后重试');
+    } finally {
+      setExporting(false);
     }
   };
 
   const activeCount = roleCounts[roleTab] ?? 0;
 
   return (
-    <div>
+    <div className="users-page">
       {/* ── 页头：标题 + 统计 + 操作（对齐管理端题库页） ── */}
       <div className="page-head">
         <div className="copy">
@@ -341,7 +354,7 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
         </div>
         <div className="head-actions">
           <Button className="btn-ghost btn-sm" icon={<FileSpreadsheet />} onClick={() => setImportOpen(true)}>批量导入</Button>
-          <Button className="btn-ghost btn-sm" icon={<Download />} onClick={exportCsv}>导出</Button>
+          <Button className="btn-ghost btn-sm" icon={<Download />} disabled={exporting} onClick={exportCsv}>导出{total > 500 ? '（前 500 / 共 ' + total + ' 条）' : ''}</Button>
           <Button className="btn-primary btn-sm" icon={<UserPlus />} onClick={() => setAddOpen(true)}>添加用户</Button>
         </div>
       </div>
@@ -417,10 +430,10 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
                     )}
                     <span className="meta">
                       {profileHref(target.id) ? (
-                        <a className="user-list-name" href={profileHref(target.id)!}>{displayName(target)}</a>
+                        <AppLink className="user-list-name" href={profileHref(target.id)!}>{displayName(target)}</AppLink>
                       ) : <b>{displayName(target)}</b>}
                       {profileHref(target.id) ? (
-                        <a className="user-list-username" href={profileHref(target.id)!}>{target.username}</a>
+                        <AppLink className="user-list-username" href={profileHref(target.id)!}>{target.username}</AppLink>
                       ) : <small>{target.username}</small>}
                     </span>
                   </div>
@@ -455,6 +468,9 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
       <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onChange={setPage} />
 
       {/* ── 编辑抽屉 ── */}
+      {partial && <ConfirmDialog open title="仅导出部分用户"
+        detail={'当前筛选范围只导出前 ' + partial.items.length + ' / 共 ' + partial.total + ' 条。可取消并缩小筛选范围。'}
+        confirmText="导出这部分" onCancel={() => setPartial(null)} onConfirm={() => saveCsv(partial)} />}
       <Modal title="编辑用户" open={!!editing}
         onClose={() => {
           if (editingDirty) { setEditLeaveOpen(true); return; }
@@ -579,7 +595,7 @@ function QuickAddForm({ onSubmit, submitLabel }: {
   const [password, setPassword] = useState('');
 
   return (
-    <form className="edit-form" onSubmit={(e) => {
+    <form className="edit-form add-user-form" onSubmit={(e) => {
       e.preventDefault();
       if (!username.trim() || !realName.trim()) return;
       onSubmit({
@@ -593,23 +609,30 @@ function QuickAddForm({ onSubmit, submitLabel }: {
       });
     }}>
       <div className="form-2col">
-        <div className="form-field"><label>用户名</label><input className="input" placeholder="登录用户名，唯一" value={username} onChange={(e) => setUsername(e.target.value)} required /></div>
-        <div className="form-field"><label>邮箱</label><input className="input" type="email" placeholder="选填" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+        <div className="form-field"><label htmlFor="new-user-0">用户名 *</label><input id="new-user-0" className="input" placeholder="登录用户名，唯一" value={username} onChange={(e) => setUsername(e.target.value)} required /></div>
+        <div className="form-field"><label htmlFor="new-user-1">邮箱</label><input id="new-user-1" className="input" type="email" placeholder="选填" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
       </div>
       <div className="form-2col">
-        <div className="form-field"><label>姓名</label><input className="input" placeholder="真实姓名" value={realName} onChange={(e) => setRealName(e.target.value)} required /></div>
-        <div className="form-field"><label>学号/工号</label><input className="input" placeholder="选填" value={studentNo} onChange={(e) => setStudentNo(e.target.value)} /></div>
+        <div className="form-field"><label htmlFor="new-user-2">姓名 *</label><input id="new-user-2" className="input" placeholder="真实姓名" value={realName} onChange={(e) => setRealName(e.target.value)} required /></div>
+        <div className="form-field"><label htmlFor="new-user-3">学号/工号</label><input id="new-user-3" className="input" placeholder="选填" value={studentNo} onChange={(e) => setStudentNo(e.target.value)} /></div>
       </div>
       <div className="form-2col">
-        <div className="form-field"><label>初始密码</label><input className="input" type="text" placeholder="必填" value={password} onChange={(e) => setPassword(e.target.value)} required /></div>
+        <div className="form-field"><label htmlFor="new-user-4">初始密码 *</label><input id="new-user-4" className="input" type="password" autoComplete="new-password" placeholder="必填" value={password} onChange={(e) => setPassword(e.target.value)} required /></div>
         <div className="form-field">
-          <label>所属班级/院系</label><input className="input" placeholder="选填，如 计算机2301" value={className} onChange={(e) => setClassName(e.target.value)} />
+          <label htmlFor="new-user-5">所属班级/院系</label><input id="new-user-5" className="input" placeholder="选填，如 计算机2301" value={className} onChange={(e) => setClassName(e.target.value)} />
         </div>
       </div>
       <div className="form-field">
         <label>角色</label>
         <RoleMultiSelect value={roles} onChange={setRoles} />
-        <p className="muted t-xs" style={{ marginTop: 6 }}>主角色：{ROLE_LABEL[roles[0]] ?? '学生'}（可多选，第一个为主；勾超管自动收起其他，管理角色会去掉学生）</p>
+        <label>主角色
+          <select className="input" value={roles[0]} onChange={e => {
+            const main = e.target.value as Role;
+            setRoles([main, ...roles.filter(r => r !== main)]);
+          }}>
+            {roles.map(role => <option key={role} value={role}>{ROLE_LABEL[role]}</option>)}
+          </select>
+        </label>
       </div>
       <Button className="btn-primary btn-block" icon={<UserPlus />}>{submitLabel}</Button>
     </form>

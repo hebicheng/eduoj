@@ -40,6 +40,9 @@ public class ContextPolicy {
     /** 提交次数上限(null=不限) */
     private Integer maxSubmissions;
 
+    /** 作业实际截止时间，兼容经比赛活动入口提交的补交记录。 */
+    private OffsetDateTime homeworkDeadline;
+
     /**
      * 成绩归属消费者(决定 SubmissionFinalizedEvent 发给谁)。
      * leaderboard / homeworkMatrix / examProgress / null(public 练习无消费者)。
@@ -90,7 +93,7 @@ public class ContextPolicy {
 
     /** 该提交的结果是否被封榜隐藏（封榜 hideOwnResult：提交时刻 ≥ freezeHiddenAt 时仅显示"已提交"）。 */
     public boolean isResultHiddenFor(String submittedAt) {
-        if (canManageContext || freezeHiddenAt == null || submittedAt == null) {
+        if (canManageContext || freezeHiddenAt == null) {
             return false;
         }
         try {
@@ -98,8 +101,8 @@ public class ContextPolicy {
             OffsetDateTime cutoff = OffsetDateTime.parse(freezeHiddenAt);
             return !submitted.isBefore(cutoff);
         } catch (Exception ignored) {
-            // 时间解析失败保守放行（不误伤历史结果）。
-            return false;
+            // 与结果查询保持一致，无法判断提交时间时保留封榜遮罩。
+            return true;
         }
     }
 

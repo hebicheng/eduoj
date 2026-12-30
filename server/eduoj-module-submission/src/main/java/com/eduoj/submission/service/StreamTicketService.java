@@ -33,6 +33,15 @@ public class StreamTicketService {
     private final StringRedisTemplate redis;
     private final JudgeProperties judgeProperties;
 
+    public void rememberRun(Long userId, String id) {
+        long ttl = Math.max(0, judgeProperties.getTimeoutSeconds()) + judgeProperties.getStreamTimeoutSeconds() + 120L;
+        redis.opsForValue().set("judge:run-owner:" + id, userId.toString(), Duration.ofSeconds(ttl));
+    }
+
+    public boolean ownsRun(Long userId, String id) {
+        return id.startsWith("R") && userId.toString().equals(redis.opsForValue().get("judge:run-owner:" + id));
+    }
+
     private static final SecureRandom RNG = new SecureRandom();
 
     /**
@@ -59,17 +68,15 @@ public class StreamTicketService {
     public Optional<TicketClaims> consume(String ticket) {
         if (ticket == null || ticket.isBlank()) return Optional.empty();
         String key = KEY_PREFIX + ticket;
-        // 原子 DEL + 查值：先 GET 后 DEL 的竞态忽略（单次消费 + 场景简单）
-        String value = redis.opsForValue().get(key);
+        String value = redis.opsForValue().getAndDelete(key);
         if (value == null) return Optional.empty();
-        redis.delete(key);
         String[] parts = value.split(":", 3);
         if (parts.length != 3) return Optional.empty();
         try {
             long userId = Long.parseLong(parts[0]);
             return Optional.of(new TicketClaims(userId, parts[1], parts[2]));
         } catch (NumberFormatException e) {
-            log.warn("malformed stream ticket value: {}", value);
+            log.warn("malformed stream ticket");
             return Optional.empty();
         }
     }

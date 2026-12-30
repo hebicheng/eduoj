@@ -1,5 +1,6 @@
 package com.eduoj.contest.engine;
 
+import com.eduoj.common.security.AuthPrincipal;
 import com.eduoj.contest.dto.StandingView;
 
 import java.time.OffsetDateTime;
@@ -57,7 +58,7 @@ public interface ActivityEngineFacade {
     String createContextProblem(long operatorId, String activityId, Map<String, Object> payload);
 
     /** 更新活动内题目 */
-    void updateProblem(long operatorId, String activityId, String problemId, Map<String, Object> patch);
+    void updateProblem(AuthPrincipal me, String activityId, String problemId, Map<String, Object> patch);
 
     /** 从活动移除题目 */
     void removeProblem(long operatorId, String activityId, String problemId);
@@ -65,14 +66,14 @@ public interface ActivityEngineFacade {
     /** 活动成绩/榜单（含每用户完成度） */
     StandingView statistics(long operatorId, String activityId);
 
+    /** 发布成绩前，确认正式提交已结算并从提交记录重建成绩。 */
+    void prepareGrades(long operatorId, String activityId);
+
     /**
      * 作业/考试提交判完后的单用户榜单重算（course 模块事件监听调用）。
      * assignmentId 为提交的 contextId（submissions 落库为 homework/exam + assignmentId）。
      */
     void recomputeUserStanding(long operatorId, String activityId, String assignmentId, long userId);
-
-    /** 导出成绩 CSV */
-    String exportCsv(long operatorId, String activityId);
 
     // ── 考试会话（作业类型勿调用；body 不含 clientInstanceId，不依赖 Servlet 环境） ──
 

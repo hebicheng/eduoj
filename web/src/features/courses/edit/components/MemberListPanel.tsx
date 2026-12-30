@@ -1,3 +1,4 @@
+import { AppLink } from '../../../../shared/ui/AppLink';
 import { Users } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../../../../shared/api';
@@ -26,7 +27,7 @@ export function MemberListPanel({ courseId, members, canManage, toast, reload }:
             <tr key={m.userId}>
               <td>
                 {profileHref(m.userId) ? (
-                  <a className="member-name" href={profileHref(m.userId)!}>{m.realName || m.username || m.userId}</a>
+                  <AppLink className="member-name" href={profileHref(m.userId)!}>{m.realName || m.username || m.userId}</AppLink>
                 ) : <span>{m.realName || m.username || m.userId}</span>}
               </td>
               <td><Badge tone={m.role === 'owner' ? 'ac' : m.role === 'teacher' ? 'wa' : 'gray'}>

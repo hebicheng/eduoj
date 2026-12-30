@@ -1,0 +1,1 @@
+{"runId":"deploy-smoke","language":"python3","source":"print(sum(map(int, input().split())))","testcases":[{"input":"2 3\n","expectedOutput":"5\n"}],"checker":"standard","timeLimitMs":3000,"memoryLimitMb":256,"outputLimitKb":1024}

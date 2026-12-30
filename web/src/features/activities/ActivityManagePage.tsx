@@ -1,3 +1,5 @@
+import { appHref } from '../../shared/lib/basePath';
+import { AppLink } from '../../shared/ui/AppLink';
 import { CalendarCheck, Globe, Lock, Plus, SearchX, Users, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ApiError, api } from '../../shared/api';
@@ -81,7 +83,7 @@ export function ActivityManagePage({ user, toast }: { user: User | null; toast: 
           <p>共 {total} 个活动 · 草稿 {counts.draft ?? 0} · 已发布 {counts.published ?? 0} · 已关闭 {counts.closed ?? 0}</p>
         </div>
         <div className="sp" />
-        <a className="btn btn-primary" href="/super/activities/new"><Plus />新建活动</a>
+        <AppLink className="btn btn-primary" href="/super/activities/new"><Plus />新建活动</AppLink>
       </div>
 
       <div className="sec-h mb-16">
@@ -114,7 +116,7 @@ export function ActivityManagePage({ user, toast }: { user: User | null; toast: 
             {loading ? (
               <tr><td colSpan={7}><div className="py-24 center muted t-sm">加载中…</div></td></tr>
             ) : items.length === 0 ? (
-              <tr><td colSpan={7}><div className="py-24"><EmptyNoActivity onNew={() => { location.href = '/super/activities/new'; }} querying={!!keyword} /></div></td></tr>
+              <tr><td colSpan={7}><div className="py-24"><EmptyNoActivity onNew={() => { location.href = appHref('/super/activities/new'); }} querying={!!keyword} /></div></td></tr>
             ) : items.map((a) => (
               <ActivityRow
                 key={a.id}
@@ -162,7 +164,7 @@ function ActivityRow({ activity, onPublish, onClose, onDelete }: {
             <span className="act-row-cover placeholder"><ActivityLetter title={activity.title} /></span>
           )}
           <div className="min-w-0">
-            <a className="title" href={`/super/activities/${activity.id}/edit`}>{activity.title}</a>
+            <AppLink className="title" href={`/super/activities/${activity.id}/edit`}>{activity.title}</AppLink>
             <div className="muted t-xs">{activity.category || '未分类'}{activity.registrationMode ? ` · ${activityModeMeta(activity.registrationMode).label}` : ''}</div>
           </div>
         </div>
@@ -173,8 +175,8 @@ function ActivityRow({ activity, onPublish, onClose, onDelete }: {
       <td className="col-center"><span className={`badge ${visMeta.tone}`}>{activity.visibility === 'public' ? <Globe /> : <Lock />}{visMeta.label || activity.visibility || '—'}</span></td>
       <td className="t-sm">{activity.createdByName || (activity.createdBy ? `用户${activity.createdBy}` : '—')}</td>
       <td className="row-actions">
-        <a className="btn btn-sm btn-ghost" href={`/super/activities/${activity.id}/edit`}>编辑</a>
-        <a className="btn btn-sm btn-ghost" href={`/super/activities/${activity.id}/registrations`}><Users />报名</a>
+        <AppLink className="btn btn-sm btn-ghost" href={`/super/activities/${activity.id}/edit`}>编辑</AppLink>
+        <AppLink className="btn btn-sm btn-ghost" href={`/super/activities/${activity.id}/registrations`}><Users />报名</AppLink>
         {activity.status !== 'published' ? (
           <Button className="btn-sm btn-soft" icon={<CalendarCheck size={13} />} onClick={onPublish}>发布</Button>
         ) : (

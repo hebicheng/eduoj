@@ -1,3 +1,4 @@
+import { appBase } from '../lib/basePath';
 import type { ApiEnvelope, ApiErrorBody } from '../types';
 import { clearAllTokens, getRefreshToken, getToken, setRefreshToken, setToken } from '../auth/token';
 
@@ -81,7 +82,7 @@ async function attemptRefresh(): Promise<RefreshResult> {
 }
 
 // 真实的请求基地址；留空表示同源相对路径（由 MSW 拦截，或部署时由反向代理转发到后端）。
-export const BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+export const BASE_URL = import.meta.env.VITE_API_BASE_URL || appBase;
 
 export class ApiError extends Error {
   code: string;
@@ -105,6 +106,8 @@ export function isNotFoundError(error: unknown): boolean {
 type Query = Record<string, string | number | boolean | undefined>;
 
 interface RequestOptions {
+  blob?: boolean;
+  keepalive?: boolean;
   query?: Query;
   body?: unknown;
   /** 超时毫秒数，默认 15s；传 0 表示不超时 */
@@ -148,6 +151,7 @@ async function request<T, M = Record<string, unknown>>(method: string, path: str
   try {
     response = await fetch(buildUrl(path, options.query), {
       method,
+      keepalive: options.keepalive,
       headers: {
         ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -170,6 +174,7 @@ async function request<T, M = Record<string, unknown>>(method: string, path: str
   if (timeoutTimer) clearTimeout(timeoutTimer);
   options.signal?.removeEventListener('abort', onOuterAbort);
 
+  if (response.ok && options.blob) return { data: await response.blob() as T };
   const payload = await response.json().catch(() => ({}));
 
   if (!response.ok) {
@@ -204,12 +209,15 @@ async function request<T, M = Record<string, unknown>>(method: string, path: str
 }
 
 export const http = {
-  async get<T>(path: string, query?: Query): Promise<T> {
-    const { data } = await request<T>('GET', path, { query });
+  async image(path: string, signal?: AbortSignal) {
+    return (await request<Blob>('GET', path, { blob: true, signal })).data;
+  },
+  async get<T>(path: string, query?: Query, signal?: AbortSignal): Promise<T> {
+    const { data } = await request<T>('GET', path, { query, signal });
     return data;
   },
-  async getEnvelope<T, M = Record<string, unknown>>(path: string, query?: Query): Promise<ApiEnvelope<T, M>> {
-    return request<T, M>('GET', path, { query });
+  async getEnvelope<T, M = Record<string, unknown>>(path: string, query?: Query, signal?: AbortSignal): Promise<ApiEnvelope<T, M>> {
+    return request<T, M>('GET', path, { query, signal });
   },
   async post<T>(path: string, body?: unknown): Promise<T> {
     const { data } = await request<T>('POST', path, { body });
@@ -236,16 +244,16 @@ export const http = {
       // 卸载窗口异常时静默丢弃（尽力而为）
     }
   },
-  async postForm<T>(path: string, formData: FormData): Promise<T> {
-    const { data } = await request<T>('POST', path, { body: formData });
+  async postForm<T>(path: string, formData: FormData, timeoutMs?: number): Promise<T> {
+    const { data } = await request<T>('POST', path, { body: formData, timeoutMs });
     return data;
   },
   async put<T>(path: string, body?: unknown): Promise<T> {
     const { data } = await request<T>('PUT', path, { body });
     return data;
   },
-  async patch<T>(path: string, body?: unknown): Promise<T> {
-    const { data } = await request<T>('PATCH', path, { body });
+  async patch<T>(path: string, body?: unknown, keepalive = false): Promise<T> {
+    const { data } = await request<T>('PATCH', path, { body, keepalive });
     return data;
   },
   async delete<T>(path: string): Promise<T> {

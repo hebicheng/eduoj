@@ -1,3 +1,4 @@
+import { AppLink } from '../../../shared/ui/AppLink';
 import { TrendingUp } from 'lucide-react';
 import { Avatar, Badge, Card, CardHeader, EmptyState } from '../../../shared/ui';
 import { profileHref } from '../../../shared/lib/router';
@@ -29,11 +30,11 @@ export function PracticeStandingsTab({ standing, showMine }: { standing: Practic
                 <tr key={row.userId} className={row.me ? 'row-me' : ''}>
                   <td className={row.rank === 1 ? 'rank-top' : ''}>{row.rank}</td>
                   <td>
-                    <a className="flex items-center gap-8" href={profileHref(row.userId) ?? undefined}>
+                    <AppLink className="flex items-center gap-8" href={profileHref(row.userId) ?? undefined}>
                       <Avatar name={row.realName || row.username || '?'} avatarText={row.avatarText ?? undefined} avatarUrl={row.avatarUrl ?? undefined} size="sm" />
                       <span>{row.realName || row.username || '匿名'}</span>
                       {row.me ? <Badge tone="brand">我</Badge> : null}
-                    </a>
+                    </AppLink>
                   </td>
                   <td><b>{row.solved}</b></td>
                   {(row.cells ?? []).map((cell, index) => (

@@ -1,0 +1,744 @@
+# Run after VITE_API_MOCK=false npm run build. Use OJ_BROWSER=chromium or webkit.
+import os
+import unittest
+from pathlib import Path
+from urllib.parse import urlparse
+
+from playwright.sync_api import sync_playwright
+
+root = Path(__file__).resolve().parents[1]
+dist = root / "dist"
+problem = {
+    "id": 1001,
+    "publicCode": "P1001",
+    "title": "两数之和与区间查询",
+    "tags": ["数组", "前缀和"],
+    "difficulty": "easy",
+    "submissions": 342,
+    "acceptance": 63,
+    "type": "program",
+    "status": "published",
+    "statement": "给定两个整数 **A** 和 **B**，请计算它们的和。",
+    "inputDescription": "一行两个整数。",
+    "outputDescription": "输出一个整数。",
+    "samples": [{"input": "1 2", "output": "3"}],
+    "allowedLanguages": ["cpp17", "python3"],
+    "timeLimitMs": 1000,
+    "memoryLimitMb": 256,
+    "practiceMode": "acm",
+    "kind": "asset",
+    "assetScope": "public",
+}
+user = {
+    "id": "11",
+    "username": "reviewer",
+    "realName": "测试管理员",
+    "nickname": "测试管理员",
+    "role": "super",
+    "roles": ["super"],
+    "status": "active",
+    "createdAt": "2026-06-01T08:00:00Z",
+    "email": "preview@example.invalid",
+    "className": "示例一班",
+    "department": "计算机学院",
+}
+progress = {
+    "percent": 0,
+    "solved": 0,
+    "total": 8,
+    "byDifficulty": {
+        k: {"solved": 0, "total": 8 if k == "easy" else 0}
+        for k in ["easy", "mid", "hard"]
+    },
+    "streak": {"days": 0, "cells": [0] * 7},
+    "byKnowledge": [],
+}
+solve = {
+    "problem": problem,
+    "context": None,
+    "policy": {"canSubmit": False, "usedSubmissions": 0, "rejectReason": "请先登录"},
+    "myState": {"practiceStatus": "none", "contextStatus": "none"},
+    "myDraft": None,
+    "navigation": {},
+    "discussionPolicy": {"canDiscuss": True},
+    "solutionPolicy": {"canView": True},
+}
+rows = [
+    dict(problem, id=1001 + i, publicCode=f"P{1001 + i}", title=t)
+    for i, t in enumerate(
+        [
+            problem["title"],
+            "图上的最短路径与多源动态规划：非常长的题目名称示例",
+            "最小生成树",
+            "快速排序",
+            "合并两个有序链表",
+            "树的直径",
+            "简单模拟",
+            "反转字符串",
+        ]
+    )
+]
+api = {
+    "/api/problems": rows,
+    "/api/problems/my-progress": progress,
+    "/api/problems/1001/solve": solve,
+    "/api/auth/me": user,
+    "/api/users": {"items": [user], "total": 1, "roleCounts": {"super": 1}},
+    "/api/languages": [],
+    "/api/notifications/unread-count": {"count": 0},
+}
+for k in ["courses", "contests", "notifications", "practices", "practice-collections"]:
+    api["/api/" + k] = {"items": [], "total": 0, "counts": {}, "unreadCount": 0}
+api["/api/users"]["roleCounts"]["all"] = 1
+api["/api/submissions/summary"] = {
+    "total": 1,
+    "accepted": 1,
+    "acceptanceRate": 100,
+    "today": 1,
+}
+api["/api/submissions"] = [
+    {
+        "id": "S123",
+        "userId": "11",
+        "username": "reviewer",
+        "problemId": 1001,
+        "problemTitle": problem["title"],
+        "judgeStatus": "finished",
+        "verdict": "AC",
+        "score": 100,
+        "language": "cpp17",
+        "timeMs": 18,
+        "memoryKb": 1024,
+        "submittedAt": "2026-12-30T05:31:00Z",
+        "contextType": "public",
+    }
+]
+api["/api/problems/1001/solution"] = None
+
+
+def route(r):
+    u = urlparse(r.request.url)
+    path = u.path
+    if u.hostname != "oj.test":
+        return r.abort()
+    if path.startswith("/api/"):
+        calls.append((r.request.method, path))
+        if path in bad:
+            return r.fulfill(
+                status=503, json={"error": {"code": "TEMP", "message": "服务暂不可用"}}
+            )
+        data = api.get(path, {} if "site" in path else [])
+        return r.fulfill(
+            json={
+                "data": data,
+                "page": {
+                    "pageNo": 1,
+                    "pageSize": 20,
+                    "total": len(data) if isinstance(data, list) else 0,
+                },
+            }
+        )
+    asset = (dist / path.lstrip("/")).resolve()
+    if not asset.is_relative_to(dist):
+        return r.abort()
+    return r.fulfill(path=asset if asset.is_file() else dist / "index.html")
+
+
+class Reliability(unittest.TestCase):
+    def setUp(self):
+        global bad, calls
+        bad, calls = set(), []
+        pw = sync_playwright().start()
+        self.addCleanup(pw.stop)
+        engine = {"chromium": pw.chromium, "webkit": pw.webkit}[
+            os.getenv("OJ_BROWSER", "chromium")
+        ]
+        browser = engine.launch()
+        self.addCleanup(browser.close)
+        self.p = browser.new_page(service_workers="block")
+        self.p.set_default_timeout(4000)
+        self.errors = []
+        self.scripts = []
+        self.p.on(
+            "request",
+            lambda r: (
+                self.scripts.append(urlparse(r.url))
+                if r.resource_type == "script"
+                else None
+            ),
+        )
+        self.p.on("pageerror", lambda e: self.errors.append(str(e)))
+        self.p.route("**/*", route)
+
+    def visit(self, path, login=True):
+        if login:
+            self.p.add_init_script("localStorage.setItem('eduoj_token','test-only')")
+        self.p.goto("https://oj.test" + path, wait_until="networkidle", timeout=15000)
+
+    def tearDown(self):
+        self.assertFalse(self.errors)
+        self.assertTrue(all(url.hostname == "oj.test" for url in self.scripts))
+
+    def screenshot(self, name):
+        if folder := os.getenv("OJ_SCREENSHOTS"):
+            self.p.screenshot(path=Path(folder) / (name + ".png"))
+
+    def test_activity_edit_retries_one_atomic_request(self):
+        item = "/api/problems/1001"
+        managed = "/api/contests/ct-edit/manage"
+        target = "/api/contests/ct-edit/problems/1001"
+        api[item] = {**problem, "id": "P1001", "kind": "context", "displayIndex": "old", "tags": []}
+        api[managed] = {"problems": [{"problemId": "1001", "label": "A"}]}
+        self.addCleanup(api.pop, item)
+        self.addCleanup(api.pop, managed)
+        writes = []
+
+        def submit(r):
+            writes.append(r.request.post_data_json)
+            if len(writes) == 1:
+                return r.fulfill(status=409, json={"error": {"code": "CONFLICT", "message": "题号已被占用"}})
+            return r.fulfill(json={"data": api[managed]})
+
+        self.p.route("**" + target, submit)
+        self.visit("/super/contests/ct-edit/problems/P1001/edit")
+        label = self.p.get_by_placeholder("A / 1（可不填）")
+        title = self.p.get_by_placeholder("两数之和", exact=True)
+        self.assertEqual("A", label.input_value())
+        title.fill("修改后的题目")
+        label.fill("b")
+        save = self.p.get_by_role("button", name="保存", exact=True)
+        save.click()
+        self.p.get_by_text("题号已被占用", exact=False).first.wait_for()
+        self.assertEqual("修改后的题目", title.input_value())
+        label.fill("c")
+        save.click()
+        self.p.get_by_text("题目已更新").first.wait_for()
+        self.assertEqual(["B", "C"], [write["label"] for write in writes])
+        for write in writes:
+            self.assertEqual("修改后的题目", write["content"]["title"])
+            self.assertNotIn("displayIndex", write["content"])
+        self.assertNotIn(("PATCH", item), calls)
+
+    def test_grade_retry_and_recompute(self):
+        task = "/api/assignments/402"
+        scores = task + "/statistics"
+        api[task] = {
+            "id": "402", "courseId": "401", "title": "期末考试", "type": "exam",
+            "status": "published", "endsAt": "2024-01-01T10:00:00Z",
+        }
+        api["/api/courses/401"] = {"id": "401", "name": "测试课程", "myRole": "owner"}
+        api[scores] = {"rows": [], "problemStats": []}
+        bad.add(scores)
+        self.visit("/super/courses/401/assignments/402/edit?tab=scores")
+        self.p.get_by_text("成绩加载失败", exact=True).wait_for()
+        self.assertEqual(self.p.get_by_text("还没有成绩").count(), 0)
+        bad.remove(scores)
+        self.p.get_by_role("button", name="重新加载成绩").click()
+        self.p.get_by_text("还没有成绩", exact=True).wait_for()
+        self.p.get_by_role("button", name="发布考试成绩").click()
+        api[task]["status"] = "graded"
+        api[task + "/grade"] = api[task]
+        api[scores]["rows"] = [{"userId": "33", "realName": "成绩学生", "totalScore": 40}]
+        self.p.get_by_role("button", name="确认", exact=True).click()
+        self.p.get_by_role("cell", name="40", exact=True).wait_for()
+        self.assertEqual(calls.count(("POST", task + "/grade")), 1)
+
+    def test_grade_cells_and_csv_download(self):
+        task = "/api/assignments/404"
+        api[task] = {
+            "id": "404", "courseId": "401", "title": "练习作业", "type": "homework", "status": "published",
+        }
+        api["/api/courses/401"] = {"id": "401", "name": "测试课程", "myRole": "owner"}
+        api[task + "/statistics"] = {
+            "problemStats": [{"label": label} for label in "ABC"],
+            "rows": [
+                {"userId": "34", "realName": "提交学生", "totalScore": 0, "cells": {
+                    "A": {"state": "score", "score": 0},
+                    "B": {"state": "pend", "score": 0},
+                    "C": {"state": "empty", "score": 0},
+                }},
+                {"userId": "35", "realName": "缺席学生", "totalScore": 0, "cells": {}},
+            ],
+        }
+        csv = "userId,realName,totalScore,A,B,C\n34,提交学生,0,0,PEND,\n35,缺席学生,0,,,\n"
+        api[task + "/export"] = csv
+        self.visit("/super/courses/401/assignments/404/edit?tab=scores")
+        row = self.p.get_by_role("row").filter(has_text="提交学生")
+        row.wait_for()
+        self.assertEqual(row.locator("td").all_text_contents()[1:], ["0", "2/3", "0", "判题中", "-"])
+        self.p.get_by_role("cell", name="0/3", exact=True).wait_for()
+        with self.p.expect_download() as download:
+            self.p.get_by_role("button", name="导出 CSV").click()
+        self.assertEqual(download.value.suggested_filename, "assignment-404-scores.csv")
+        self.assertEqual(download.value.path().read_text(encoding="utf-8-sig"), csv)
+
+    def test_statement_before_editor(self):
+        p = self.p
+        pending = []
+        draft = {"language": "python3", "code": "print(12345)"}
+        data = dict(solve, myDraft=draft, policy={"canSubmit": True, "usedSubmissions": 0})
+        p.route("**/api/problems/1001/solve*", lambda r: r.fulfill(json={"data": data}))
+        p.route("**/assets/monaco-*.js", lambda r: pending.append(r))
+        p.add_init_script("localStorage.setItem('eduoj_token','test-only')")
+        with p.expect_request("**/assets/monaco-*.js"):
+            p.goto("https://oj.test/problems/1001", wait_until="domcontentloaded")
+        loading = p.locator(".editor [role=status]", has_text="正在加载代码编辑器")
+        loading.wait_for()
+        p.locator(".desc", has_text="请计算它们的和").wait_for()
+        p.locator(".desc .eg", has_text="1 2").wait_for()
+        submit = p.locator(".ed-foot").get_by_role("button", name="提交", exact=True)
+        self.assertTrue(submit.is_disabled())
+        self.assertEqual(len(pending), 1)
+        route(pending.pop())
+        p.locator(".monaco-editor .view-lines", has_text="12345").first.wait_for()
+        self.assertFalse(loading.is_visible())
+        self.assertTrue(submit.is_enabled())
+
+    def test_blank_skips_editor_bundle(self):
+        data = dict(solve, problem=dict(problem, type="blank"))
+        self.p.route("**/api/problems/1001/solve*", lambda r: r.fulfill(json={"data": data}))
+        self.visit("/problems/1001")
+        self.p.locator(".blank-answer-editor").fill("42")
+        self.assertFalse(any("monaco" in url.path for url in self.scripts))
+
+    def test_discussion_retry(self):
+        endpoint = "/api/problems/1001/discussions"
+        bad.add(endpoint)
+        self.visit("/problems/1001")
+        p = self.p
+        p.locator(".ptab", has_text="讨论").click()
+        feed = p.locator(".discussion-feed")
+        feed.get_by_text("讨论加载失败").wait_for()
+        bad.remove(endpoint)
+        feed.get_by_text("重试").click()
+        feed.get_by_text("还没有讨论").wait_for()
+        p.locator(".composer-collapsed").click()
+        title = p.locator(".composer-title")
+        content = p.locator(".discussion-composer textarea")
+        title.fill("边界条件")
+        content.fill("负数也要测试")
+        bad.add(endpoint)
+        post = p.get_by_text("发布讨论", exact=True)
+        post.click()
+        p.get_by_text("讨论发布失败，内容已保留，请重试").wait_for()
+        self.assertEqual(title.input_value(), "边界条件")
+        self.assertEqual(content.input_value(), "负数也要测试")
+        self.assertEqual(p.get_by_text("讨论已发布").count(), 0)
+        bad.remove(endpoint)
+        item = dict(id="42", authorId="11", authorName="测试管理员",
+                    title="边界条件", contentMarkdown="负数也要测试",
+                    createdAt="2026-12-30T05:31:00Z", status="active",
+                    upvoteCount=0, replyCount=0, myUpvoted=False)
+        p.route("**" + endpoint, lambda r: r.fulfill(json={"data": item}))
+        post.click()
+        p.locator(".composer-collapsed").wait_for()
+        feed.get_by_text("边界条件").wait_for()
+        bad.add("/api/problems/1001/solution/adopt")
+        feed.get_by_text("采纳为题解").click()
+        p.get_by_text("采纳失败，请稍后重试").wait_for()
+        self.assertEqual(feed.get_by_text("已采纳").count(), 0)
+        bad.add("/api/discussions/42/upvote")
+        feed.locator(".vote-btn").click()
+        p.get_by_text("点赞操作失败，请重试").wait_for()
+
+    def test_solution_failure_is_not_empty(self):
+        endpoint = "/api/problems/1001/solution"
+        bad.add(endpoint)
+        self.visit("/problems/1001")
+        p = self.p
+        p.locator(".ptab", has_text="题解").click()
+        p.get_by_text("题解加载失败").wait_for()
+        self.assertEqual(p.get_by_text("撰写题解").count(), 0)
+        bad.remove(endpoint)
+        p.locator(".prob-section").get_by_text("重试").click()
+        p.get_by_text("暂无题解").wait_for()
+
+    def test_notification_read_confirmation(self):
+        p = self.p
+        item = dict(id=81, title="作业批改完成", type="grade", readAt=None)
+        endpoint = "/api/notifications/81/read"
+        bad.add(endpoint)
+
+        def notifications(r):
+            r.fulfill(json={"data": {"items": [item], "total": 1,
+                                      "unreadCount": int(item["readAt"] is None)}})
+
+        def read(r):
+            if endpoint in bad:
+                return r.fallback()
+            item["readAt"] = "2026-12-30T06:00:00Z"
+            r.fulfill(json={"data": True})
+
+        p.route("**/api/notifications?*", notifications)
+        p.route("**" + endpoint, read)
+        self.visit("/notifications")
+        row = p.locator(".notif-page .notif-item")
+        row.click()
+        p.get_by_text("标记已读失败，请重试").wait_for()
+        self.assertEqual(row.locator(".unread-dot").count(), 1)
+        self.assertEqual(p.locator(".bell-dot").inner_text(), "1")
+        bad.remove(endpoint)
+        row.click()
+        row.locator(".unread-dot").wait_for(state="hidden")
+        p.locator(".bell-dot").wait_for(state="hidden")
+        row.wait_for()
+
+    def test_favorites_failure_can_retry(self):
+        bad.add("/api/favorites")
+        self.visit("/favorites")
+        p = self.p
+        p.get_by_text("收藏加载失败").wait_for()
+        bad.clear()
+        p.get_by_text("重试", exact=True).click()
+        p.get_by_text("暂无收藏").wait_for()
+
+    def test_widths(self):
+        self.visit("/problems", login=False)
+        p = self.p
+        p.locator(".pset").wait_for()
+        for width in [
+            360,
+            390,
+            760,
+            761,
+            768,
+            820,
+            980,
+            1024,
+            1080,
+            1100,
+            1180,
+            1280,
+            1366,
+            1440,
+        ]:
+            with self.subTest(width=width):
+                p.set_viewport_size({"width": width, "height": 844})
+                p.wait_for_timeout(320)
+                if width in (390, 768, 1440):
+                    self.screenshot("bank" + str(width))
+                if width in (390, 768):
+                    self.assertTrue(p.locator(".bank-link").first.is_visible())
+                self.assertTrue(
+                    p.locator(".problem-table .diff").first.evaluate(
+                        "e=>e.clientHeight < 36"
+                    )
+                )
+                self.assertLessEqual(
+                    p.evaluate("document.documentElement.scrollWidth"), width
+                )
+                self.assertTrue(
+                    p.locator(".pset .scroll-x").first.evaluate(
+                        "e=>e.scrollWidth <= e.clientWidth + 1"
+                    )
+                )
+        self.assertNotIn(("GET", "/api/problems/my-progress"), calls)
+        self.assertFalse(
+            any(
+                "monaco" in url.path
+                or "CodeEditor" in url.path
+                or "solvePage" in url.path
+                for url in self.scripts
+            )
+        )
+
+    def test_errors(self):
+        bad.update(["/api/problems", "/api/problems/my-progress"])
+        self.visit("/problems")
+        self.assertNotIn("暂无题目", self.p.locator("body").inner_text())
+        bad.clear()
+        self.p.get_by_text("重试列表", exact=True).click()
+        self.p.locator(".pset").get_by_text(
+            problem["title"], exact=True
+        ).first.wait_for(state="attached")
+        self.p.get_by_text("重试进度", exact=True).click()
+        self.p.locator(".ring").wait_for()
+
+    def test_clear_pending_keyword(self):
+        self.visit("/problems?type=program", login=False)
+        p = self.p
+        search = p.get_by_placeholder("搜索题目、标签")
+        search.fill("pending")
+        p.get_by_text("清空全部", exact=True).click()
+        p.wait_for_timeout(450)
+        self.assertEqual(search.input_value(), "")
+        self.assertFalse(urlparse(p.url).query)
+
+    def test_filter_race(self):
+        self.visit("/problems?page=3", login=False)
+        p = self.p
+        pending = []
+
+        def postpone(r):
+            if "type=program" in r.request.url:
+                pending.append(r)
+            else:
+                r.fulfill(json={"data": [dict(problem, title="后选的函数题")]})
+
+        p.route("**/api/problems?*", postpone)
+        with p.expect_request("**/api/problems?*type=program*"):
+            p.get_by_role("button", name="编程题", exact=True).click()
+        p.get_by_role("button", name="函数题", exact=True).click()
+        p.get_by_text("后选的函数题", exact=True).first.wait_for(state="attached")
+        self.assertTrue(pending)
+        for r in pending:
+            r.fulfill(json={"data": [dict(problem, title="先选的编程题")]})
+        p.wait_for_timeout(200)
+        self.assertNotIn("先选的编程题", p.locator("body").inner_text())
+        self.assertIn("type=function", p.url)
+        self.assertNotIn("page=3", p.url)
+
+    def test_dialog_and_partial_export(self):
+        p = self.p
+        self.visit("/super/users")
+        add = p.get_by_role("button", name="添加用户", exact=True)
+        add.click()
+        dialog = p.get_by_role("dialog")
+        self.assertTrue(dialog.evaluate("e=>e.contains(document.activeElement)"))
+        for key, selector in [
+            ("Tab", "#new-user-1"),
+            ("Shift+Tab", "#new-user-0"),
+            ("Shift+Tab", 'button[aria-label="关闭"]'),
+            ("Shift+Tab", "form button.btn-primary"),
+            ("Tab", 'button[aria-label="关闭"]'),
+        ]:
+            p.keyboard.press(key)
+            self.assertTrue(
+                dialog.locator(selector).evaluate("e=>e===document.activeElement"),
+                (key, selector),
+            )
+        p.keyboard.press("Escape")
+        dialog.wait_for(state="hidden")
+        self.assertTrue(add.evaluate("e=>e===document.activeElement"))
+        p.set_viewport_size({"width": 390, "height": 844})
+        p.wait_for_timeout(350)
+        self.screenshot("users390")
+        self.assertTrue(
+            p.locator(".user-table").evaluate(
+                "e=>e.scrollWidth<=e.parentElement.clientWidth+1"
+            )
+        )
+        p.set_viewport_size({"width": 1280, "height": 844})
+        downloads = []
+        p.on("download", lambda d: downloads.append(d))
+
+        def export_response(items, size):
+            return lambda r: r.fulfill(json={"data": {"items": items, "total": size}})
+
+        for size in [0, 1, 500, 501]:
+            items = [
+                dict(
+                    user,
+                    id=str(i),
+                    username="user" + str(i),
+                    role="teacher",
+                    roles=["teacher", "admin"],
+                )
+                for i in range(min(size, 500))
+            ]
+            p.route("**/api/users?*", export_response(items, size))
+            export = p.get_by_role("button", name="导出", exact=True)
+            if not size:
+                export.click()
+                p.get_by_text("当前筛选范围没有可导出的用户").wait_for()
+                self.assertFalse(downloads)
+                continue
+            with p.expect_download() as event:
+                export.click()
+                if size > 500:
+                    self.assertIn("前 500 / 共 501 条", dialog.inner_text())
+                    self.assertEqual(len(downloads), 2)
+                    dialog.get_by_text("导出这部分").click()
+            csv = event.value.path().read_text()
+            self.assertIn("教师、管理员", csv)
+            self.assertEqual(len(csv.splitlines()), len(items) + 1)
+
+    def check_submission(self, mode):
+        p = self.p
+        details = "/api/submissions/S123"
+        posted = []
+        checks = []
+
+        def respond(r):
+            path = urlparse(r.request.url).path
+            if path == "/api/problems/1001/solve":
+                return r.fulfill(
+                    json={
+                        "data": dict(
+                            solve, policy={"canSubmit": True, "usedSubmissions": 0}
+                        )
+                    }
+                )
+            if path == "/api/submissions" and r.request.method == "POST":
+                posted.append(r.request.post_data_json["requestId"])
+                if mode == "retry":
+                    if len(posted) == 1:
+                        return r.abort("timedout")
+                    return r.fulfill(json={"data": api["/api/submissions"][0]})
+                return r.fulfill(
+                    status=202,
+                    json={
+                        "data": {
+                            "targetId": "S123",
+                            "judgeStatus": "queued",
+                            "streamToken": "first" if mode != "legacy" else None,
+                            "streamEndpoint": details + "/stream",
+                        }
+                    },
+                )
+            if path == details + "/stream-token":
+                checks.append("token")
+                return r.fulfill(status=503, json={})
+            if path == details + "/stream":
+                checks.append("stream")
+                if mode == "normal":
+                    frame = (
+                        "event: final"
+                        + chr(10)
+                        + 'data: {"verdict":"AC","score":100}'
+                        + chr(10) * 2
+                    )
+                    return r.fulfill(content_type="text/event-stream", body=frame)
+                return r.fulfill(status=503, json={})
+            if path == details:
+                checks.append("detail")
+                if mode == "denied":
+                    return r.fulfill(status=403, json={})
+                data = api["/api/submissions"][0]
+                if mode == "pending" and checks.count("detail") == 1:
+                    data = dict(data, verdict="PENDING", judgeStatus="running", score=0)
+                if mode == "hidden":
+                    data = dict(data, verdict="SUBMITTED", score=None)
+                return r.fulfill(json={"data": data})
+            return r.fallback()
+
+        p.route("**/api/**", respond)
+        self.visit("/problems/1001")
+        p.locator(".monaco-editor").first.wait_for()
+        p.locator(".monaco-editor .view-lines").first.click()
+        p.keyboard.type("testinput")
+        p.locator(".monaco-editor .view-lines").get_by_text(
+            "testinput", exact=False
+        ).first.wait_for()
+        submit = p.get_by_role("button", name="提交", exact=True).last
+        submit.click()
+        if mode == "retry":
+            p.wait_for_timeout(500)
+            self.assertEqual(len(posted), 1)
+            self.assertTrue(posted[0])
+            submit.click()
+            p.locator(".submission-detail-loaded").get_by_text(
+                "100", exact=True
+            ).first.wait_for()
+            self.assertEqual(posted, [posted[0], posted[0]])
+            with p.expect_response(
+                lambda r: (
+                    r.request.method == "POST"
+                    and urlparse(r.url).path == "/api/submissions"
+                )
+            ):
+                submit.click()
+            self.assertNotEqual(posted[2], posted[1])
+            return
+        if mode == "denied":
+            p.get_by_text("当前无权查看这次提交", exact=False).wait_for(timeout=2000)
+        else:
+            p.locator(".submission-detail-loaded").get_by_text(
+                "已提交，结果待公布" if mode == "hidden" else "100", exact=True
+            ).first.wait_for(timeout=3000)
+        self.assertEqual(len(posted), 1)
+        self.assertEqual(checks[0], "token" if mode == "legacy" else "stream")
+        self.assertEqual(
+            checks.count("detail"), {"normal": 0, "pending": 2}.get(mode, 1)
+        )
+
+    def test_manual_retry(self):
+        self.check_submission("retry")
+
+    def test_pending_after_disconnect(self):
+        self.check_submission("pending")
+
+    def test_legacy_ticket_failure(self):
+        self.check_submission("legacy")
+
+    def test_hidden(self):
+        self.check_submission("hidden")
+
+    def test_denied(self):
+        self.check_submission("denied")
+
+    def test_final(self):
+        self.check_submission("normal")
+
+    def test_submission_batch(self):
+        p = self.p
+        p.set_viewport_size({"width": 390, "height": 844})
+        requests = []
+        rows = [
+            dict(
+                api["/api/submissions"][0],
+                id="S" + str(i),
+                judgeStatus="queued",
+                verdict="PENDING",
+                score=0,
+            )
+            for i in range(20)
+        ]
+
+        def respond(r):
+            from urllib.parse import parse_qs
+
+            query = parse_qs(urlparse(r.request.url).query)
+            if "ids" in query:
+                requests.append(query["ids"][0].split(","))
+            r.fulfill(
+                json={"data": rows, "page": {"total": 20, "pageNo": 1, "pageSize": 20}}
+            )
+
+        p.route("**/api/submissions?*", respond)
+        self.visit("/submissions")
+        p.locator(".sub-tr").first.wait_for()
+        p.evaluate(
+            "Object.defineProperty(document, 'hidden', { configurable:true, value:true }); document.dispatchEvent(new Event('visibilitychange'))"
+        )
+        p.wait_for_timeout(2200)
+        self.assertFalse(requests)
+        self.assertEqual(p.locator(".submission-score").first.inner_text(), "—")
+        self.assertTrue(
+            p.locator(".sub-table-scroller").evaluate(
+                "e=>e.scrollWidth <= e.clientWidth+1"
+            )
+        )
+        self.screenshot("submissions390")
+        with p.expect_request("**/api/submissions?*ids=*"):
+            p.evaluate(
+                "delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))"
+            )
+        p.wait_for_timeout(150)
+        self.assertEqual(requests, [[row["id"] for row in rows]])
+
+    def test_draft_flush_before_debounce(self):
+        self.visit("/problems/1001")
+        p = self.p
+        p.locator(".monaco-editor .view-lines").first.click()
+        p.keyboard.type("leaveEarly")
+        p.get_by_text("保存中…", exact=True).wait_for()
+        with p.expect_request("**/api/problems/1001/draft", timeout=1500) as event:
+            p.evaluate("window.dispatchEvent(new Event('pagehide'))")
+        body = event.value.post_data_json
+        self.assertEqual(body["expectedUserId"], user["id"])
+        self.assertIn("leaveEarly", body["code"])
+        p.get_by_text("已同步", exact=True).wait_for()
+        p.wait_for_timeout(2600)
+        self.assertEqual(calls.count(("PATCH", "/api/problems/1001/draft")), 1)
+
+    def test_draft_retry(self):
+        self.visit("/problems/1001")
+        p = self.p
+        bad.add("/api/problems/1001/draft")
+        p.locator(".monaco-editor .view-lines").first.click()
+        p.keyboard.type("edited")
+        p.get_by_text("未同步，重试", exact=True).click(timeout=6000)
+        bad.clear()
+        p.get_by_text("已同步", exact=True).wait_for(timeout=6000)
+        self.assertEqual(calls.count(("PATCH", "/api/problems/1001/draft")), 2)

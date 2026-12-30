@@ -1,3 +1,5 @@
+import { appHref } from '../shared/lib/basePath';
+import { AppLink } from '../shared/ui/AppLink';
 import {
   ArrowLeft,
   Braces,
@@ -14,31 +16,63 @@ import { session } from '../shared/auth';
 import { AppShell, Button, RichText, SliderCaptcha, Toasts } from '../shared/ui';
 import { LoadingIndicator } from '../shared/components/LoadingIndicator';
 import { ResourceNotFound } from '../shared/components/ResourceNotFound';
-import {
-  StudentDashboard,
-} from '../features/dashboard';
-import { ProblemsPage, ProblemSolvePage, TeacherProblemsPage, AdminProblemsPage, SuperProblemsPage, ProblemEditPage } from '../features/problems';
+import { lazyPanel } from '../shared/ui/lazyPanel';
+import { ProblemsPage } from '../features/problems/listPage';
 import { setLanguageCatalog } from '../features/problems/utils/languageCatalog';
-import { ContestsPage, ContestDetailPage, AdminContestsPage, ContestEditPage } from '../features/contests';
-import { PracticeListPage, PracticeDetailPage, PracticeAdminPage, PracticeEditPage, PracticeCollectionListPage, PracticeCollectionDetailPage, PracticeCollectionAdminPage, PracticeCollectionEditPage } from '../features/practices';
-import { ActivitiesPage, ActivityDetailPage, ActivityManagePage, ActivityEditPage, ActivityRegistrationsPage } from '../features/activities';
-import { CourseListPage, CourseBrowsePage, CourseDetailPage, SuperCoursesPage, TeacherCoursesPage, AssignmentDetailPage, CourseExamDetailPage, CourseEditPage, AssignmentEditPage } from '../features/courses';
-import { SuperUsersPage } from '../features/users';
-import { SuperSystemPage } from '../features/system';
-import { ProfilePage } from '../features/profile';
-import { FavoritesPage } from '../features/favorites';
-import { NotificationsPage } from '../features/notifications/NotificationsPage';
-import { AnnouncementManagePage } from '../features/announcements/AnnouncementManagePage';
-import { RankingPage } from '../features/ranking';
-import { SubmissionsPage } from '../features/submissions/SubmissionsPage';
 import { hasCapability } from '../shared/auth';
 import { currentAppRoute, hasPendingLeave, navigate, notifyRouteBlocked } from '../shared/lib/router';
 import { fitBrandFontSize, splitBrand } from '../shared/lib/siteBrand';
 import { useSiteInfo } from '../shared/lib/useSiteInfo';
 import { displayName } from '../shared/lib/userIdentity';
-import { ForgotPasswordPage, ResetPasswordPage, RegisterPage, ActivatePage, VerifyEmailPage } from '../features/auth/pages';
 import type { Capability, PublicSiteInfo, Role, Toast, User } from '../shared/types';
 import { parseProblemEditorRoute } from '../features/problems/editorRoutes';
+
+const StudentDashboard = lazyPanel(() => import('../features/dashboard').then(m => m.StudentDashboard));
+const ProblemSolvePage = lazyPanel(() => import('../features/problems/solvePage').then(m => m.ProblemSolvePage));
+const TeacherProblemsPage = lazyPanel(() => import('../features/problems/teacherProblemsPage').then(m => m.TeacherProblemsPage));
+const AdminProblemsPage = lazyPanel(() => import('../features/problems/adminProblemsPage').then(m => m.AdminProblemsPage));
+const SuperProblemsPage = lazyPanel(() => import('../features/problems/superProblemsPage').then(m => m.SuperProblemsPage));
+const ProblemEditPage = lazyPanel(() => import('../features/problems/ProblemEditPage').then(m => m.ProblemEditPage));
+const ContestsPage = lazyPanel(() => import('../features/contests').then(m => m.ContestsPage));
+const ContestDetailPage = lazyPanel(() => import('../features/contests').then(m => m.ContestDetailPage));
+const AdminContestsPage = lazyPanel(() => import('../features/contests').then(m => m.AdminContestsPage));
+const ContestEditPage = lazyPanel(() => import('../features/contests').then(m => m.ContestEditPage));
+const PracticeListPage = lazyPanel(() => import('../features/practices').then(m => m.PracticeListPage));
+const PracticeDetailPage = lazyPanel(() => import('../features/practices').then(m => m.PracticeDetailPage));
+const PracticeAdminPage = lazyPanel(() => import('../features/practices').then(m => m.PracticeAdminPage));
+const PracticeEditPage = lazyPanel(() => import('../features/practices').then(m => m.PracticeEditPage));
+const PracticeCollectionListPage = lazyPanel(() => import('../features/practices').then(m => m.PracticeCollectionListPage));
+const PracticeCollectionDetailPage = lazyPanel(() => import('../features/practices').then(m => m.PracticeCollectionDetailPage));
+const PracticeCollectionAdminPage = lazyPanel(() => import('../features/practices').then(m => m.PracticeCollectionAdminPage));
+const PracticeCollectionEditPage = lazyPanel(() => import('../features/practices').then(m => m.PracticeCollectionEditPage));
+const FeedbackPage = lazyPanel(() => import('../features/feedback/FeedbackPage').then(m => m.FeedbackPage));
+const ActivitiesPage = lazyPanel(() => import('../features/activities').then(m => m.ActivitiesPage));
+const ActivityDetailPage = lazyPanel(() => import('../features/activities').then(m => m.ActivityDetailPage));
+const ActivityManagePage = lazyPanel(() => import('../features/activities').then(m => m.ActivityManagePage));
+const ActivityEditPage = lazyPanel(() => import('../features/activities').then(m => m.ActivityEditPage));
+const ActivityRegistrationsPage = lazyPanel(() => import('../features/activities').then(m => m.ActivityRegistrationsPage));
+const CourseListPage = lazyPanel(() => import('../features/courses').then(m => m.CourseListPage));
+const CourseBrowsePage = lazyPanel(() => import('../features/courses').then(m => m.CourseBrowsePage));
+const CourseDetailPage = lazyPanel(() => import('../features/courses').then(m => m.CourseDetailPage));
+const SuperCoursesPage = lazyPanel(() => import('../features/courses').then(m => m.SuperCoursesPage));
+const TeacherCoursesPage = lazyPanel(() => import('../features/courses').then(m => m.TeacherCoursesPage));
+const AssignmentDetailPage = lazyPanel(() => import('../features/courses').then(m => m.AssignmentDetailPage));
+const CourseExamDetailPage = lazyPanel(() => import('../features/courses').then(m => m.CourseExamDetailPage));
+const CourseEditPage = lazyPanel(() => import('../features/courses').then(m => m.CourseEditPage));
+const AssignmentEditPage = lazyPanel(() => import('../features/courses').then(m => m.AssignmentEditPage));
+const SuperUsersPage = lazyPanel(() => import('../features/users').then(m => m.SuperUsersPage));
+const SuperSystemPage = lazyPanel(() => import('../features/system').then(m => m.SuperSystemPage));
+const ProfilePage = lazyPanel(() => import('../features/profile').then(m => m.ProfilePage));
+const FavoritesPage = lazyPanel(() => import('../features/favorites').then(m => m.FavoritesPage));
+const NotificationsPage = lazyPanel(() => import('../features/notifications/NotificationsPage').then(m => m.NotificationsPage));
+const AnnouncementManagePage = lazyPanel(() => import('../features/announcements/AnnouncementManagePage').then(m => m.AnnouncementManagePage));
+const RankingPage = lazyPanel(() => import('../features/ranking').then(m => m.RankingPage));
+const SubmissionsPage = lazyPanel(() => import('../features/submissions/SubmissionsPage').then(m => m.SubmissionsPage));
+const ForgotPasswordPage = lazyPanel(() => import('../features/auth/pages').then(m => m.ForgotPasswordPage));
+const ResetPasswordPage = lazyPanel(() => import('../features/auth/pages').then(m => m.ResetPasswordPage));
+const RegisterPage = lazyPanel(() => import('../features/auth/pages').then(m => m.RegisterPage));
+const ActivatePage = lazyPanel(() => import('../features/auth/pages').then(m => m.ActivatePage));
+const VerifyEmailPage = lazyPanel(() => import('../features/auth/pages').then(m => m.VerifyEmailPage));
 
 /** 演示模式账号提示(仅作为输入框 placeholder,不再决定登录账号)。 */
 // 演示账号参考（README/开发联调用）：super / 密码:admin123。登录页不再展示。
@@ -61,7 +95,7 @@ export function App() {
       if (hasPendingLeave()) {
         // 浏览器前进/后退且当前编辑页有未保存修改：回滚 URL 并触发全局确认
         const target = next;
-        history.pushState({}, '', prevRouteRef.current);
+        history.pushState({}, '', appHref(prevRouteRef.current));
         notifyRouteBlocked(target);
         return;
       }
@@ -92,7 +126,7 @@ export function App() {
   // 网站图标：随配置立即生效（未配置回退默认 /favicon.svg）
   useEffect(() => {
     const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-    if (link) link.href = site?.faviconUrl?.trim() || '/favicon.svg';
+    if (link) link.href = site?.faviconUrl?.trim() || appHref('/favicon.svg');
   }, [site?.faviconUrl]);
 
   // 浏览器标签名：随站点名称配置即时生效（未配置回退默认 EduOJ）
@@ -136,7 +170,7 @@ export function App() {
       const id = Date.now() + Math.random();
       setToasts((items) => [...items, { id, type: 'error', message: '登录已过期，请重新登录' }]);
       window.setTimeout(() => setToasts((items) => items.filter((t) => t.id !== id)), 4000);
-      if (!window.location.pathname.startsWith('/login')) {
+      if (!currentAppRoute().startsWith('/login')) {
         sessionStorage.setItem(AUTH_REDIRECT_KEY, currentAppRoute());
         navigate('/login', { replace: true });
       }
@@ -220,6 +254,7 @@ export function App() {
           fullscreen
         >
           <ProblemSolvePage
+            key={JSON.stringify([currentUser?.id, problemRoute.mode, problemRoute.contextId, problemRoute.problemId])}
             user={currentUser ?? GUEST_USER}
             problemId={problemRoute.problemId}
             toast={toast}
@@ -391,6 +426,7 @@ function isKnownRoute(route: string) {
   if (route.startsWith('/ranking')) return true;
   if (route.startsWith('/submissions')) return true;
   if (route.startsWith('/profile')) return true;
+  if (route.split('?')[0] === '/feedback') return true;
   if (route.startsWith('/favorites')) return true;
   if (route.startsWith('/notifications')) return true;
   if (route.startsWith('/activities')) return true;
@@ -502,6 +538,8 @@ function pageMeta(route: string): PageMeta {
   if (path.startsWith('/admin/collections/') && path.endsWith('/edit')) return { title: '编辑合集', crumb: '出题管理', capability: 'practice.update.own' };
   if (path === '/admin/collections/new') return { title: '新建合集', crumb: '出题管理', capability: 'practice.create.own' };
   if (path.startsWith('/admin/collections')) return { title: '合集管理', crumb: '出题管理', capability: 'practice.update.own' };
+  if (path === '/feedback') return { title: '问题反馈', crumb: '学习' };
+  if (path === '/super/feedback') return { title: '反馈管理', crumb: '超级管理员', capability: 'system.config.manage' };
   if (path.startsWith('/super/users')) return { title: '用户管理', crumb: '超级管理员', capability: 'user.list.all' };
   if (path.startsWith('/super/contests/') && path.includes('/problems/')) return { title: '编辑比赛题', crumb: '超级管理员', capability: 'contest.manage.all' };
   if (path.startsWith('/super/practices/') && path.includes('/problems/')) return { title: '编辑练习题', crumb: '超级管理员', capability: 'practice.manage.all' };
@@ -561,7 +599,7 @@ function renderPage(route: string, user: User, toast: (type: Toast['type'], mess
   if (path.startsWith('/notifications')) return <NotificationsPage user={user} toast={toast} />;
   if (path.startsWith('/teacher/courses/') && path.includes('/assignments/')) {
     const parts = path.split('/');
-    return <AssignmentEditPage user={user} toast={toast} courseId={parts[3] ?? ''} assignmentId={parts[5] ?? ''} />;
+    return <AssignmentEditPage key={[user.id, parts[1], parts[3], parts[5]].join('/')} user={user} toast={toast} courseId={parts[3] ?? ''} assignmentId={parts[5] ?? ''} />;
   }
   if (path === '/teacher/courses/new') return <CourseEditPage user={user} courseId="new" toast={toast} />;
   if (path.startsWith('/teacher/courses/') && path.endsWith('/edit')) return <CourseEditPage user={user} courseId={path.split('/')[3] ?? ''} toast={toast} />;
@@ -578,6 +616,7 @@ function renderPage(route: string, user: User, toast: (type: Toast['type'], mess
   if (path === '/admin/collections/new') return <PracticeCollectionEditPage user={user} collectionId="new" toast={toast} />;
   if (path.startsWith('/admin/collections/') && path.endsWith('/edit')) return <PracticeCollectionEditPage user={user} collectionId={path.split('/')[3] ?? ''} toast={toast} />;
   if (path.startsWith('/admin/collections')) return <PracticeCollectionAdminPage user={user} toast={toast} />;
+  if (path === '/feedback' || path === '/super/feedback') return <FeedbackPage key={user.id + path} manage={path === '/super/feedback'} toast={toast} />;
   if (path.startsWith('/super/users')) return <SuperUsersPage user={user} toast={toast} />;
   if (path.startsWith('/super/problems')) return <SuperProblemsPage user={user} toast={toast} />;
   if (path.startsWith('/super/announcements')) return <AnnouncementManagePage user={user} toast={toast} />;
@@ -589,7 +628,7 @@ function renderPage(route: string, user: User, toast: (type: Toast['type'], mess
   if (path.startsWith('/super/collections')) return <PracticeCollectionAdminPage user={user} toast={toast} superMode />;
   if (path.startsWith('/super/courses/') && path.includes('/assignments/')) {
     const parts = path.split('/');
-    return <AssignmentEditPage user={user} toast={toast} courseId={parts[3] ?? ''} assignmentId={parts[5] ?? ''} superMode />;
+    return <AssignmentEditPage key={[user.id, parts[1], parts[3], parts[5]].join('/')} user={user} toast={toast} courseId={parts[3] ?? ''} assignmentId={parts[5] ?? ''} superMode />;
   }
   if (path.startsWith('/super/courses/') && path.endsWith('/edit')) return <CourseEditPage user={user} courseId={path.split('/')[3] ?? ''} toast={toast} superMode />;
   if (path.startsWith('/super/courses/') && path.split('/').length > 3) return <CourseEditPage user={user} courseId={path.split('/')[3] ?? ''} toast={toast} superMode />;
@@ -609,7 +648,7 @@ function PermissionDenied({ capability }: { capability: Capability }) {
       <ShieldAlertIcon />
       <h2>没有访问权限</h2>
       <p>当前账号缺少能力：<code>{capability}</code>。请切换到拥有该能力的角色，或联系超级管理员授权。</p>
-      <a className="btn btn-primary" href="/"><ArrowLeft size={16} /> 返回工作台</a>
+      <AppLink className="btn btn-primary" href="/"><ArrowLeft size={16} /> 返回工作台</AppLink>
     </CardLike>
   );
 }
@@ -690,7 +729,7 @@ function LoginPage({ onLogin, toast, site }: {
     <div className="login-page">
       <div className="login-card">
         <section className="login-intro">
-          <a
+          <AppLink
             className="brand"
             href="/"
             onClick={(e) => { e.preventDefault(); navigate('/'); }}
@@ -701,14 +740,14 @@ function LoginPage({ onLogin, toast, site }: {
                 {brandParts.accent ? <><span>{brandParts.prefix}</span><span>{brandParts.accent}</span></> : brandParts.prefix}
               </span>
             )}
-          </a>
+          </AppLink>
           <h1>{site?.subtitle?.trim() || '在线评测与教学一体化平台'}</h1>
           <p>从公开刷题、课程作业、比赛训练到教学统计，统一账号和统一权限边界。</p>
         </section>
         <section className="login-form">
           <div className="login-title">
             <h2>登录</h2>
-            <a className="skip-login" href="/problems" onClick={(e) => { e.preventDefault(); navigate('/problems'); }}>暂不登录 ›</a>
+            <AppLink className="skip-login" href="/problems" onClick={(e) => { e.preventDefault(); navigate('/problems'); }}>暂不登录 ›</AppLink>
           </div>
           <div className="field">
             <label>账号</label>
@@ -744,11 +783,11 @@ function LoginPage({ onLogin, toast, site }: {
           <Button className="btn-primary btn-lg btn-block" disabled={loading} icon={<LogIn />} onClick={login}>{loading ? '登录中' : '登录'}</Button>
           <Button className="btn-ghost btn-lg btn-block mt-12" icon={<Shield />} onClick={() => toast('info','SSO 接入开发中,请使用账号密码登录')}>使用校园统一身份认证登录</Button>
           <div className="login-foot">
-            <a href="/forgot-password" onClick={(e) => { e.preventDefault(); navigate('/forgot-password'); }}>忘记密码？</a>
+            <AppLink href="/forgot-password" onClick={(e) => { e.preventDefault(); navigate('/forgot-password'); }}>忘记密码？</AppLink>
             {site?.openRegister ? (
               <>
                 <span className="dot">·</span>
-                <a href="/register" onClick={(e) => { e.preventDefault(); navigate('/register'); }}>注册账号</a>
+                <AppLink href="/register" onClick={(e) => { e.preventDefault(); navigate('/register'); }}>注册账号</AppLink>
               </>
             ) : null}
           </div>
@@ -790,8 +829,8 @@ function HomeworkExamRedirect() {
       <h2>请从课程进入</h2>
       <p>作业与考试在课程内进行，提交记录暂不支持直接跳回题目页。请先进入对应课程查看作业/考试。</p>
       <div style={{ display: 'flex', gap: 12 }}>
-        <a className="btn btn-primary" href="/courses/browse">前往课程</a>
-        <a className="btn btn-ghost" href="/submissions"><ArrowLeft size={16} /> 返回提交中心</a>
+        <AppLink className="btn btn-primary" href="/courses/browse">前往课程</AppLink>
+        <AppLink className="btn btn-ghost" href="/submissions"><ArrowLeft size={16} /> 返回提交中心</AppLink>
       </div>
     </CardLike>
   );

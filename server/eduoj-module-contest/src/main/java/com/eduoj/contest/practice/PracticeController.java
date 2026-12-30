@@ -162,7 +162,7 @@ public class PracticeController {
                                                    @RequestBody Map<String, Object> patch) {
         requireCapability(me, Capability.PRACTICE_UPDATE_OWN);
         Integer problemId = normalizeProblemId(problemIdRaw);
-        return ApiResponse.ok(practiceService.updatePracticeProblem(me.userId(),
+        return ApiResponse.ok(practiceService.updatePracticeProblem(me,
                 me.can(Capability.PRACTICE_MANAGE_ALL), id, problemId, patch));
     }
 

@@ -36,6 +36,8 @@ public class ContestEntity {
     private Boolean examMode;
     /** 来源标记：'course' = 课程作业/考试创建的私有活动（列表/日历过滤，不出现在比赛列表）；普通比赛为 null */
     private String origin;
+    // 报名事务独立维护人数，编辑活动不能回写旧快照。
+    @TableField(updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.NEVER)
     private Integer participants;
     private Boolean frozen;
     /** 置顶到比赛列表 Hero（管理端手动设置，任意状态可置顶） */

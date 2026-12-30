@@ -1,5 +1,6 @@
 package com.eduoj.contest.practice;
 
+import com.eduoj.common.security.AuthPrincipal;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.eduoj.common.error.ApiException;
@@ -56,6 +57,7 @@ public class PracticeService {
 
     private final com.eduoj.contest.mapper.ContestMapper contestMapper;
     private final ContextProblemMapper contextProblemMapper;
+    private final org.springframework.beans.factory.ObjectProvider<com.eduoj.problem.service.ProblemService> problemWriter;
     private final ProblemMapper problemMapper;
     private final SubmissionMapper submissionMapper;
     private final UserMapper userMapper;
@@ -552,7 +554,6 @@ public class PracticeService {
         ProblemEntity cloned = contestService.cloneProblemForContest(source, userId, id);
         cloned.setSourceContextType("practice"); // 练习题 sourceContextType='practice'，与比赛彻底区分（问题模块 contest 过滤天然排除）
         cloned.setOriginProblemId(assetProblemId); // 记录来源题库资产 id，供管理端「已导入」去重
-        cloned.setId(allocateProblemId());
         problemMapper.insert(cloned);
         ContextProblemEntity ref = new ContextProblemEntity();
         ref.setId(newRefId());
@@ -581,7 +582,7 @@ public class PracticeService {
                 .eq(ContextProblemEntity::getProblemId, problemId));
         if (ref == null) throw ApiException.notFound("练习题不存在");
         contextProblemMapper.deleteById(ref.getId());
-        problemMapper.deleteById(problemId);
+        problemWriter.getObject().deleteWithTestcase(problemId);
         practiceProgressCache.evictStanding(id); // 题目变化，简单榜缓存失效
         return get(userId, canManageAll, id);
     }
@@ -619,21 +620,8 @@ public class PracticeService {
         problem.setTagIds(List.of());
         problem.setSource(str(body, "source", "练习内创建"));
         problem.setPracticeMode("acm"); // 练习统一 ACM 二值计分
-        problem.setStatement(str(body, "statement", ""));
-        problem.setInputDescription(str(body, "inputDescription", ""));
-        problem.setOutputDescription(str(body, "outputDescription", ""));
-        problem.setSampleInput(str(body, "sampleInput", ""));
-        problem.setSampleOutput(str(body, "sampleOutput", ""));
-        problem.setSamples(List.of());
-        problem.setConstraints(str(body, "constraints", ""));
-        Integer timeLimit = intOrNull(body.get("timeLimitMs"));
-        problem.setTimeLimitMs(timeLimit == null ? 1000 : timeLimit);
-        Integer memoryLimit = intOrNull(body.get("memoryLimitMb"));
-        problem.setMemoryLimitMb(memoryLimit == null ? 256 : memoryLimit);
-        problem.setTestcaseVersion(1);
-        problem.setJudgeConfig(new HashMap<>());
-        problem.setId(allocateProblemId());
-        problemMapper.insert(problem);
+        problem.setDisplayIndex(label);
+        problemWriter.getObject().insertWithContent(problem, userId, canManageAll, body);
 
         ContextProblemEntity ref = new ContextProblemEntity();
         ref.setId(newRefId());
@@ -649,12 +637,15 @@ public class PracticeService {
         ref.setCreatedBy(userId);
         contextProblemMapper.insert(ref);
         practiceProgressCache.evictStanding(practiceId); // 题目变化，简单榜缓存失效
-        return get(userId, canManageAll, practiceId);
+        PracticeView saved = get(userId, canManageAll, practiceId);
+        saved.setCreatedProblemId("P" + problem.getId());
+        return saved;
     }
 
     /** 场内题引用维护（docs/23 §7）：题号/别名/放出/权重，与比赛 updateContestProblem 对称。 */
     @Transactional
-    public PracticeView updatePracticeProblem(Long userId, boolean canManageAll, String practiceId, Integer problemId, Map<String, Object> patch) {
+    public PracticeView updatePracticeProblem(AuthPrincipal me, boolean canManageAll, String practiceId, Integer problemId, Map<String, Object> patch) {
+        Long userId = me.userId();
         ContestEntity practice = mustPractice(practiceId);
         ContestAccess.ensureManage(userId, canManageAll, practice);
         ContextProblemEntity ref = contextProblemMapper.selectOne(Wrappers.lambdaQuery(ContextProblemEntity.class)
@@ -664,14 +655,19 @@ public class PracticeService {
         if (ref == null) throw ApiException.notFound("练习题不存在");
         if (patch.containsKey("label")) {
             String label = str(patch, "label", ref.getLabel());
-            if (label != null) label = label.trim().toUpperCase(Locale.ROOT);
+            if (label == null || label.isBlank()) throw new ApiException(ErrorCode.VALIDATION_FAILED, "题号不能为空");
+            label = label.trim().toUpperCase(Locale.ROOT);
             ensureLabelAvailable(practiceId, label, problemId);
             ref.setLabel(label);
         }
         if (patch.containsKey("aliasTitle")) ref.setAliasTitle(str(patch, "aliasTitle", ref.getAliasTitle()));
         if (patch.containsKey("released")) ref.setReleased(bool(patch.get("released"), Boolean.TRUE.equals(ref.getReleased())));
         if (patch.containsKey("weight")) ref.setWeight(intOrNull(patch.get("weight")) == null ? 0 : intOrNull(patch.get("weight")));
-        contextProblemMapper.updateById(ref);
+        if (patch.containsKey("content")) {
+            problemWriter.getObject().updateContextContent(me, "practice", practiceId, problemId,
+                    patch.get("content"), patch.containsKey("label") ? ref.getLabel() : null);
+        }
+        contextProblemMapper.updateMetadata(ref, patch);
         practiceProgressCache.evictStanding(practiceId); // 题号/别名/放出变化，简单榜缓存失效
         return get(userId, canManageAll, practiceId);
     }
@@ -1014,6 +1010,9 @@ public class PracticeService {
     }
 
     private void ensureLabelAvailable(String id, String label, Integer excludeProblemId) {
+        if (label == null || label.isBlank() || label.codePointCount(0, label.length()) > 16) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "题号长度应为 1 到 16 个字符");
+        }
         List<ContextProblemEntity> existing = refsOf(id);
         boolean dup = existing.stream().anyMatch(r -> r.getLabel().equalsIgnoreCase(label)
                 && (excludeProblemId == null || !Objects.equals(r.getProblemId(), excludeProblemId)));
@@ -1034,7 +1033,7 @@ public class PracticeService {
                 .level(e.getDifficultyLevel()).text(e.getDifficultyText()).build();
     }
 
-    /** 实时统计某练习的正式参与人数（对齐比赛 ContestService.countOfficialParticipants）。 */
+    /** 实时统计某练习的正式参与人数（与比赛正式报名人数口径一致）。 */
     private int countOfficialParticipants(String practiceId) {
         Long count = contestRegistrationMapper.selectCount(Wrappers.lambdaQuery(ContestRegistrationEntity.class)
                 .eq(ContestRegistrationEntity::getContestId, practiceId)
@@ -1072,18 +1071,7 @@ public class PracticeService {
             throw new ApiException(ErrorCode.CONFLICT, "练习已关闭，不可参加");
         }
         if (findRegistration(id, userId, false) == null) {
-            ContestRegistrationEntity reg = new ContestRegistrationEntity();
-            reg.setContestId(id);
-            reg.setUserId(userId);
-            reg.setVirtual(false);
-            reg.setRegisteredAt(OffsetDateTime.now());
-            try {
-                contestRegistrationMapper.insert(reg);
-                practice.setParticipants(countOfficialParticipants(id));
-                contestMapper.updateById(practice);
-            } catch (org.springframework.dao.DuplicateKeyException ignored) {
-                // 并发参加：唯一索引兜底，忽略本次
-            }
+            contestRegistrationMapper.joinOfficial(id, userId);
         }
         return get(userId, canManageAll, id);
     }
@@ -1137,12 +1125,6 @@ public class PracticeService {
         } catch (NumberFormatException ex) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "题目 ID 格式不正确");
         }
-    }
-
-    private Integer allocateProblemId() {
-        Integer next = jdbcTemplate.queryForObject(
-                "SELECT GREATEST(nextval('problems_id_seq'), 1001)", Integer.class);
-        return next == null ? 1001 : next;
     }
 
     private String newPracticeId() {

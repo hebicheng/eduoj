@@ -46,7 +46,7 @@ public class CourseService {
     private final CourseMemberMapper memberMapper;
     private final UserMapper userMapper;
     private final CourseCoverMapper courseCoverMapper;
-    private final com.eduoj.infra.storage.CosStorageService storageService;
+    private final com.eduoj.infra.storage.ImageStorage storageService;
     private final com.eduoj.favorite.service.FavoriteService favoriteService;
 
     // ── 权限助手 ──

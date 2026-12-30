@@ -12,23 +12,25 @@ export function DiscussionPanel(props: {
   user: User;
   discussions: Discussion[];
   loading: boolean;
+  failed: boolean;
+  onRetry: () => void;
   isAdmin: boolean;
-  onVote: (id: string) => void;
-  onPromote: (d: Discussion) => void;
-  onPost: (title: string, content: string) => void;
-  onComment: (discussionId: string, content: string) => void;
+  onVote: (id: string) => Promise<void>;
+  onPromote: (d: Discussion) => Promise<void>;
+  onPost: (title: string, content: string) => Promise<void>;
   onDeleteDiscussion: (discussionId: string) => void;
   onUpdateDiscussion: (d: Discussion) => void;
-  onAdopted: (discussionId: string) => void;
   toast: (type: 'success' | 'error' | 'info', msg: string) => void;
 }) {
-  const { problemHref, problemNo, user, discussions, isAdmin, onVote, onPromote, onPost, onComment, onDeleteDiscussion, onUpdateDiscussion, onAdopted, toast } = props;
+  const { problemHref, problemNo, user, discussions, isAdmin, onVote, onPromote, onPost, onDeleteDiscussion, onUpdateDiscussion, loading, failed, onRetry, toast } = props;
 
-  // 采纳讨论为题解:调后端 + 标记本地状态
+  const [promoting, setPromoting] = useState(false);
   const handlePromote = async (d: Discussion) => {
-    if (d.status === 'adopted') return;
-    await onPromote(d);
-    onAdopted(d.id);
+    if (promoting || d.status === 'adopted') return;
+    setPromoting(true);
+    try { await onPromote(d); }
+    catch { toast('error', '采纳失败，请稍后重试'); }
+    finally { setPromoting(false); }
   };
 
   // 分享深链:定位到本题讨论 tab + 具体讨论锚点 (单 fragment, ? 参数放在 # 前面是位置标记,真正锚点用 #discussion-{id})
@@ -40,11 +42,21 @@ export function DiscussionPanel(props: {
   const [text, setText] = useState('');
   const [expandComposer, setExpandComposer] = useState(false);
 
-  const post = () => {
+  const [posting, setPosting] = useState(false);
+  const post = async () => {
+    if (posting || loading) return;
     const t = title.trim(); const body = text.trim();
     if (!body) return toast('error', '请输入讨论内容');
-    onPost(t || '讨论', body);
-    setTitle(''); setText(''); setExpandComposer(false);
+    setPosting(true);
+    try {
+      await onPost(t || '讨论', body);
+      setTitle(''); setText(''); setExpandComposer(false);
+      toast('success', '讨论已发布');
+    } catch {
+      toast('error', '讨论发布失败，内容已保留，请重试');
+    } finally {
+      setPosting(false);
+    }
   };
 
   return (
@@ -69,14 +81,14 @@ export function DiscussionPanel(props: {
       ) : expandComposer ? (
         <div className="discussion-composer">
           <div className="composer-avatar"><span className="avatar sm">{user.avatarText}</span></div>
-          <div className="composer-body">
+          <div className="composer-body" inert={posting}>
             <input className="input composer-title" placeholder="一句话总结你的想法(可选)" value={title} onChange={(e) => setTitle(e.target.value)} />
             <MarkdownToolbarEditor value={text} onChange={setText} height={180} minHeight={120} maxHeight={420} toast={toast} />
             <div className="composer-footer">
               <span className="composer-hint">支持 Markdown + KaTeX 公式</span>
               <div className="flex gap-6">
                 <button className="btn btn-sm btn-ghost" onClick={() => setExpandComposer(false)}>取消</button>
-                <Button className="btn-primary btn-sm" icon={<Send />} disabled={!text.trim()} onClick={post}>发布讨论</Button>
+                <Button className="btn-primary btn-sm" icon={<Send />} disabled={loading || posting || !text.trim()} onClick={post}>发布讨论</Button>
               </div>
             </div>
           </div>
@@ -92,7 +104,9 @@ export function DiscussionPanel(props: {
 
       {/* 讨论流 */}
       <div className="discussion-feed">
-        {discussions.length === 0 && !expandComposer && (
+        {loading && <p role="status">正在加载讨论…</p>}
+        {failed && <p role="alert">讨论加载失败 <Button disabled={posting} onClick={onRetry}>重试</Button></p>}
+        {!loading && !failed && discussions.length === 0 && !expandComposer && (
           <EmptyState title="还没有讨论" detail="分享你的解题思路、边界条件或值得注意的错例。" icon={<MessageSquare />} />
         )}
         {discussions.filter(Boolean).map((d, i) => (
@@ -104,7 +118,7 @@ export function DiscussionPanel(props: {
             currentUser={user}
             onVote={onVote}
             onPromote={handlePromote}
-            onComment={onComment}
+            promoting={promoting}
             onDeleted={onDeleteDiscussion}
             onUpdated={onUpdateDiscussion}
             buildShareUrl={buildShareUrl}

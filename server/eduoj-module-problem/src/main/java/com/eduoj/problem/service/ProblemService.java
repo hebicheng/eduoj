@@ -1,5 +1,7 @@
 package com.eduoj.problem.service;
 
+import com.eduoj.common.security.AuthPrincipal;
+import com.eduoj.common.security.Capability;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.eduoj.common.error.ApiException;
 import com.eduoj.common.error.ErrorCode;
@@ -24,6 +26,7 @@ import com.eduoj.user.entity.UserEntity;
 import com.eduoj.user.mapper.UserMapper;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.io.IOException;
@@ -725,6 +728,7 @@ public class ProblemService {
         return view;
     }
 
+    @Transactional
     public ProblemView create(Long userId, List<String> roles, boolean canManageAll, java.util.Map<String, Object> payload) {
         // id: 不再读取 payload.id,完全由 PostgreSQL identity + MBP IdType.AUTO 自增分配(insert 后 DB 自动回填 p.id).
         // displayIndex: 用户传入则用(比赛/作业/考试题号 A/B/C 或 1/2/3);否则公共题库留空(列表按 id 排序).
@@ -752,20 +756,31 @@ public class ProblemService {
         p.setSourceContextId(sourceContextId);
         p.setVisibility(resolveVisibility(kind, ownerType, assetScope, sourceContextType, p.getCourseId()));
         p.setCreatorId(userId);
+        p.setSource("自建");
+        p.setPracticeMode(normalizedPracticeMode(str(payload, "practiceMode", "acm")));
+        insertWithContent(p, userId, canManageAll, payload);
+        ProblemView view = ProblemView.from(p);
+        decorateTags(view, p, userId, canManageAll);
+        enrichOwnerDisplay(view);
+        return view;
+    }
+
+    /** 归属、题型与计分模式由各引擎确定，题面、判题配置和测试数据在同一事务内写入。 */
+    @Transactional
+    public void insertWithContent(ProblemEntity p, Long userId, boolean canManageAll, Map<String, Object> payload) {
         // 标签：同步新标签入库（pending），剔除 rejected，题目存 tag_ids（id 关联，重命名自动跟随）
         List<String> rawTags = normalizedTags(toStringList(payload.get("tags")));
         p.setTagIds(tagService.syncProblemTags(userId, rawTags));
-        p.setSource(str(payload, "source", "自建"));
-        p.setPracticeMode(normalizedPracticeMode(str(payload, "practiceMode", "acm")));
+        p.setSource(str(payload, "source", p.getSource()));
         p.setTimeLimitMs(intVal(payload, "timeLimitMs", 1000));
         p.setMemoryLimitMb(intVal(payload, "memoryLimitMb", 256));
         p.setTestcaseVersion(1);
         p.setSamples(samplesFromPayload(payload));
         p.setConstraints(str(payload, "constraints", null));
         p.setJudgeConfig(judgeConfigFromPayload(payload, null));
-        p.setBlankScore(intVal(payload, "blankScore", 100));
-        // 题面字段：create 支持一步完整创建（避免 create 壳 + update 补的两步不一致，
-        // 例如 practiceMode 创建期定案却由 update 修改触发校验）
+        p.setHints(mapEntries(payload.get("hints")));
+        int blankScore = intVal(payload, "blankScore", 100);
+        p.setBlankScore(blankScore > 0 ? blankScore : 100);
         p.setStatement(str(payload, "statement", null));
         p.setInputDescription(str(payload, "inputDescription", null));
         p.setOutputDescription(str(payload, "outputDescription", null));
@@ -777,15 +792,12 @@ public class ProblemService {
         problemMapper.insert(p);
         // testcaseId 绑定（对齐 update：走 TestcaseService.bind 对账绑定/解绑；id 由 insert 回填）
         if (payload.containsKey("testcaseId")) {
-            String newTcId = str(payload, "testcaseId", null);
+            String newTcId = blankToNull(str(payload, "testcaseId", null));
             testcaseBinder.bind(p.getId(), newTcId, userId);
             p.setTestcaseId(newTcId);
+            applyTestcaseEntries(userId, canManageAll, p, payload);
             problemMapper.updateById(p);
         }
-        ProblemView view = ProblemView.from(p);
-        decorateTags(view, p, userId, canManageAll);
-        enrichOwnerDisplay(view);
-        return view;
     }
 
     /**
@@ -847,6 +859,27 @@ public class ProblemService {
         return view;
     }
 
+    /** 调用方已校验活动和题单权限。课程引擎委托不授予题库管理权。 */
+    @Transactional
+    public void updateContextContent(AuthPrincipal me, String type, String activityId, Integer id,
+                                     Object content, String label) {
+        if (!(content instanceof Map<?, ?> fields)) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "题目内容格式错误");
+        }
+        boolean canManageAll = me.can(Capability.PROBLEM_MANAGE_ALL);
+        ProblemEntity problem = requireOwned(me.userId(), canManageAll, id);
+        if (!"context".equals(problem.getKind()) || !type.equals(problem.getSourceContextType())
+                || !activityId.equals(problem.getSourceContextId())) {
+            throw ApiException.conflict("题目不属于当前活动");
+        }
+        Map<String, Object> patch = new HashMap<>();
+        fields.forEach((key, value) -> patch.put(String.valueOf(key), value));
+        // 题号仅接受题单已校验的值，活动编辑不改变资产审核和公开范围。
+        patch.keySet().removeAll(Set.of("displayIndex", "assetScope", "visibility", "reviewStatus"));
+        if (label != null) patch.put("displayIndex", label);
+        updateContent(me.userId(), canManageAll, id, patch, problem);
+    }
+
     /**
      * 编辑题目。只允许改「题面+基础配置+绑定测试数据」这一组字段——
      * type/visibility/practiceMode 属于创建期定案（避免已发布题目行为悄悄变化），
@@ -854,14 +887,14 @@ public class ProblemService {
      * testcaseId 由前端拿"上传接口返回的 id"再回填过来，本方法只做绑定校验和引用改写。
      *
      */
+    @Transactional
     public ProblemView update(Long userId, boolean canManageAll, Integer id, java.util.Map<String, Object> patch) {
-        ProblemEntity p = requireOwned(userId, canManageAll, id);
+        return updateContent(userId, canManageAll, id, patch, requireOwned(userId, canManageAll, id));
+    }
 
-        // testcaseVersion: 测试数据版本,内容变更时递增以让判题机刷新缓存
-        boolean contentChanged = isContentChanged(p, patch);
-        if (contentChanged) {
-            p.setTestcaseVersion((p.getTestcaseVersion() == null ? 1 : p.getTestcaseVersion()) + 1);
-        }
+    private ProblemView updateContent(Long userId, boolean canManageAll, Integer id,
+                                      Map<String, Object> patch, ProblemEntity p) {
+        JudgeSettings before = JudgeSettings.of(p);
 
         if (patch.containsKey("title")) p.setTitle(str(patch, "title", p.getTitle()));
         if (patch.containsKey("displayIndex")) {
@@ -884,17 +917,7 @@ public class ProblemService {
                 || patch.containsKey("functionTemplates") || patch.containsKey("blankConfig")) {
             p.setJudgeConfig(judgeConfigFromPayload(patch, p.getJudgeConfig()));
         }
-        if (patch.containsKey("hints")) {
-            Object v = patch.get("hints");
-            if (v instanceof java.util.List<?> l) {
-                @SuppressWarnings("unchecked")
-                java.util.List<java.util.Map<String, Object>> hints = l.stream()
-                        .filter(x -> x instanceof java.util.Map<?, ?>)
-                        .map(x -> (java.util.Map<String, Object>) x)
-                        .toList();
-                p.setHints(hints);
-            }
-        }
+        if (patch.containsKey("hints")) p.setHints(mapEntries(patch.get("hints")));
         if (patch.containsKey("practiceMode")) {
             String nextPracticeMode = normalizedPracticeMode(str(patch, "practiceMode", p.getPracticeMode()));
             if (!nextPracticeMode.equalsIgnoreCase(p.getPracticeMode())) {
@@ -932,12 +955,22 @@ public class ProblemService {
         }
         // testcaseId：由 TestcaseService.bind() 处理绑定/解绑对账，不在这里直改
         if (patch.containsKey("testcaseId")) {
-            String newTcId = str(patch, "testcaseId", null);
+            String newTcId = blankToNull(str(patch, "testcaseId", null));
             testcaseBinder.bind(id, newTcId, userId);
             p.setTestcaseId(newTcId);
         }
+        if ("published".equals(p.getStatus())) requirePublishable(p);
+        boolean entriesChanged = applyTestcaseEntries(userId, canManageAll, p, patch);
+        if (entriesChanged || !before.equals(JudgeSettings.of(p))) {
+            p.setTestcaseVersion(Objects.requireNonNullElse(p.getTestcaseVersion(), 1) + 1);
+        }
         p.setUpdatedAt(OffsetDateTime.now());
-        problemMapper.updateById(p);
+        // MyBatis 默认忽略 null，显式清空已解绑字段。
+        var fields = new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<ProblemEntity>()
+                .eq(ProblemEntity::getId, id)
+                .set(patch.containsKey("testcaseId") && p.getTestcaseId() == null, ProblemEntity::getTestcaseId, null)
+                .set(patch.containsKey("displayIndex") && p.getDisplayIndex() == null, ProblemEntity::getDisplayIndex, null);
+        problemMapper.update(p, fields);
         contestProblemScoreSyncService.syncByProblem(p);
         ProblemView view = ProblemView.from(p);
         decorateTags(view, p, userId, canManageAll);
@@ -1006,7 +1039,11 @@ public class ProblemService {
 
     @SuppressWarnings("unchecked")
     private java.util.List<java.util.Map<String, Object>> samplesFromPayload(java.util.Map<String, Object> payload) {
-        Object v = payload.get("samples");
+        return mapEntries(payload.get("samples"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> mapEntries(Object v) {
         if (v instanceof java.util.List<?> l) {
             return l.stream()
                     .filter(x -> x instanceof java.util.Map<?, ?>)
@@ -1025,27 +1062,29 @@ public class ProblemService {
         return java.util.List.of();
     }
 
+    @Transactional
     public boolean delete(Long userId, boolean canManageAll, Integer id) {
         ProblemEntity p = requireOwned(userId, canManageAll, id);
         // 仅 draft 或无提交无引用可删(01 §4.6);其余走下架
         if (!"draft".equals(p.getStatus()) && (p.getSubmissionCount() > 0 || p.getReferenceCount() > 0)) {
             throw ApiException.conflict("题目已有提交或被引用,不能删除,请改为下架");
         }
-        problemMapper.deleteById(id);
-        // 解绑题目关联的测试数据（bound_problem_id 置 null），避免产生指向已删题目的孤儿样例
-        testcaseBinder.unbindProblem(p.getTestcaseId(), id);
+        deleteWithTestcase(id);
         return true;
     }
 
+    @Transactional
+    public void deleteWithTestcase(Integer id) {
+        ProblemEntity problem = lockedProblem(id);
+        if (problem == null) return;
+        testcaseBinder.unbindProblem(problem.getTestcaseId(), id);
+        problemMapper.deleteById(id);
+    }
+
+    @Transactional
     public ProblemView publish(Long userId, boolean canManageAll, Integer id) {
         ProblemEntity p = requireOwned(userId, canManageAll, id);
-        // 发布校验（01 §5.4）：program/function 题必须绑定 testcase；blank 题必须有 answer
-        if ("program".equals(p.getType()) || "function".equals(p.getType())) {
-            if (p.getTestcaseId() == null || p.getTestcaseId().isBlank()) {
-                throw new ApiException(ErrorCode.PROBLEM_NOT_PUBLISHABLE,
-                        "题目未上传测试数据，无法发布");
-            }
-        }
+        requirePublishable(p);
         p.setStatus("published");
         p.setVisibility(resolveVisibility(currentKind(p), currentOwnerType(p), currentAssetScope(p), p.getSourceContextType(), p.getCourseId()));
         problemMapper.updateById(p);
@@ -1055,9 +1094,11 @@ public class ProblemService {
         return view;
     }
 
+    @Transactional
     public ProblemView retire(Long userId, boolean canManageAll, Integer id) {
         ProblemEntity p = requireOwned(userId, canManageAll, id);
         p.setStatus("retired");
+        if ("pending".equals(currentReviewStatus(p))) p.setReviewStatus("none");
         problemMapper.updateById(p);
         ProblemView view = ProblemView.from(p);
         decorateTags(view, p, userId, canManageAll);
@@ -1066,6 +1107,7 @@ public class ProblemService {
     }
 
     /** 提交公开审核：个人资产题进入 review_status=pending。 */
+    @Transactional
     public ProblemView submitReview(Long userId, boolean canManageAll, Integer id) {
         ProblemEntity p = requireOwned(userId, canManageAll, id);
         if (!"asset".equals(currentKind(p))) {
@@ -1094,14 +1136,19 @@ public class ProblemService {
     }
 
     /** 审核(超管/授权管理员):pass→公共资产发布, reject→review_status=rejected。 */
+    @Transactional
     public ProblemView review(boolean canReview, Integer id, boolean pass) {
         if (!canReview) throw ApiException.forbidden();
-        ProblemEntity p = problemMapper.selectById(id);
+        ProblemEntity p = lockedProblem(id);
         if (p == null) throw ApiException.notFound("题目不存在");
         if (!"asset".equals(currentKind(p))) {
             throw ApiException.conflict("只有题库资产题可以审核公开");
         }
+        if (!"published".equals(p.getStatus()) || !"pending".equals(currentReviewStatus(p))) {
+            throw ApiException.conflict("题目不在待审核状态，请刷新列表");
+        }
         if (pass) {
+            requirePublishable(p);
             p.setAssetScope("public");
             p.setReviewStatus("approved");
             p.setVisibility("public");
@@ -1129,9 +1176,10 @@ public class ProblemService {
     }
 
     /** 超管控制题目是否显示在公共题库。 */
+    @Transactional
     public ProblemView setPublicVisibility(boolean canManageAll, Integer id, boolean publicVisible) {
         if (!canManageAll) throw ApiException.forbidden();
-        ProblemEntity p = problemMapper.selectById(id);
+        ProblemEntity p = lockedProblem(id);
         if (p == null) throw ApiException.notFound("题目不存在");
         if (!"asset".equals(currentKind(p))) {
             throw ApiException.conflict("活动题不能直接调整公共题库可见性");
@@ -1140,6 +1188,7 @@ public class ProblemService {
             throw ApiException.conflict("只有已发布题目才能调整公共题库可见性");
         }
         if (publicVisible) {
+            requirePublishable(p);
             p.setAssetScope("public");
             p.setReviewStatus("approved");
             p.setVisibility("public");
@@ -1207,28 +1256,14 @@ public class ProblemService {
         return new TestSpjResponse(cr.verdict(), cr.compileOutput());
     }
 
-    // ── 内容字段集合 (用于判定是否需要递增 testcaseVersion) ──
-
-    private static final java.util.StringJoiner CONTENT_KEYS = new java.util.StringJoiner("|");
-
-    static {
-        // 初始化内容字段 key 集合(用 StringJoiner 仅为 IDE 友好命名,实际用 Set)
-    }
-
-    private static final java.util.Set<String> CONTENT_FIELD_KEYS = java.util.Set.of(
-            "title", "statement", "inputDescription", "outputDescription",
-            "sampleInput", "sampleOutput", "samples", "constraints",
-            "allowedLanguages", "checkerType", "stopOnFirstFailure", "reportMode",
-            "spjCode", "spjLanguage", "functionTemplates", "blankConfig",
-            "hints", "timeLimitMs", "memoryLimitMb", "practiceMode", "blankScore"
-    );
-
-    /** 判断 patch 是否包含内容字段变更 */
-    private boolean isContentChanged(ProblemEntity p, java.util.Map<String, Object> patch) {
-        for (String key : patch.keySet()) {
-            if (CONTENT_FIELD_KEYS.contains(key)) return true;
+    // 题面与提示的修改不影响已经排队的判题任务。
+    private record JudgeSettings(String type, String testcaseId, Integer timeMs, Integer memoryMb,
+                                 Integer blankScore, Map<String, Object> config) {
+        static JudgeSettings of(ProblemEntity p) {
+            return new JudgeSettings(p.getType(), p.getTestcaseId(), p.getTimeLimitMs(), p.getMemoryLimitMb(),
+                    "blank".equals(p.getType()) ? p.getBlankScore() : null,
+                    p.getJudgeConfig() == null ? Map.of() : p.getJudgeConfig());
         }
-        return false;
     }
 
     // ── 做题页统一响应 (ProblemSolveEnvelope) ──
@@ -1343,7 +1378,11 @@ public class ProblemService {
     public void saveDraft(Long userId, Integer problemId, String contextType, String contextId,
                           String language, String code) {
         if (userId == null) return;
-        draftService.saveDraft(userId, problemId, contextType, contextId, language, code);
+        String type = contextType == null || contextType.isBlank() ? "public"
+                : contextType.trim().toLowerCase(java.util.Locale.ROOT);
+        String scope = "public".equals(type) ? null : contextId;
+        resolveContext(userId, problemId, type, scope);
+        draftService.saveDraft(userId, problemId, type, scope, language, code);
     }
 
     /** 从提交记录计算用户题目状态 */
@@ -1424,8 +1463,42 @@ public class ProblemService {
         return userProblemStateMapper.countSubmissionsInContext(userId, problemId, contextType, contextId);
     }
 
+    private ProblemEntity lockedProblem(Integer id) {
+        return problemMapper.selectOne(new LambdaQueryWrapper<ProblemEntity>()
+                .eq(ProblemEntity::getId, id).last("FOR UPDATE"));
+    }
+
+    private boolean applyTestcaseEntries(Long userId, boolean canManageAll, ProblemEntity problem, Map<String, Object> body) {
+        if (problem.getTestcaseId() != null && body.get("testcaseEntries") instanceof List<?> entries && !entries.isEmpty()) {
+            return testcaseBinder.editEntries(userId, canManageAll, problem.getTestcaseId(), Map.of("entries", entries)).changed();
+        }
+        return false;
+    }
+
+    public void requirePublishable(ProblemEntity problem) {
+        Map<String, Object> config = problem.getJudgeConfig() == null ? Map.of() : problem.getJudgeConfig();
+        if ("blank".equals(problem.getType())) {
+            if (!(config.get("blankConfig") instanceof Map<?, ?> blank)
+                    || !(blank.get("answer") instanceof String answer) || answer.isBlank()) {
+                throw new ApiException(ErrorCode.PROBLEM_NOT_PUBLISHABLE, "填空题未配置参考答案，无法发布");
+            }
+            return;
+        }
+        if (problem.getTimeLimitMs() == null || problem.getTimeLimitMs() <= 0
+                || problem.getMemoryLimitMb() == null || problem.getMemoryLimitMb() <= 0) {
+            throw new ApiException(ErrorCode.PROBLEM_NOT_PUBLISHABLE, "时间和内存限制必须为正数");
+        }
+        if (!StringUtils.hasText(problem.getTestcaseId()) || testcaseBinder.get(problem.getTestcaseId()).getCaseCount() <= 0) {
+            throw new ApiException(ErrorCode.PROBLEM_NOT_PUBLISHABLE, "题目未上传有效测试数据，无法发布");
+        }
+        if ("spj".equals(config.get("checkerType")) && (!(config.get("spj") instanceof Map<?, ?> spj)
+                || !(spj.get("sourceCode") instanceof String code) || code.isBlank())) {
+            throw new ApiException(ErrorCode.PROBLEM_NOT_PUBLISHABLE, "未配置特殊判题程序，无法发布");
+        }
+    }
+
     private ProblemEntity requireOwned(Long userId, boolean canManageAll, Integer id) {
-        ProblemEntity p = problemMapper.selectById(id);
+        ProblemEntity p = lockedProblem(id);
         if (p == null) throw ApiException.notFound("题目不存在");
         if (!canManageAll && !ownedBy(p, userId)) {
             throw ApiException.forbidden("只能管理自己创建的题目");
@@ -1543,7 +1616,7 @@ public class ProblemService {
         return "private";
     }
 
-    private void applyPublicAssetClause(LambdaQueryWrapper<ProblemEntity> wrapper) {
+    public static void applyPublicAssetClause(LambdaQueryWrapper<ProblemEntity> wrapper) {
         wrapper.and(x -> x.eq(ProblemEntity::getAssetScope, "public")
                 .or(y -> y.isNull(ProblemEntity::getAssetScope)
                         .eq(ProblemEntity::getVisibility, "public")));

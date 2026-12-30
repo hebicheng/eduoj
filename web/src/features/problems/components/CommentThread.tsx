@@ -1,3 +1,4 @@
+import { AppLink } from '../../../shared/ui/AppLink';
 import { Send } from 'lucide-react';
 import { formatDistanceStrict } from 'date-fns';
 import { zhCN } from 'date-fns/locale';
@@ -29,7 +30,7 @@ export function CommentThread({ comments, onPost, disabled }: {
               <div className="comment-main">
                 <div className="comment-head">
                   {profileHref(c.authorId) ? (
-                    <a className="comment-author" href={profileHref(c.authorId)!}>{c.authorName}</a>
+                    <AppLink className="comment-author" href={profileHref(c.authorId)!}>{c.authorName}</AppLink>
                   ) : <b>{c.authorName}</b>}
                   <time className="t-xs">{formatDistanceStrict(new Date(c.createdAt), new Date(), { addSuffix: true, locale: zhCN })}</time>
                 </div>

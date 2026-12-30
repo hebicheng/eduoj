@@ -1,187 +1,195 @@
 package com.eduoj.submission.sse;
 
-import lombok.extern.slf4j.Slf4j;
+import com.eduoj.common.error.ApiException;
+import com.eduoj.common.error.ErrorCode;
+import com.eduoj.judge.config.JudgeProperties;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PreDestroy;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.BiConsumer;
+import java.util.*;
+import java.util.concurrent.*;
 
-/**
- * 进程内 SseEmitter 持有层（单实例 JVM 内部，不跨进程）。
- * <p>
- * worker（在另一个线程）调 push* 方法向已注册的 emitter 推送事件。
- * 注册/注销自动覆盖（保证同一个 targetId 只有一个活跃 emitter）。
- *
- * <p>P0 不做 Redis pub/sub 扩到多实例；多实例时同一 targetId 只连在一台上，
- * 另一台上的 worker 推送不到，但 submission 的 status 已落库，前端会退化为 polling getSubmission。
- */
-@Slf4j
+/** Local fan-out. Submission catch-up uses PostgreSQL, only short-lived runs need replay. */
 @Component
 public class SseEmitterRegistry {
+    private record Frame(String name, Object data, boolean terminal) {}
+    public record StatusEvent(String judgeStatus, int done, int total) {}
+    private record Snapshot(List<Frame> frames, long expires, int bytes) {}
 
-    private static final long RECENT_TTL_MS = 120_000L;
+    private static final int MAX_CONNECTIONS = 2048;
+    private static final int MAX_PER_USER = 16;
+    private static final int MAX_CACHE_BYTES = 16 * 1024 * 1024;
+    private final Map<String, Map<SseEmitter, Connection>> subscriptions = new HashMap<>();
+    private final Map<Long, Integer> counts = new HashMap<>();
+    private final LinkedHashMap<String, Snapshot> snapshots = new LinkedHashMap<>();
+    private final ObjectMapper json;
+    private int cachedBytes;
+    private int active;
+    private final ThreadPoolExecutor writers = new ThreadPoolExecutor(8, 8, 0, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(MAX_CONNECTIONS), Thread.ofPlatform().daemon().name("sse-write-", 0).factory());
+    private final ScheduledExecutorService clock = Executors.newSingleThreadScheduledExecutor(
+            Thread.ofPlatform().daemon().name("sse-heartbeat").factory());
 
-    /** key = targetId（submissionId or runId） */
-    private final ConcurrentHashMap<String, SseEmitter> emitters = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, CopyOnWriteArrayList<CachedEvent>> recentEvents = new ConcurrentHashMap<>();
+    public SseEmitterRegistry(JudgeProperties properties, ObjectMapper json) {
+        this.json = json;
+        int interval = Math.max(1, properties.getStreamKeepaliveSeconds());
+        clock.scheduleWithFixedDelay(this::heartbeat, interval, interval, TimeUnit.SECONDS);
+    }
 
-    /** broadcast：全局异常等事件 */
-    private final List<BiConsumer<String, Exception>> globalExceptionHandlers = new ArrayList<>();
+    @PreDestroy
+    public void close() {
+        clock.shutdownNow();
+        writers.shutdownNow();
+    }
 
-    /**
-     * 注册 emitter。
-     *
-     * @return 包装后的 emitter（已挂 completion/timeout/error 回调自清理）
-     */
-    public SseEmitter register(String targetId, SseEmitter emitter) {
-        SseEmitter previous = emitters.put(targetId, emitter);
+    public synchronized void register(Long userId, String id, SseEmitter emitter) {
+        if (active >= MAX_CONNECTIONS || counts.getOrDefault(userId, 0) >= MAX_PER_USER) {
+            throw new ApiException(ErrorCode.RATE_LIMITED, "连接过多，请稍后重试");
+        }
+        Connection connection = new Connection(userId, id, emitter);
+        subscriptions.computeIfAbsent(id, key -> new HashMap<>()).put(emitter, connection);
+        counts.merge(userId, 1, Integer::sum);
+        active++;
+        emitter.onCompletion(() -> unregister(id, emitter));
+        emitter.onTimeout(() -> unregister(id, emitter));
+        emitter.onError(error -> unregister(id, emitter));
+        Snapshot recent = snapshots.get(id);
+        if (recent != null && recent.expires > System.currentTimeMillis()) {
+            recent.frames.forEach(connection::offer);
+        }
+    }
+
+    public synchronized void unregister(String id, SseEmitter emitter) {
+        var group = subscriptions.get(id);
+        if (group == null) return;
+        Connection connection = group.remove(emitter);
+        if (connection == null) return;
+        connection.closed = true;
+        if (group.isEmpty()) subscriptions.remove(id);
+        counts.computeIfPresent(connection.userId, (key, count) -> count == 1 ? null : count - 1);
+        active--;
+    }
+
+    public synchronized boolean isRegistered(String id) { return subscriptions.containsKey(id); }
+    public synchronized int size() { return active; }
+
+    private synchronized void heartbeat() {
+        trim(System.currentTimeMillis());
+        Frame ping = new Frame(null, null, false);
+        subscriptions.values().forEach(group -> group.values().forEach(c -> c.offer(ping)));
+    }
+
+    public void pushStatus(String id, String status, int done, int total) {
+        broadcast(id, new Frame("status", new StatusEvent(status, done, total), false));
+    }
+
+    public void pushTestcase(String id, Map<String, Object> testcase) {
+        broadcast(id, new Frame("testcase", testcase, false));
+    }
+
+    public void pushFinal(String id, Object payload) {
+        broadcast(id, new Frame("final", payload, true));
+    }
+
+    public synchronized void catchUp(String id, SseEmitter emitter, String name, Object payload) {
+        var group = subscriptions.get(id);
+        Connection connection = group == null ? null : group.get(emitter);
+        if (connection != null) connection.offer(new Frame(name, payload, "final".equals(name)));
+    }
+
+    private synchronized void broadcast(String id, Frame frame) {
+        if (id.startsWith("R")) remember(id, frame);
+        var group = subscriptions.get(id);
+        if (group != null) group.values().forEach(c -> c.offer(frame));
+    }
+
+    private void remember(String id, Frame frame) {
+        Snapshot previous = snapshots.remove(id);
+        int bytes = 0;
+        List<Frame> frames = new ArrayList<>();
         if (previous != null) {
-            log.warn("SSE emitter replacement for targetId={}", targetId);
-            try {
-                previous.complete();
-            } catch (Exception ignored) { }
+            cachedBytes -= previous.bytes;
+            bytes = previous.bytes;
+            frames.addAll(previous.frames);
+        }
+        int size;
+        try { size = json.writeValueAsBytes(frame.data).length; }
+        catch (Exception ignored) { return; }
+        if (size > 1024 * 1024) return;
+        if (frames.size() >= 255 || bytes + size > 1024 * 1024) {
+            frames.clear();
+            bytes = 0;
+        }
+        frames.add(frame);
+        long now = System.currentTimeMillis();
+        snapshots.put(id, new Snapshot(frames, now + 120000, bytes + size));
+        cachedBytes += bytes + size;
+        trim(now);
+    }
+
+    private void trim(long now) {
+        while (!snapshots.isEmpty() && (cachedBytes > MAX_CACHE_BYTES || snapshots.size() > 512
+                || snapshots.firstEntry().getValue().expires <= now)) {
+            cachedBytes -= snapshots.pollFirstEntry().getValue().bytes;
+        }
+    }
+
+    private final class Connection {
+        final Long userId;
+        final String id;
+        final SseEmitter emitter;
+        final ArrayDeque<Frame> queue = new ArrayDeque<>();
+        boolean draining;
+        boolean terminal;
+        volatile boolean closed;
+
+        Connection(Long userId, String id, SseEmitter emitter) {
+            this.userId = userId;
+            this.id = id;
+            this.emitter = emitter;
         }
 
-        emitter.onCompletion(() -> {
-            log.debug("SSE completed targetId={}", targetId);
-            emitters.remove(targetId, emitter);
-        });
-        emitter.onTimeout(() -> {
-            log.debug("SSE timed out targetId={}", targetId);
-            emitters.remove(targetId, emitter);
-            try {
-                emitter.complete();
-            } catch (Exception ignored) { }
-        });
-        emitter.onError(ex -> {
-            log.warn("SSE error targetId={}: {}", targetId, ex.getMessage());
-            emitters.remove(targetId, emitter);
-        });
-        return emitter;
-    }
-
-    /**
-     * 注销 emitter（不发 complete）。
-     */
-    public void unregister(String targetId) {
-        emitters.remove(targetId);
-    }
-
-    public boolean isRegistered(String targetId) {
-        return emitters.containsKey(targetId);
-    }
-
-    public boolean replayCached(String targetId, SseEmitter emitter) {
-        cleanupRecent();
-        List<CachedEvent> events = recentEvents.get(targetId);
-        if (events == null || events.isEmpty()) return false;
-        boolean terminal = false;
-        try {
-            for (CachedEvent event : events) {
-                emitter.send(SseEmitter.event().name(event.name()).data(event.data()));
-                terminal = terminal || event.terminal();
+        synchronized void offer(Frame frame) {
+            if (closed || terminal) return;
+            if (frame.name == null && draining) return;
+            if ("status".equals(frame.name)) queue.removeIf(old -> "status".equals(old.name));
+            if (queue.size() >= 64) queue.removeFirst();
+            queue.addLast(frame);
+            terminal = frame.terminal;
+            if (!draining) {
+                draining = true;
+                try { writers.execute(this::drain); }
+                catch (RejectedExecutionException ex) {
+                    draining = false;
+                    terminal = false;
+                    queue.clear(); // On overload the client recovers via the submission snapshot.
+                }
             }
-            if (terminal) {
-                emitter.complete();
-                unregister(targetId);
-                recentEvents.remove(targetId);
+        }
+
+        void drain() {
+            while (!closed) {
+                Frame next;
+                synchronized (this) {
+                    next = queue.pollFirst();
+                    if (next == null) { draining = false; return; }
+                }
+                try {
+                    emitter.send(next.name == null ? SseEmitter.event().comment("ping")
+                            : SseEmitter.event().name(next.name).data(next.data));
+                    if (next.terminal) {
+                        unregister(id, emitter);
+                        emitter.complete();
+                        return;
+                    }
+                } catch (Exception ex) {
+                    unregister(id, emitter);
+                    emitter.completeWithError(ex);
+                    return;
+                }
             }
-        } catch (Exception ex) {
-            log.warn("replayCached failed targetId={}: {}", targetId, ex.getMessage());
-            emitters.remove(targetId, emitter);
-        }
-        return terminal;
-    }
-
-    public void pushStatus(String targetId, String judgeStatus, int done, int total) {
-        StatusEvent status = new StatusEvent(judgeStatus, done, total);
-        remember(targetId, "status", status, false);
-        SseEmitter emitter = emitters.get(targetId);
-        if (emitter == null) return;
-        try {
-            emitter.send(SseEmitter.event()
-                    .name("status")
-                    .data(status));
-        } catch (Exception ex) {
-            log.warn("pushStatus failed targetId={}: {}", targetId, ex.getMessage());
-            emitters.remove(targetId, emitter);
         }
     }
-
-    public void pushTestcase(String targetId, java.util.Map<String, Object> testcase) {
-        remember(targetId, "testcase", testcase, false);
-        SseEmitter emitter = emitters.get(targetId);
-        if (emitter == null) return;
-        try {
-            emitter.send(SseEmitter.event()
-                    .name("testcase")
-                    .data(testcase));
-        } catch (Exception ex) {
-            log.warn("pushTestcase failed targetId={}: {}", targetId, ex.getMessage());
-            emitters.remove(targetId, emitter);
-        }
-    }
-
-    public void pushFinal(String targetId, Object payload) {
-        remember(targetId, "final", payload, true);
-        SseEmitter emitter = emitters.get(targetId);
-        if (emitter == null) return;
-        try {
-            emitter.send(SseEmitter.event()
-                    .name("final")
-                    .data(payload));
-            emitter.complete();
-        } catch (Exception ex) {
-            log.warn("pushFinal failed targetId={}: {}", targetId, ex.getMessage());
-            try {
-                emitter.completeWithError(ex);
-            } catch (Exception ignored) { }
-        }
-        emitters.remove(targetId);
-    }
-
-    public void completeWithError(String targetId, Throwable ex) {
-        SseEmitter emitter = emitters.get(targetId);
-        if (emitter == null) return;
-        try {
-            emitter.completeWithError(ex);
-        } catch (Exception ignored) { }
-        emitters.remove(targetId);
-    }
-
-    public int size() {
-        return emitters.size();
-    }
-
-    public record StatusEvent(String judgeStatus, int done, int total) { }
-
-    private void remember(String targetId, String name, Object data, boolean terminal) {
-        cleanupRecent();
-        CopyOnWriteArrayList<CachedEvent> events = recentEvents.computeIfAbsent(targetId, ignored -> new CopyOnWriteArrayList<>());
-        if ("testcase".equals(name) && data instanceof java.util.Map<?, ?> incoming && incoming.get("tcIndex") instanceof Number idx) {
-            events.removeIf(event -> "testcase".equals(event.name())
-                    && event.data() instanceof java.util.Map<?, ?> existing
-                    && existing.get("tcIndex") instanceof Number oldIdx
-                    && oldIdx.intValue() == idx.intValue());
-        }
-        if ("status".equals(name)) {
-            events.removeIf(event -> "status".equals(event.name()));
-        }
-        if (terminal) {
-            events.removeIf(event -> "final".equals(event.name()));
-        }
-        events.add(new CachedEvent(name, data, System.currentTimeMillis(), terminal));
-    }
-
-    private void cleanupRecent() {
-        long cutoff = System.currentTimeMillis() - RECENT_TTL_MS;
-        recentEvents.entrySet().removeIf(entry -> entry.getValue().stream().allMatch(event -> event.createdAt() < cutoff));
-    }
-
-    private record CachedEvent(String name, Object data, long createdAt, boolean terminal) { }
 }

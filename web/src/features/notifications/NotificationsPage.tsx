@@ -1,7 +1,9 @@
+import { AppLink } from '../../shared/ui/AppLink';
 import { Bell, CheckCheck, FileText, Megaphone } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type AppNotification } from '../../shared/api';
 import { AnnouncementDetailModal, type AnnouncementListItem } from '../../shared/components/AnnouncementList';
+import { useRemoteData } from '../../shared/hooks/useRemoteData';
 import { navigate } from '../../shared/lib/router';
 import { Button, Card, EmptyState, Pagination, RichText } from '../../shared/ui';
 import type { User } from '../../shared/types';
@@ -42,47 +44,38 @@ function groupByDay(items: AppNotification[]) {
 /** 通知中心独立页（/notifications）：全部/未读 tab + 时间分组 + 点击跳转 */
 export function NotificationsPage({ user, toast }: { user: User; toast: ToastFn }) {
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
-  const [items, setItems] = useState<AppNotification[]>([]);
-  const [total, setTotal] = useState(0);
-  const [unreadCount, setUnreadCount] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize] = useState(20);
-  const [loading, setLoading] = useState(false);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [annDetail, setAnnDetail] = useState<AnnouncementListItem | null>(null);
 
-  const load = () => {
-    setLoading(true);
-    api.listNotifications({ filter, pageNo: page, pageSize })
-      .then((res) => {
-        setItems(res.items);
-        setTotal(res.total);
-        setUnreadCount(res.unreadCount);
-      })
-      .catch(() => toast('error', '通知加载失败'))
-      .finally(() => setLoading(false));
-  };
-  useEffect(() => { if (user) load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [user?.id, filter, page]);
+  const pending = useRef(new Set<number>());
+  const [markingAll, setMarkingAll] = useState(false);
+  const fetchPage = useCallback(() => api.listNotifications({ filter, pageNo: page, pageSize }),
+    [filter, page, pageSize, user.id]);
+  const { data, loading, failed, refresh } = useRemoteData(fetchPage, null, Boolean(user));
+  const { items = [], total = 0, unreadCount = 0 } = data ?? {};
+  useEffect(() => {
+    const reload = () => { void refresh(); };
+    window.addEventListener('oj:notifications-read', reload);
+    return () => window.removeEventListener('oj:notifications-read', reload);
+  }, [refresh]);
+  useEffect(() => {
+    if (!loading && !failed && data && page > 1 && page > Math.ceil(total / pageSize)) {
+      setPage(Math.max(1, Math.ceil(total / pageSize)));
+    }
+  }, [data, page, total, pageSize, loading, failed]);
 
   const markRead = (it: AppNotification) => {
-    if (!it.readAt) {
-      setUnreadCount((c) => Math.max(0, c - 1));
-      setItems((list) => list.map((x) => (x.id === it.id ? { ...x, readAt: new Date().toISOString() } : x)));
-      api.markNotificationRead(it.id).catch(() => {});
+    if (!it.readAt && !pending.current.has(it.id) && !markingAll) {
+      pending.current.add(it.id);
+      api.markNotificationRead(it.id)
+        .then(() => window.dispatchEvent(new Event('oj:notifications-read')))
+        .catch(() => toast('error', '标记已读失败，请重试'))
+        .finally(() => pending.current.delete(it.id));
     }
     // 公告类通知：点击拉取公告详情（原标题/作者/来源名/全文），复用工作台公告详情弹窗
     if (it.type === 'announce') {
-      const fallback: AnnouncementListItem = {
-        id: String(it.id),
-        avatar: <Megaphone size={16} style={{ color: 'var(--brand)' }} />,
-        tone: 'g5',
-        name: '公告',
-        group: '公告',
-        time: it.createdAt ? new Date(it.createdAt).toLocaleString('zh-CN', { hour12: false }) : '',
-        title: it.title,
-        preview: (it.content || '').replace(/[#>*_`\n]/g, ' ').trim().slice(0, 80) || it.title,
-        body: it.content || it.title,
-      };
       const annId = it.bizId ?? String(it.id);
       api.getAnnouncement(annId)
         .then((d) => {
@@ -104,19 +97,21 @@ export function NotificationsPage({ user, toast }: { user: User; toast: ToastFn 
             targetId: d.targetId != null ? String(d.targetId) : null,
           });
         })
-        .catch(() => setAnnDetail(fallback));
+        .catch(() => toast('error', '公告暂时无法打开，请检查课程或比赛状态后重试'));
       return;
     }
     if (it.link) navigate(it.link);
   };
   const markAllRead = () => {
+    if (markingAll) return;
+    setMarkingAll(true);
     api.markAllNotificationsRead()
       .then(() => {
-        setUnreadCount(0);
-        setItems((list) => list.map((x) => ({ ...x, readAt: new Date().toISOString() })));
+        window.dispatchEvent(new Event('oj:notifications-read'));
         toast('success', '已全部标记为已读');
       })
-      .catch(() => toast('error', '操作失败'));
+      .catch(() => toast('error', '标记已读失败，请重试'))
+      .finally(() => setMarkingAll(false));
   };
   const toggleExpand = (id: number) => setExpanded((s) => {
     const n = new Set(s);
@@ -139,7 +134,7 @@ export function NotificationsPage({ user, toast }: { user: User; toast: ToastFn 
           <p>{unreadCount > 0 ? `${unreadCount} 条未读` : '全部已读'} · 共 {total} 条通知 · 已读通知保留 90 天，到期自动清理</p>
         </div>
         <div className="sp" />
-        <Button className="btn-soft btn-sm" icon={<CheckCheck />} disabled={unreadCount === 0} onClick={markAllRead}>全部已读</Button>
+        <Button className="btn-soft btn-sm" icon={<CheckCheck />} disabled={markingAll || loading || failed || unreadCount === 0} onClick={markAllRead}>全部已读</Button>
       </div>
 
       <div className="tabs problem-manage-tabs tab-hscroll" style={{ marginBottom: 12 }}>
@@ -152,7 +147,9 @@ export function NotificationsPage({ user, toast }: { user: User; toast: ToastFn 
       </div>
 
       <Card className="card-pad">
-        {loading && !items.length ? (
+        {failed ? (
+          <p role="alert">通知加载失败 <Button onClick={refresh}>重试</Button></p>
+        ) : loading ? (
           <div className="py-24 center muted t-sm">加载中…</div>
         ) : !items.length ? (
           <EmptyState title="暂无通知" detail={filter === 'unread' ? '没有未读通知。' : '通知会显示在这里：审核结果、作业考试发布、成绩发布、互动消息等。'} icon={<Bell />} />
@@ -208,9 +205,9 @@ export function NotificationsPage({ user, toast }: { user: User; toast: ToastFn 
         onClose={() => setAnnDetail(null)}
         headerAction={(a) => (
           a.scope === 'course' && a.targetId ? (
-            <a className="btn btn-ghost btn-sm" href={`/course/${a.targetId}`} onClick={() => setAnnDetail(null)}>进入课程</a>
+            <AppLink className="btn btn-ghost btn-sm" href={`/courses/${a.targetId}`} onClick={() => setAnnDetail(null)}>进入课程</AppLink>
           ) : a.scope === 'contest' && a.targetId ? (
-            <a className="btn btn-ghost btn-sm" href={`/contests/${a.targetId}`} onClick={() => setAnnDetail(null)}>进入比赛</a>
+            <AppLink className="btn btn-ghost btn-sm" href={`/contests/${a.targetId}`} onClick={() => setAnnDetail(null)}>进入比赛</AppLink>
           ) : null
         )}
       />

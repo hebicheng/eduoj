@@ -1,3 +1,4 @@
+import { AppLink } from '../../shared/ui/AppLink';
 import { useEffect, useState } from 'react';
 import { Medal, TrendingUp, Trophy, Users } from 'lucide-react';
 import { api } from '../../shared/api';
@@ -132,7 +133,7 @@ export function RankingPage({ user }: { user: User | null }) {
                     <td className="mono">#{row.rank}</td>
                     <td>
                       {profileHref(row.userId) ? (
-                        <a className="rank-name" href={profileHref(row.userId)!}>{row.realName || row.username}</a>
+                        <AppLink className="rank-name" href={profileHref(row.userId)!}>{row.realName || row.username}</AppLink>
                       ) : <b>{row.realName || row.username}</b>}
                       <div className="muted t-xs">{row.className || row.department || tierLabel(row.tier)}</div>
                     </td>
@@ -179,7 +180,7 @@ export function RankingPage({ user }: { user: User | null }) {
                                 <span className={`podium-medal ${idx === 0 ? 'g1' : idx === 1 ? 'g2' : 'g3'}`}>{idx + 1}</span>
                               </span>
                               {profileHref(row.userId) ? (
-                                <a className="podium-name" href={profileHref(row.userId)!}>{row.realName || row.username}</a>
+                                <AppLink className="podium-name" href={profileHref(row.userId)!}>{row.realName || row.username}</AppLink>
                               ) : <b className="podium-name">{row.realName || row.username}</b>}
                               <span className="podium-score">{isCourse ? `${row.score} 分` : row.score}</span>
                             </>
@@ -206,7 +207,7 @@ export function RankingPage({ user }: { user: User | null }) {
                   ) : (
                     <p className="muted mt-12">当前范围暂无你的名次</p>
                   )}
-                  <a href="/profile" className="btn btn-soft btn-sm btn-block mt-12"><Users />查看个人主页</a>
+                  <AppLink href="/profile" className="btn btn-soft btn-sm btn-block mt-12"><Users />查看个人主页</AppLink>
                 </div>
               ) : null}
 
@@ -222,7 +223,7 @@ export function RankingPage({ user }: { user: User | null }) {
                         <div key={`m-${row.userId}`} className="movers-item">
                           <Avatar name={row.realName || row.username} avatarText={row.avatarText} avatarUrl={row.avatarUrl} size="sm" />
                           {profileHref(row.userId) ? (
-                            <a className="sp movers-name" href={profileHref(row.userId)!}>{row.realName || row.username}</a>
+                            <AppLink className="sp movers-name" href={profileHref(row.userId)!}>{row.realName || row.username}</AppLink>
                           ) : <span className="sp movers-name">{row.realName || row.username}</span>}
                           <span className="movers-bar"><i style={{ width: `${pct}%` }} /></span>
                           <b className="movers-up">+{delta}</b>

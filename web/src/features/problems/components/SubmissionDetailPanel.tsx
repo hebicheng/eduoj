@@ -65,8 +65,9 @@ export function SubmissionDetailPanel(props: {
   const isBlank = submission.language === 'blank';
   const vClass = verdictClass(submission.verdict);
   const vTone = verdictTone(submission.verdict);
-  const isActiveJudge = submission.judgeStatus === 'queued' || submission.judgeStatus === 'compiling' || submission.judgeStatus === 'running';
-  const headLabel = isActiveJudge ? judgeStatusName(submission.judgeStatus) : (VERDICT_LABEL[submission.verdict] ?? submission.verdict);
+  const isActiveJudge = submission.verdict === 'PENDING' || submission.judgeStatus === 'queued' || submission.judgeStatus === 'compiling' || submission.judgeStatus === 'running';
+  const score = isActiveJudge ? undefined : submission.score;
+  const headLabel = isResultHidden ? '已提交，结果待公布' : isActiveJudge ? judgeStatusName(submission.judgeStatus) : (VERDICT_LABEL[submission.verdict] ?? submission.verdict);
   const headTone = isActiveJudge ? 'pe' : vTone;
   const heading = problem?.title ?? title;
 
@@ -113,14 +114,14 @@ export function SubmissionDetailPanel(props: {
                 {!isResultHidden && submission.judgedAt ? (
                   <><span className="dot-sep" /><span>评测于 {formatDate(submission.judgedAt)}</span></>
                 ) : null}
-                {!isResultHidden ? <><span className="dot-sep" /><span><b style={{ color: 'var(--ink)' }}>{submission.score ?? '--'}</b> 分</span></> : null}
+                {!isResultHidden ? <><span className="dot-sep" /><span><b style={{ color: 'var(--ink)' }}>{score ?? '—'}</b> 分</span></> : null}
               </div>
             </div>
             {onReuse ? <Button className="btn-sm btn-soft" icon={<Copy />} onClick={onReuse}>复用</Button> : null}
           </div>
 
           {/* CE 编译错误 */}
-          {isCE && submission.compileOutput ? (
+          {!isResultHidden && isCE && submission.compileOutput ? (
             <div className="ce-error-card">
               <div className="ce-error-head">
                 <ShieldAlert style={{ width: 18, height: 18, color: 'var(--wa)' }} />
@@ -132,7 +133,7 @@ export function SubmissionDetailPanel(props: {
           ) : null}
 
           {/* 非 CE 时的普通 compileOutput */}
-          {!isCE && submission.compileOutput ? (
+          {!isResultHidden && !isCE && submission.compileOutput ? (
             <div className="io-block">
               <div className="k">编译输出</div>
               <pre style={{ color: 'var(--tle)' }}>{submission.compileOutput}</pre>
@@ -147,7 +148,7 @@ export function SubmissionDetailPanel(props: {
             </div>
           ) : isBlank ? (
             <div className="submission-kpis">
-              <div><span>得分</span><b style={{ color: (submission.score ?? 0) > 0 ? 'var(--ac)' : 'var(--wa)' }}>{submission.score ?? '--'} 分</b></div>
+              <div><span>得分</span><b style={{ color: score == null ? 'var(--ink-2)' : score > 0 ? 'var(--ac)' : 'var(--wa)' }}>{score ?? '—'} 分</b></div>
               <div><span>评测结果</span><b>{submission.verdict === 'AC' ? '答案正确' : '答案错误'}</b></div>
             </div>
           ) : (
@@ -160,7 +161,7 @@ export function SubmissionDetailPanel(props: {
                   {isCE ? '--' : summary.total ? `${summary.passed} / ${summary.total}` : '--'}
                 </b>
               </div>
-              <div><span>得分</span><b style={{ color: (submission.score ?? 0) > 0 ? 'var(--ac)' : 'var(--wa)' }}>{submission.score ?? '--'}</b></div>
+              <div><span>得分</span><b style={{ color: score == null ? 'var(--ink-2)' : score > 0 ? 'var(--ac)' : 'var(--wa)' }}>{score ?? '—'}</b></div>
               <div><span>语言</span><b className="lang">{submission.language}</b></div>
               <div><span>评测状态</span><b>{judgeStatusName(submission.judgeStatus)}</b></div>
             </div>

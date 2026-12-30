@@ -1,3 +1,4 @@
+import { AppLink } from '../../../../shared/ui/AppLink';
 import { Expand, Info, Lock, Medal, RefreshCw, Trophy, UserRound } from 'lucide-react';
 import { Avatar, Button, Card, CardHeader, EmptyState } from '../../../../shared/ui';
 import type { Contest } from '../../../../shared/types';
@@ -147,7 +148,7 @@ export function StandingTab({
                         )}
                         <div>
                           {profileHref(r.id) ? (
-                            <a className="board-player-name" href={profileHref(r.id)!}>{r.name}</a>
+                            <AppLink className="board-player-name" href={profileHref(r.id)!}>{r.name}</AppLink>
                           ) : (
                             <b>{r.name}</b>
                           )}

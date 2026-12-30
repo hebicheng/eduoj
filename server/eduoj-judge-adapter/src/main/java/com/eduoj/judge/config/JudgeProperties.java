@@ -28,6 +28,9 @@ public class JudgeProperties {
 
     /** 单次判题超时（秒） */
     private int timeoutSeconds = 130;
+    /** First complete frame and subsequent idle limits, seconds. Batch runs may be silent. */
+    private int firstFrameSeconds = 130;
+    private int streamIdleSeconds = 130;
 
     /** 异步队列总开关：false 时走旧的同步判题（灰度回滚） */
     private boolean async = true;

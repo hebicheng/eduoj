@@ -1,5 +1,6 @@
+import { AppLink } from '../../shared/ui/AppLink';
 import { Bookmark, Calendar, Clock, FolderKanban, GraduationCap, ListChecks, Play, Target, Trophy, Users } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
 import { problemCanonicalId, problemPublicCode } from '../../shared/lib/problemIdentity';
@@ -35,20 +36,31 @@ export function FavoritesPage({ user, toast }: { user: User; toast: ToastFn }) {
   const [counts, setCounts] = useState<Record<FavoriteTargetType, number>>({ problem: 0, course: 0, contest: 0, practice: 0, practice_collection: 0 });
   const pageSize = 10;
 
-  useEffect(() => { setPage(1); }, [tab]);
-
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const current = useRef(0);
+  const [version, setVersion] = useState(0);
   useEffect(() => {
+    const request = ++current.current;
     setLoading(true);
+    setFailed(false);
+    setTotal(0);
+    setItems([]);
     api.listFavorites(tab, { pageNo: page, pageSize })
       .then((res) => {
+        if (request !== current.current) return;
+        const last = Math.max(1, Math.ceil((res.total ?? 0) / pageSize));
+        if (page > last) return setPage(last);
+        setVersion(request);
         setItems(res.items ?? []);
         setTotal(res.total ?? 0);
       })
-      .catch(() => toast('error', '收藏加载失败'))
-      .finally(() => setLoading(false));
-  }, [tab, page, user?.id]);
+      .catch(() => { if (request === current.current) setFailed(true); })
+      .finally(() => { if (request === current.current) setLoading(false); });
+    return () => { ++current.current; };
+  }, [tab, page, user?.id, retry]);
 
-  // 三个 tab 的收藏总数（一次接口取齐，切换 tab 不重复请求；取消收藏时本地递减）
+  // 各个 tab 的收藏总数（一次接口取齐，切换 tab 不重复请求；取消收藏时本地递减）
   useEffect(() => {
     let alive = true;
     api.favoriteCounts()
@@ -63,10 +75,12 @@ export function FavoritesPage({ user, toast }: { user: User; toast: ToastFn }) {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   const removeItem = (targetId: string) => {
-    // 取消收藏后本地移除 + 对应 tab 计数递减，避免整页重载闪烁
+    setCounts((c) => ({ ...c, [tab]: Math.max(0, c[tab] - 1) }));
+    if (version !== current.current) return;
+    if (items.length === 1 && page > 1) setPage(page - 1);
+    else if (total > page * pageSize) setRetry((v) => v + 1);
     setItems((prev) => prev.filter((it) => String((it as { id: string }).id) !== String(targetId)));
     setTotal((t) => Math.max(0, t - 1));
-    setCounts((c) => ({ ...c, [tab]: Math.max(0, c[tab] - 1) }));
   };
 
   return (
@@ -80,7 +94,7 @@ export function FavoritesPage({ user, toast }: { user: User; toast: ToastFn }) {
 
       <div className="segmented mb-16 tab-hscroll">
         {TABS.map((t) => (
-          <button key={t.key} className={tab === t.key ? 'active' : ''} onClick={() => setTab(t.key)}>
+          <button key={t.key} className={tab === t.key ? 'active' : ''} onClick={() => { if (tab !== t.key || page !== 1) setLoading(true); setTab(t.key); setPage(1); }}>
             {t.icon}{t.label}
             {counts[t.key] > 0 ? <span className="cnt">{counts[t.key]}</span> : null}
           </button>
@@ -89,6 +103,8 @@ export function FavoritesPage({ user, toast }: { user: User; toast: ToastFn }) {
 
       {loading ? (
         <Card className="card-pad"><EmptyState title="正在加载" detail="请稍候。" tone="loading" /></Card>
+      ) : failed ? (
+        <p role="alert">收藏加载失败 <Button onClick={() => setRetry((v) => v + 1)}>重试</Button></p>
       ) : items.length === 0 ? (
         <Card className="card-pad">
           <EmptyState
@@ -116,7 +132,7 @@ export function FavoritesPage({ user, toast }: { user: User; toast: ToastFn }) {
               {(items as Problem[]).map((problem) => (
                 <tr key={problem.id}>
                   <td className="muted mono">{problemPublicCode(problem)}</td>
-                  <td><a className="title" href={`/problems/${problemCanonicalId(problem)}`}>{problem.title}</a></td>
+                  <td><AppLink className="title" href={`/problems/${problemCanonicalId(problem)}`}>{problem.title}</AppLink></td>
                   <td className="muted t-sm">{(problem.tags ?? []).slice(0, 3).join(' · ') || '—'}</td>
                   <td><span className={`diff ${problem.difficulty}`}>{diffName(problem.difficulty)}</span></td>
                   <td>
@@ -173,7 +189,7 @@ export function FavoritesPage({ user, toast }: { user: User; toast: ToastFn }) {
                 <div className="cc-top">
                   <div className="cc-title">
                     <div>
-                      <h4><a href={`/contests/${contest.id}`}>{contest.title}</a></h4>
+                      <h4><AppLink href={`/contests/${contest.id}`}>{contest.title}</AppLink></h4>
                       <div className="flex items-center gap-8 mt-8">
                         <span className={`fmt ${fmt.toLowerCase()}`}>{fmt} 赛制</span>
                         <Badge tone={st.tone}>{st.label}</Badge>
@@ -187,7 +203,7 @@ export function FavoritesPage({ user, toast }: { user: User; toast: ToastFn }) {
                   </div>
                 </div>
                 <div className="cc-foot">
-                  <a className="btn btn-sm btn-ghost" href={`/contests/${contest.id}`}>进入详情</a>
+                  <AppLink className="btn btn-sm btn-ghost" href={`/contests/${contest.id}`}>进入详情</AppLink>
                   <span className="sp" />
                   <FavoriteButton type="contest" targetId={contest.id} favorited toast={toast} onChanged={() => removeItem(contest.id)} />
                 </div>

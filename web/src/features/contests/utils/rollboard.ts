@@ -6,8 +6,8 @@ import type { ContestRollboard, ContestStandingRow } from '../../../shared/types
  * 机制（业界标准）：
  * - 初始榜单 = 封榜时刻榜单（rollboard.rows）
  * - 封榜后有提交的格子显示角标 = 该题封榜后提交数
- * - 每次操作揭示一条提交：定位「当前榜单排名最低且仍有未揭示提交的选手」，
- *   该选手按题目顺序（A→B→C）取第一道仍有未揭示提交的题，揭示下一条
+ * - 每次操作揭示一个格子：定位「当前榜单排名最低且仍有未揭示提交的选手」，
+ *   该选手按题目顺序（A→B→C）取第一道仍有未揭示提交的题，揭示该题全部提交
  * - 揭示后增量重算该选手行并重排；名次上升的行由 UI 做跃升动画
  */
 
@@ -17,6 +17,7 @@ export interface RollSubmission {
   submissionId: string;
   verdict: RollVerdict;
   submitMinutes: number;
+  submitTimeMs: number;
 }
 
 export interface RevealGroup {
@@ -105,7 +106,7 @@ export function buildRollboardState(roll: ContestRollboard, problems: string[]):
   let totalReveals = 0;
   for (const g of roll.reveals ?? []) {
     const problemIndex = problems.indexOf(g.problemLabel);
-    if (problemIndex < 0) continue;
+    if (problemIndex < 0 || !g.submissions?.length) continue;
     const group: RevealGroup = {
       userId: g.userId,
       problemLabel: g.problemLabel,
@@ -116,6 +117,7 @@ export function buildRollboardState(roll: ContestRollboard, problems: string[]):
         submissionId: s.submissionId,
         verdict: s.verdict ?? null,
         submitMinutes: s.submitMinutes ?? 0,
+        submitTimeMs: s.submitTimeMs ?? (s.submitMinutes ?? 0) * 60_000,
       })),
       revealed: 0,
       done: false,
@@ -188,54 +190,17 @@ export interface RevealTarget {
 export function locateNextReveal(state: RollboardState): RevealTarget | null {
   for (let i = state.rows.length - 1; i >= 0; i--) {
     const row = state.rows[i];
-    const userGroups = new Map<string, RevealGroup>();
-    for (const [key, g] of state.groups) {
-      if (g.userId === row.userId) userGroups.set(g.problemLabel, g);
-    }
-    if (userGroups.size === 0) continue;
-    for (let p = 0; p < row.cells.length; p++) {
-      const label = state.problemLabels[p];
-      const group = userGroups.get(label);
+    for (const [problemIndex, problemLabel] of state.problemLabels.entries()) {
+      const group = state.groups.get(row.userId + ':' + problemLabel);
       if (!group || group.done) continue;
       const submission = group.submissions[group.revealed];
-      if (!submission) {
-        group.done = true;
-        continue;
-      }
-      return { rowIndex: i, userId: row.userId, problemIndex: p, problemLabel: label, group, submission };
+      if (submission) return { rowIndex: i, userId: row.userId, problemIndex, problemLabel, group, submission };
     }
   }
   return null;
 }
 
-/** 只读版定位下一个待揭示目标（不修改任何 state，用于 UI 预告聚焦） */
-export function peekNextReveal(state: RollboardState): RevealTarget | null {
-  for (let i = state.rows.length - 1; i >= 0; i--) {
-    const row = state.rows[i];
-    let foundGroup: RevealGroup | null = null;
-    for (const g of state.groups.values()) {
-      if (g.userId === row.userId && !g.done) {
-        const submission = g.submissions[g.revealed];
-        if (submission) {
-          foundGroup = g;
-          break;
-        }
-      }
-    }
-    if (!foundGroup) continue;
-    const p = state.problemLabels.indexOf(foundGroup.problemLabel);
-    if (p < 0) continue;
-    return {
-      rowIndex: i,
-      userId: row.userId,
-      problemIndex: p,
-      problemLabel: foundGroup.problemLabel,
-      group: foundGroup,
-      submission: foundGroup.submissions[foundGroup.revealed],
-    };
-  }
-  return null;
-}
+export const peekNextReveal = locateNextReveal;
 
 export interface RevealResult {
   state: RollboardState;
@@ -264,52 +229,20 @@ export function revealNext(state: RollboardState, target: RevealTarget): RevealR
   group.done = true;
   state.revealedCount += 1;
 
-  // 重算该选手所有格子（从已揭示提交推导该题最终状态）
-  const cells = row.cells;
-  for (let p = 0; p < cells.length; p++) {
-    const label = state.problemLabels[p];
-    const g = state.groups.get(`${row.userId}:${label}`);
-    if (!g) continue;
-    const revealedSubs = g.submissions.slice(0, g.revealed);
-    const gAcIndex = revealedSubs.findIndex((s) => isAc(s.verdict));
-    if (gAcIndex >= 0) {
-      const acSub = revealedSubs[gAcIndex];
-      let afterWrong = 0;
-      for (let k = 0; k < gAcIndex; k++) {
-        if (countsAsWrong(revealedSubs[k].verdict, state.ceCountsPenalty)) afterWrong += 1;
-      }
-      cells[p] = {
-        state: 'ac',
-        tm: acSub.submitMinutes,
-        wrong: g.frozenWrong + afterWrong,
-        first: g.firstBlood,
-        revealTotal: g.submissions.length,
-        revealed: g.revealed,
-      };
-    } else {
-      let wrong = g.frozenWrong;
-      for (const s of revealedSubs) {
-        if (countsAsWrong(s.verdict, state.ceCountsPenalty)) wrong += 1;
-      }
-      cells[p] = { state: 'wa', tries: wrong, revealTotal: g.submissions.length, revealed: g.revealed };
-    }
+  const submitted = { revealTotal: group.submissions.length, revealed: group.revealed };
+  const attempts = isAccepted ? group.submissions.slice(0, acIndex) : group.submissions;
+  const wrong = group.frozenWrong + attempts.filter((s) => countsAsWrong(s.verdict, state.ceCountsPenalty)).length;
+  if (isAccepted) {
+    const ac = group.submissions[acIndex];
+    row.cells[problemIndex] = { state: 'ac', tm: ac.submitMinutes, wrong, first: group.firstBlood, ...submitted };
+    row.solved += 1;
+    row.penalty += ac.submitMinutes + wrong * state.penaltyMinutes;
+    row.scoreTimeMs = Math.max(row.scoreTimeMs ?? 0, ac.submitTimeMs);
+  } else {
+    row.cells[problemIndex] = wrong > 0
+      ? { state: 'wa', tries: wrong, ...submitted }
+      : { state: 'empty', ...submitted };
   }
-
-  // 重算该选手行 solved / penalty / scoreTimeMs
-  let solved = 0;
-  let penalty = 0;
-  let scoreTimeMs: number | null = null;
-  for (const c of cells) {
-    if (c.state === 'ac') {
-      solved += 1;
-      penalty += c.tm + c.wrong * state.penaltyMinutes;
-      const ms = c.tm * 60_000;
-      if (scoreTimeMs == null || ms > scoreTimeMs) scoreTimeMs = ms;
-    }
-  }
-  row.solved = solved;
-  row.penalty = penalty;
-  row.scoreTimeMs = scoreTimeMs;
 
   // 重排（与后端 acmComparator 一致：solved 降序 → penalty 升序 → scoreTimeMs 升序 → userId 升序）
   state.rows.sort(acmCompare);
@@ -326,6 +259,8 @@ function acmCompare(a: RollRow, b: RollRow): number {
   const at = a.scoreTimeMs ?? Number.MAX_SAFE_INTEGER;
   const bt = b.scoreTimeMs ?? Number.MAX_SAFE_INTEGER;
   if (at !== bt) return at - bt;
+  // 用户编号来自 Java Long，避免 Number 转换损失精度。
+  if (a.userId.length !== b.userId.length) return a.userId.length - b.userId.length;
   return a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0;
 }
 

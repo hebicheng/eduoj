@@ -4,7 +4,7 @@ import com.eduoj.common.api.ApiResponse;
 import com.eduoj.common.error.ApiException;
 import com.eduoj.common.error.ErrorCode;
 import com.eduoj.common.security.AuthPrincipal;
-import com.eduoj.infra.storage.CosStorageService;
+import com.eduoj.infra.storage.ImageStorage;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -17,7 +17,7 @@ import java.io.IOException;
 import java.util.Map;
 
 /**
- * 通用文件上传（腾讯云 COS，服务端代理上传）：
+ * 通用图片上传：
  * POST /api/files/upload?biz=editor|course-cover|avatar —— 登录后可传，返回 { url }。
  * 富文本图片（editor）、课程封面（course-cover）、头像（avatar）共用，按 biz 分目录。
  */
@@ -26,16 +26,20 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class UploadController {
 
-    private final CosStorageService storageService;
+    private final ImageStorage storageService;
 
     @PostMapping("/upload")
     public ApiResponse<Map<String, String>> upload(@AuthenticationPrincipal AuthPrincipal me,
                                                    @RequestParam("file") MultipartFile file,
                                                    @RequestParam(value = "biz", defaultValue = "editor") String biz) {
-        // 登录态由 Spring Security 保证（/api/** 默认需登录）
+        if (me == null) throw ApiException.unauthorized();
+        if ("site-assets".equals(biz) && !me.can(com.eduoj.common.security.Capability.SYSTEM_CONFIG_MANAGE)) {
+            throw ApiException.forbidden();
+        }
         if (file == null || file.isEmpty()) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "请选择要上传的文件");
         }
+        if (file.getSize() > 10 * 1024 * 1024) throw new ApiException(ErrorCode.VALIDATION_FAILED, "图片不能超过 10 MB");
         try {
             String url = storageService.upload(file.getBytes(), file.getContentType(), biz);
             return ApiResponse.ok(Map.of("url", url));

@@ -1,3 +1,4 @@
+import { AppLink } from '../../../../shared/ui/AppLink';
 import { Archive, Calendar, CheckCircle2, ClipboardList, FileText, GraduationCap, Plus, Send, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../../../../shared/api';
@@ -70,7 +71,7 @@ export function AssignmentListPanel({ courseId, type, assignments, total, page, 
                 </span>
                 <div className="card-row-main">
                   <div className="card-row-title">
-                    <a className="title" href={`/teacher/courses/${courseId}/assignments/${a.id}/edit`}>{a.title}</a>
+                    <AppLink className="title" href={`/teacher/courses/${courseId}/assignments/${a.id}/edit`}>{a.title}</AppLink>
                     {type === 'all' ? <Badge tone={meta.tone}>{meta.label}</Badge> : null}
                   </div>
                   <div className="card-row-meta">
@@ -114,7 +115,7 @@ export function AssignmentListPanel({ courseId, type, assignments, total, page, 
                             action: async () => { await api.gradeAssignment(a.id); toast('success', `${meta.label}成绩已发布`); reload(); },
                           })}>发布成绩</Button>
                       ) : null}
-                      <a className="btn btn-sm btn-ghost" href={`/teacher/courses/${courseId}/assignments/${a.id}/edit`}>管理</a>
+                      <AppLink className="btn btn-sm btn-ghost" href={`/teacher/courses/${courseId}/assignments/${a.id}/edit`}>管理</AppLink>
                     </div>
                   ) : null}
                 </div>

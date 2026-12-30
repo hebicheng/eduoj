@@ -1,3 +1,4 @@
+import { AppLink } from '../../shared/ui/AppLink';
 import { ArrowLeft, ChevronDown, ClipboardList, Download, SearchX, Users, CheckCircle2, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ApiError, api, isNotFoundError } from '../../shared/api';
@@ -120,7 +121,7 @@ export function ActivityRegistrationsPage({ activityId, user, toast }: { activit
           <p>{activityTitle ? `活动：${activityTitle} · ` : ''}共 {total} 条报名{status !== 'all' ? ` · ${STATUS_TABS.find((t) => t.key === status)?.label}` : ''}</p>
         </div>
         <div className="sp" />
-        <a className="btn btn-ghost" href={`/super/activities/${activityId}/edit`}><ArrowLeft size={16} /> 返回编辑</a>
+        <AppLink className="btn btn-ghost" href={`/super/activities/${activityId}/edit`}><ArrowLeft size={16} /> 返回编辑</AppLink>
         <Button className="btn-ghost" icon={<Download size={13} />} onClick={exportCsv}>导出 CSV</Button>
       </div>
 

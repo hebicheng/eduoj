@@ -53,5 +53,6 @@ public class RollboardView {
         private String verdict;
         /** 相对比赛开始时间的分钟数 */
         private Integer submitMinutes;
+        private Long submitTimeMs;
     }
 }

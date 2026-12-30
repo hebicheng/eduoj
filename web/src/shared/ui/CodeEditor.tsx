@@ -1,3 +1,4 @@
+import '../monaco';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
 import { GripHorizontal } from 'lucide-react';

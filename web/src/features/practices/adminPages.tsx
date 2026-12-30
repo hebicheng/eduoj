@@ -1,3 +1,4 @@
+import { AppLink } from '../../shared/ui/AppLink';
 import { ExternalLink, FilePlus2, GripVertical, History, LibraryBig, ListChecks, ListPlus, Lock, Megaphone, Pencil, Plus, Save, SearchX, Settings, Target, Trash2, Trophy } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../shared/api';
@@ -117,9 +118,9 @@ export function PracticeAdminPage({ user, toast, superMode = false }: { user: Us
                 return (
                   <tr key={item.id}>
                     <td>
-                      <a href={`${superMode ? '/super' : '/admin'}/practices/${item.id}/edit`} className="link-strong" style={{ cursor: 'pointer' }} onClick={(e) => { e.preventDefault(); navigate(`${superMode ? '/super' : '/admin'}/practices/${item.id}/edit`); }}>
+                      <AppLink href={`${superMode ? '/super' : '/admin'}/practices/${item.id}/edit`} className="link-strong" style={{ cursor: 'pointer' }} onClick={(e) => { e.preventDefault(); navigate(`${superMode ? '/super' : '/admin'}/practices/${item.id}/edit`); }}>
                         {item.title}
-                      </a>
+                      </AppLink>
                       {item.tagline ? <div className="muted t-xs">{item.tagline}</div> : null}
                     </td>
                     <td><Badge tone={meta.tone}>{meta.label}</Badge></td>

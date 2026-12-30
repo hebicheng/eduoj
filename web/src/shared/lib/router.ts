@@ -1,3 +1,5 @@
+import { appBase, appHref } from './basePath';
+
 export function normalizeAppPath(input: string): string {
   const trimmed = input.trim();
   if (!trimmed) return '/';
@@ -5,7 +7,10 @@ export function normalizeAppPath(input: string): string {
 }
 
 export function currentAppRoute(): string {
-  return `${window.location.pathname}${window.location.search || ''}` || '/';
+  const { pathname, search } = window.location;
+  const path = pathname === appBase || pathname.startsWith(appBase + '/')
+    ? pathname.slice(appBase.length) : pathname;
+  return (path || '/') + search;
 }
 
 /**
@@ -38,15 +43,15 @@ export function notifyRouteBlocked(target: string) {
 }
 
 function performNavigation(path: string, options: { replace?: boolean }) {
-  const current = `${window.location.pathname}${window.location.search || ''}`;
+  const current = currentAppRoute();
   if (current === path) return;
-  history[options.replace ? 'replaceState' : 'pushState']({}, '', path);
+  history[options.replace ? 'replaceState' : 'pushState']({}, '', appHref(path));
   window.dispatchEvent(new PopStateEvent('popstate'));
 }
 
 export function navigate(path: string, options: { replace?: boolean } = {}) {
   const next = normalizeAppPath(path);
-  const current = `${window.location.pathname}${window.location.search || ''}`;
+  const current = currentAppRoute();
   if (current === next) return;
   // 仅 pathname 变化视为"离开当前页面"；同页 query 调整（如 ?tab=、移除 fresh）不拦截
   const nextPath = next.split('?')[0];

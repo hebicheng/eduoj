@@ -89,6 +89,7 @@ export function SearchBox({
     onChange(next);
     if (timer.current) window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
+      if (next !== valueRef.current) return;
       runSuggest(next);
       // live：防抖后自动提交搜索（业界最佳实践——停顿即搜）
       if (live) onSearch(next);
@@ -96,6 +97,7 @@ export function SearchBox({
   };
 
   const commit = (keyword: string) => {
+    window.clearTimeout(timer.current);
     setOpen(false);
     onSearch(keyword);
   };

@@ -1,3 +1,4 @@
+import { AppLink } from '../../../shared/ui/AppLink';
 import { contestIsFrozen } from '../components/contestManageCells';
 import {
   Balloon,
@@ -680,8 +681,8 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
                       <span className="exam-proctor-avatar">{name.slice(0, 1).toUpperCase()}</span>
                     <div className="exam-proctor-name">
                       {profileHref(String(row.userId)) ? (
-                        <a className="exam-proctor-user" href={profileHref(String(row.userId))!}
-                          onClick={(event) => { event.preventDefault(); event.stopPropagation(); navigate(profileHref(String(row.userId))!); }}>{name}</a>
+                        <AppLink className="exam-proctor-user" href={profileHref(String(row.userId))!}
+                          onClick={(event) => { event.preventDefault(); event.stopPropagation(); navigate(profileHref(String(row.userId))!); }}>{name}</AppLink>
                       ) : <b>{name}</b>}
                       <span>{identity || String(candidate.username || `ID ${row.userId}`)}</span>
                     </div>

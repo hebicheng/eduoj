@@ -1,3 +1,4 @@
+import { BASE_URL } from '../../../shared/api/http';
 /**
  * useJudgeStream — subscribe to the backend's SSE judge-progress stream for one submission/run.
  *
@@ -30,6 +31,7 @@ export interface UseJudgeStreamOpts {
   kind: 'submit' | 'run';
   /** disabled (don't subscribe yet) */
   enabled?: boolean;
+  initialTicket?: string;
   /** invoked for every SSE event, in arrival order */
   onEvent?: (e: JudgeStreamEvent) => void;
   /** fatal (exhausted retries, 401/403 ticket invalid, etc.) */
@@ -49,7 +51,6 @@ const MAX_RETRIES = 5;
  *   <li>close()    — 立刻关闭 SSE 连接（不再重连）</li>
  *   <li>state      — 'idle' | 'connecting' | 'open' | 'backoff' | 'closed' | 'fatal'</li>
  *   <li>retries    — 已连续重连次数（用于 UI 显示）</li>
- *   <li>lastEvent  — 最近一个业务事件（status | testcase | final 之一）</li>
  * </ul>
  */
 export function useJudgeStream(opts: UseJudgeStreamOpts) {
@@ -57,7 +58,6 @@ export function useJudgeStream(opts: UseJudgeStreamOpts) {
 
   const [state, setState] = useState<'idle' | 'connecting' | 'open' | 'backoff' | 'closed' | 'fatal'>('idle');
   const [retries, setRetries] = useState(0);
-  const [lastEvent, setLastEvent] = useState<JudgeStreamEvent | null>(null);
 
   // Refs to always read the latest value inside setInterval/setTimeout / EventSource handlers
   const onEventRef = useRef(onEvent);
@@ -72,10 +72,11 @@ export function useJudgeStream(opts: UseJudgeStreamOpts) {
   const closedByUserRef = useRef(false);
   const backoffTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const streamSeqRef = useRef(0);
+  const startRef = useRef<() => Promise<void>>(async () => {});
+  const ticketUsedFor = useRef<string | null>(null);
 
   /** 工具：发出事件给外部回调 */
   const emitEvent = useCallback((e: JudgeStreamEvent) => {
-    setLastEvent(e);
     onEventRef.current?.(e);
   }, []);
 
@@ -102,7 +103,7 @@ export function useJudgeStream(opts: UseJudgeStreamOpts) {
     setState('backoff');
     backoffTimerRef.current = setTimeout(() => {
       backoffTimerRef.current = null;
-      if (!closedByUserRef.current) void start();
+      if (!closedByUserRef.current) void startRef.current();
     }, backoff);
   }, []);
 
@@ -118,7 +119,10 @@ export function useJudgeStream(opts: UseJudgeStreamOpts) {
 
     let ticket = '';
     try {
-      ticket = kind === 'submit'
+      if (opts.initialTicket && ticketUsedFor.current !== targetId) {
+        ticketUsedFor.current = targetId;
+        ticket = opts.initialTicket;
+      } else ticket = kind === 'submit'
         ? await api.issueSubmissionStreamToken(targetId)
         : await api.issueRunStreamToken(targetId);
     } catch (e) {
@@ -137,7 +141,7 @@ export function useJudgeStream(opts: UseJudgeStreamOpts) {
 
     let es: EventSource;
     try {
-      es = new EventSource(url);
+      es = new EventSource(BASE_URL + url);
     } catch (e) {
       if (closedByUserRef.current || streamSeqRef.current !== streamSeq) return;
       const err = e instanceof Error ? e : new Error('EventSource 初始化失败');
@@ -149,8 +153,6 @@ export function useJudgeStream(opts: UseJudgeStreamOpts) {
 
     es.onopen = () => {
       if (closedByUserRef.current || streamSeqRef.current !== streamSeq) return;
-      retriesRef.current = 0;
-      setRetries(0);
       setState('open');
       onOpenRef.current?.();
     };
@@ -168,8 +170,13 @@ export function useJudgeStream(opts: UseJudgeStreamOpts) {
       if (closedByUserRef.current || streamSeqRef.current !== streamSeq) return;
       try {
         const data = JSON.parse((ev as MessageEvent).data) as FinalEvent;
+        if (!data?.verdict) throw new Error('判题结果不完整');
         emitEvent({ kind: 'final', data });
-      } catch { /* skip */ }
+      } catch {
+        es.close();
+        scheduleReconnect();
+        return;
+      }
       // 后端发 final 后即 complete emitter；浏览器不会自动 re-open EventSource
       close();
     });
@@ -182,7 +189,17 @@ export function useJudgeStream(opts: UseJudgeStreamOpts) {
       if (closedByUserRef.current || streamSeqRef.current !== streamSeq) return;
       scheduleReconnect();
     };
-  }, [targetId, kind, close, emitEvent, scheduleReconnect]);
+  }, [targetId, kind, close, emitEvent, scheduleReconnect, opts.initialTicket]);
+  startRef.current = start;
+
+  useEffect(() => {
+    if (state !== 'open' || !retries) return;
+    const timer = window.setTimeout(() => {
+      retriesRef.current = 0;
+      setRetries(0);
+    }, 15000);
+    return () => window.clearTimeout(timer);
+  }, [state, retries, targetId]);
 
   // 当 enabled / targetId 变化：关闭旧连接，再开新的
   useEffect(() => {
@@ -190,12 +207,12 @@ export function useJudgeStream(opts: UseJudgeStreamOpts) {
     closedByUserRef.current = false;
     retriesRef.current = 0;
     setRetries(0);
-    void start();
+    void startRef.current();
     return () => { close(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, targetId, kind]);
 
-  return { subscribe: start, close, state, retries, lastEvent, sse: esRef.current };
+  return { subscribe: start, close, state, retries, sse: esRef.current };
 }
 
 /** 暴露内部 EventSource ref，以便调用方 stop/replace */
@@ -245,9 +262,16 @@ export function useJudgeStreamView(opts: Omit<UseJudgeStreamOpts, 'onEvent' | 'o
   const [testcaseEvents, setTestcaseEvents] = useState<TestcaseResultEventEx[]>([]);
   const [finalEvent, setFinalEvent] = useState<FinalEvent | null>(null);
   const [fatalError, setFatalError] = useState<Error | null>(null);
+  const [viewTarget, setViewTarget] = useState(opts.targetId);
   const testcaseMap = useRef<Map<number, TestcaseResultEventEx>>(new Map());
+  const frame = useRef<number | null>(null);
+  const flushCases = useCallback(() => {
+    frame.current = null;
+    setTestcaseEvents([...testcaseMap.current.values()].sort((a, b) => a.tcIndex - b.tcIndex));
+  }, []);
 
   useEffect(() => {
+    setViewTarget(opts.targetId);
     testcaseMap.current = new Map();
     setJudgeStatus('queued');
     setDone(0);
@@ -255,6 +279,10 @@ export function useJudgeStreamView(opts: Omit<UseJudgeStreamOpts, 'onEvent' | 'o
     setTestcaseEvents([]);
     setFinalEvent(null);
     setFatalError(null);
+    return () => {
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+      frame.current = null;
+    };
   }, [opts.targetId, opts.kind]);
 
   const onEvent = useCallback((e: JudgeStreamEvent) => {
@@ -268,8 +296,11 @@ export function useJudgeStreamView(opts: Omit<UseJudgeStreamOpts, 'onEvent' | 'o
       // 后到的事件覆盖（判题机的同一 testcase 帧不会重复，防重播保护）
       const merged = { ...existing, ...e.data } as TestcaseResultEventEx;
       testcaseMap.current.set(e.data.tcIndex!, merged);
-      setTestcaseEvents(Array.from(testcaseMap.current.values()).sort((a, b) => a.tcIndex - b.tcIndex));
+      frame.current ??= requestAnimationFrame(flushCases);
     } else if (e.kind === 'final') {
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+      if (e.data.verdict === 'SUBMITTED' || e.data.verdict === 'PENDING') testcaseMap.current.clear();
+      flushCases();
       setFinalEvent(e.data);
       setJudgeStatus('finished');
       const finalTotal = e.data.testcases?.length ?? testcaseMap.current.size;
@@ -278,7 +309,7 @@ export function useJudgeStreamView(opts: Omit<UseJudgeStreamOpts, 'onEvent' | 'o
     } else if (e.kind === 'error') {
       setFatalError(e.error);
     }
-  }, []);
+  }, [flushCases]);
 
   const { close, state, retries } = useJudgeStream({
     ...opts,
@@ -287,16 +318,16 @@ export function useJudgeStreamView(opts: Omit<UseJudgeStreamOpts, 'onEvent' | 'o
   });
 
   return {
-    judgeStatus,
-    done,
-    total,
-    testcaseEvents,
-    finalEvent,
-    hasFinal: finalEvent != null,
+    judgeStatus: viewTarget === opts.targetId ? judgeStatus : 'queued',
+    done: viewTarget === opts.targetId ? done : 0,
+    total: viewTarget === opts.targetId ? total : 0,
+    testcaseEvents: viewTarget === opts.targetId ? testcaseEvents : [],
+    finalEvent: viewTarget === opts.targetId ? finalEvent : null,
+    hasFinal: viewTarget === opts.targetId && finalEvent != null,
     isConnecting: state === 'connecting' || state === 'backoff',
     reconnects: retries,
-    fatalError,
+    fatalError: viewTarget === opts.targetId ? fatalError : null,
     close,
-    state,
+    state: viewTarget === opts.targetId ? state : 'idle',
   };
 }

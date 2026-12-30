@@ -1,3 +1,4 @@
+import { AppLink } from '../../shared/ui/AppLink';
 import { ArrowLeft, ImagePlus, Loader2, Plus, Trash2, Save } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, api, isNotFoundError } from '../../shared/api';
@@ -185,7 +186,7 @@ export function ActivityEditPage({ activityId, user, toast }: { activityId: stri
           <p>配置活动信息与报名表单，保存后为草稿，发布后学生可见并可报名。</p>
         </div>
         <div className="sp" />
-        <a className="btn btn-ghost" href="/super/activities"><ArrowLeft size={16} /> 返回列表</a>
+        <AppLink className="btn btn-ghost" href="/super/activities"><ArrowLeft size={16} /> 返回列表</AppLink>
         <Button className="btn-primary" icon={<Save size={13} />} disabled={saving} onClick={() => void save()}>
           {saving ? '保存中…' : '保存'}
         </Button>

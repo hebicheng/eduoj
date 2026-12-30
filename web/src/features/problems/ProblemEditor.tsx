@@ -10,6 +10,7 @@ import {
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { ChangeEvent, ForwardedRef } from 'react';
 import { api } from '../../shared/api';
+import { normalizeProblemIdLike } from '../../shared/lib/problemIdentity';
 import { Button, Badge, diffName } from '../../shared/ui';
 import type { Difficulty, Problem, Testcase, TestcaseEntry } from '../../shared/types';
 import { MarkdownToolbarEditor, CodeEditor, TagInput } from '../../shared/ui';
@@ -169,7 +170,7 @@ const ProblemEditorImpl = ({
   // 语言目录来自后端 GET /api/languages，接口返回后自动重渲染下拉/勾选项
   const languages = useLanguageCatalog();
   const [form, setForm] = useState<EditForm>(() => emptyFormForCreate());
-  // 已保存的表单快照：form 与之比较得到 dirty（仅编辑态存在；新建态为 null）
+  // 已保存的表单快照：form 与之比较得到 dirty
   const [savedForm, setSavedForm] = useState<EditForm | null>(null);
   const [testcase, setTestcase] = useState<Testcase | null>(null);
   /** 已保存的测试点条目基准（与当前 tcEntries 比较，驱动测试点相关 dirty） */
@@ -180,17 +181,20 @@ const ProblemEditorImpl = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [spjTestState, setSpjTestState] = useState<'idle' | 'loading'>('idle');
   const [spjTestResult, setSpjTestResult] = useState<{ verdict: string; compileOutput: string } | null>(null);
+  const generation = useRef(0);
+  const testcaseRequest = useRef(0);
+  const savingRef = useRef(false);
   const isEditingExisting = Boolean(problemId);
-  const lockPracticeMode = isEditingExisting || createContext?.sourceContextType === 'contest' || createContext?.sourceContextType === 'practice';
-  // 表单 dirty：与已保存快照比较（仅编辑态存在）；testcaseId 等字段变化也计入，提示用户保存后才会写回后端
-  const formDirty = Boolean(isEditingExisting && savedForm && !formsEqual(form, savedForm));
+  const lockPracticeMode = isEditingExisting || createContext?.kind === 'context';
+  // 表单 dirty：与已保存快照比较；testcaseId 等字段变化也计入，提示用户保存后才会写回后端
+  const formDirty = Boolean(savedForm && !formsEqual(form, savedForm));
   // 测试点 dirty：样例勾选/分值/条目修改计入（tcEntries 不在 form 里，需单独比较）
-  const tcDirty = Boolean(isEditingExisting && tcSavedEntries && JSON.stringify(tcEntries) !== JSON.stringify(tcSavedEntries));
+  const tcDirty = Boolean(tcSavedEntries && JSON.stringify(tcEntries) !== JSON.stringify(tcSavedEntries));
   const dirty = formDirty || tcDirty;
 
   useEffect(() => {
-    onSavingChange?.(saving);
-  }, [onSavingChange, saving]);
+    onSavingChange?.(saving || uploading || !savedForm);
+  }, [onSavingChange, saving, uploading, savedForm]);
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -198,17 +202,34 @@ const ProblemEditorImpl = ({
 
   useEffect(() => {
     if (!active) return;
+    const loadId = ++generation.current;
+    const request = ++testcaseRequest.current;
+    setUploading(false);
+    setSavedForm(null);
+    setTestcase(null);
+    setTcEntries([]);
+    setTcSavedEntries(null);
     setSpjTestState('idle');
     setSpjTestResult(null);
     if (problemId) {
-      api.getProblem(problemId).then((p) => {
+      const activity = createContext?.sourceContextId;
+      const kind = createContext?.sourceContextType;
+      const references = async () => {
+        if (!activity) return;
+        if (kind === 'contest') return (await api.getContestManage(activity)).problems;
+        if (kind === 'practice') return (await api.getPractice(activity)).problems;
+        if (kind === 'homework' || kind === 'exam') return api.listAssignmentProblems(activity);
+      };
+      Promise.all([api.getProblem(problemId), references()]).then(([p, refs]) => {
+        if (loadId !== generation.current) return;
         const allowed = p.allowedLanguages?.length ? [...p.allowedLanguages] : [...getLanguageKeys()];
         const templates = normalizeTemplates(p.functionTemplates, allowed);
         const defaultLang = pickDefaultLang(templates, allowed[0] ?? 'cpp17');
         const current = templates[defaultLang] ?? { skeleton: '', wrapperPre: '', wrapperPost: '' };
         const nextForm: EditForm = {
           id: p.id,
-          displayIndex: p.displayIndex ?? '',
+          displayIndex: refs?.find((item) => normalizeProblemIdLike(item.problemId) === normalizeProblemIdLike(p.id))?.label
+            ?? p.displayIndex ?? '',
           title: p.title ?? '',
           type: p.type as 'program' | 'function' | 'blank',
           difficulty: p.difficulty,
@@ -246,45 +267,15 @@ const ProblemEditorImpl = ({
         };
         setForm(nextForm);
         setSavedForm(structuredClone(nextForm));
-        if (createContext?.sourceContextType === 'contest' && createContext.sourceContextId && !nextForm.displayIndex) {
-          api.getContestManage(createContext.sourceContextId).then((contest) => {
-            const ref = contest.problems.find((item) => item.problemId === p.id);
-            if (ref?.label) {
-              const patch = (current: EditForm) => current.id === p.id ? { ...current, displayIndex: ref.label } : current;
-              setForm(patch);
-              setSavedForm((prev) => (prev ? patch(prev) : prev));
-            }
-          }).catch(() => {});
-        }
-        // 作业/考试：从活动题目列表补题号（与比赛对称；活动复制题的 displayIndex 为空）
-        if ((createContext?.sourceContextType === 'homework' || createContext?.sourceContextType === 'exam')
-            && createContext.sourceContextId && !nextForm.displayIndex) {
-          api.listAssignmentProblems(createContext.sourceContextId).then((list) => {
-            const ref = list.find((item) => item.problemId === p.id);
-            if (ref?.label) {
-              const patch = (current: EditForm) => current.id === p.id ? { ...current, displayIndex: ref.label } : current;
-              setForm(patch);
-              setSavedForm((prev) => (prev ? patch(prev) : prev));
-            }
-          }).catch(() => {});
-        }
-        // 练习：从练习题单补题号（与比赛/作业对称）
-        if (createContext?.sourceContextType === 'practice' && createContext.sourceContextId && !nextForm.displayIndex) {
-          api.getPractice(createContext.sourceContextId).then((practice) => {
-            const ref = practice.problems?.find((item) => item.problemId === p.id);
-            if (ref?.label) {
-              const patch = (current: EditForm) => current.id === p.id ? { ...current, displayIndex: ref.label } : current;
-              setForm(patch);
-              setSavedForm((prev) => (prev ? patch(prev) : prev));
-            }
-          }).catch(() => {});
-        }
         if (p.testcaseId) {
           api.getTestcase(p.testcaseId).then((tc) => {
+            if (request !== testcaseRequest.current) return;
             setTestcase(tc);
             setTcEntries(tc.entries.map((e) => ({ ...e })));
             setTcSavedEntries(tc.entries.map((e) => ({ ...e })));
-          }).catch(() => { setTestcase(null); setTcEntries([]); setTcSavedEntries(null); });
+          }).catch(() => {
+            if (request === testcaseRequest.current) toast('error', '测试点加载失败，请刷新后重试');
+          });
         } else {
           setTestcase(null);
           setTcEntries([]);
@@ -292,33 +283,39 @@ const ProblemEditorImpl = ({
         }
       }).catch((e) => {
         // 题目不存在/无权限等：上报父级渲染统一 404 视图（此前未捕获 rejection）
+        if (loadId !== generation.current) return;
         onLoadError?.(e);
+        toast('error', '题目或题单加载失败，请刷新后重试');
       });
     } else {
-      setForm(emptyFormForCreate());
-      setSavedForm(null);
-      setTestcase(null);
-      setTcEntries([]);
-      setTcSavedEntries(null);
+      const initial = emptyFormForCreate();
+      setForm(initial);
+      setSavedForm(structuredClone(initial));
     }
+    return () => { generation.current++; testcaseRequest.current++; };
   }, [active, createContext?.displayIndex, createContext?.practiceMode, createContext?.sourceContextId, createContext?.sourceContextType, createContext?.title, problemId]);
 
   const uploadFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
-    if (!file) return;
+    if (!file || savingRef.current) return;
+    const request = ++testcaseRequest.current;
     setUploading(true);
     try {
       const tc = await api.uploadTestcase(file);
+      if (request !== testcaseRequest.current) return;
       setForm((f) => ({ ...f, testcaseId: tc.id }));
       setTestcase(tc);
       setTcEntries(tc.entries.map((e) => ({ ...e })));
       setTcSavedEntries(tc.entries.map((e) => ({ ...e })));
       toast('success', `已上传测试数据：${tc.caseCount} 个测试点`);
     } catch (e) {
+      if (request !== testcaseRequest.current) return;
       toast('error', `上传失败：${e instanceof Error ? e.message : String(e)}`);
     } finally {
-      setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
+      if (request === testcaseRequest.current) {
+        setUploading(false);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+      }
     }
   };
 
@@ -344,18 +341,11 @@ const ProblemEditorImpl = ({
   };
 
   const save = async () => {
+    if (savingRef.current || uploading || !savedForm || (problemId && form.id !== savedForm.id)) return;
+    savingRef.current = true;
     setSaving(true);
+    const loadId = generation.current;
     try {
-      if (testcase && tcEntries.length > 0) {
-        await api.updateTestcaseConfig(testcase.id, {
-          entries: tcEntries.map((e) => ({
-            index: e.index!,
-            isSample: e.isSample,
-            score: e.score,
-          })),
-        });
-      }
-
       const tags = form.tags;
       const payload: Record<string, unknown> = {
         displayIndex: form.displayIndex.trim(),
@@ -387,78 +377,37 @@ const ProblemEditorImpl = ({
         tags,
         source: form.source,
         testcaseId: form.testcaseId,
+        testcaseEntries: tcDirty && testcase?.id === form.testcaseId
+          ? tcEntries.map(({ index, isSample, score }) => ({ index, isSample, score })) : undefined,
       };
       let id = problemId;
-      if (!id) {
-        if (createContext?.kind === 'context' && (createContext.sourceContextType === 'homework' || createContext.sourceContextType === 'exam') && createContext.sourceContextId) {
-          // 作业/考试内新建（复用活动引擎，对齐比赛 createContestProblem）
-          const problemIdCreated = await api.createAssignmentProblem(createContext.sourceContextId, {
-            title: payload.title as string,
-            type: form.type,
-            difficulty: form.difficulty,
-            label: form.displayIndex.trim() || createContext.displayIndex,
-            aliasTitle: createContext.aliasTitle,
-            weight: createContext.weight,
-          });
-          id = problemIdCreated;
-        } else if (createContext?.kind === 'context' && createContext.sourceContextType === 'contest' && createContext.sourceContextId) {
-          const savedContest = await api.createContestProblem(createContext.sourceContextId, {
-            title: payload.title as string,
-            type: form.type,
-            difficulty: form.difficulty,
-            label: form.displayIndex.trim() || createContext.displayIndex,
-            aliasTitle: createContext.aliasTitle,
-            weight: createContext.weight,
-          });
-          const createdRef = [...savedContest.problems].reverse().find((item) =>
-            !form.displayIndex.trim() || item.label === form.displayIndex.trim().toUpperCase());
-          const lastProblem = savedContest.problems[savedContest.problems.length - 1];
-          id = createdRef?.problemId ?? lastProblem?.problemId ?? null;
-          if (!id) throw new Error('比赛题创建成功但未返回题目 ID');
-        } else if (createContext?.kind === 'context' && createContext.sourceContextType === 'practice' && createContext.sourceContextId) {
-          const savedPractice = await api.createPracticeProblem(createContext.sourceContextId, {
-            title: payload.title as string,
-            type: form.type,
-            difficulty: form.difficulty,
-            label: form.displayIndex.trim() || createContext.displayIndex,
-            aliasTitle: createContext.aliasTitle,
-            weight: createContext.weight,
-          });
-          const createdRef = [...(savedPractice.problems ?? [])].reverse().find((item) =>
-            !form.displayIndex.trim() || item.label === form.displayIndex.trim().toUpperCase());
-          const lastProblem = savedPractice.problems?.[savedPractice.problems.length - 1];
-          id = createdRef?.problemId ?? lastProblem?.problemId ?? null;
-          if (!id) throw new Error('练习题创建成功但未返回题目 ID');
-        } else {
-          // 普通题库（asset）新建：一步传完整 payload（含 practiceMode/testcaseId/题面），
-          // 后端 create 已支持完整字段——避免 create 壳 + update 补的两步不一致
-          const created = await api.createProblem({
-            ...payload,
-            kind: createContext?.kind ?? 'asset',
-            manageScope,
-            sourceContextType: createContext?.sourceContextType,
-            sourceContextId: createContext?.sourceContextId,
-          });
-          id = created.id;
-        }
-      }
-      if (!id) throw new Error('题目已创建，但未找到题目 ID');
-      // 编辑已有题、或比赛/作业·考试内新建（create 只建壳拿 id）需要 update 填完整内容；
-      // 普通 asset 新建已一步完成，不再重复 update（否则 practiceMode 等"创建期定案"字段会撞校验）。
-      const plainAssetCreate = !problemId && createContext?.kind !== 'context';
-      if (!plainAssetCreate) {
+      const activity = createContext?.sourceContextId;
+      const kind = createContext?.sourceContextType;
+      const label = (form.displayIndex.trim() || createContext?.displayIndex || '').toUpperCase() || undefined;
+      if (id && createContext?.kind === 'context') {
+        if (!activity) throw new Error('缺少所属活动');
+        const changed = form.displayIndex !== savedForm.displayIndex;
+        if (changed && !form.displayIndex.trim()) throw new Error('题号不能为空');
+        delete payload.displayIndex;
+        const patch = { content: payload, label: changed ? label : undefined };
+        if (kind === 'contest') await api.updateContestProblem(activity, id, patch);
+        else if (kind === 'practice') await api.updatePracticeProblem(activity, id, patch);
+        else if (kind === 'homework' || kind === 'exam') await api.updateAssignmentProblem(activity, id, patch);
+        else throw new Error('不支持的活动类型');
+      } else if (id) {
         await api.updateProblem(id, payload);
+      } else if (createContext?.kind === 'context') {
+        if (!activity) throw new Error('缺少所属活动');
+        const body = { ...payload, title: String(payload.title), label, aliasTitle: createContext.aliasTitle, weight: createContext.weight };
+        if (kind === 'contest') id = (await api.createContestProblem(activity, body)).createdProblemId;
+        else if (kind === 'practice') id = (await api.createPracticeProblem(activity, body)).createdProblemId;
+        else if (kind === 'homework' || kind === 'exam') id = await api.createAssignmentProblem(activity, body);
+        else throw new Error('不支持的活动类型');
+      } else {
+        id = (await api.createProblem({ ...payload, kind: 'asset', manageScope })).id;
       }
-      if (createContext?.sourceContextType === 'contest' && createContext.sourceContextId) {
-        await api.updateContestProblem(createContext.sourceContextId, id, {
-          label: (form.displayIndex.trim() || createContext.displayIndex || '').toUpperCase() || undefined,
-        });
-      }
-      if (createContext?.sourceContextType === 'practice' && createContext.sourceContextId) {
-        await api.updatePracticeProblem(createContext.sourceContextId, id, {
-          label: (form.displayIndex.trim() || createContext.displayIndex || '').toUpperCase() || undefined,
-        });
-      }
+      if (loadId !== generation.current) return;
+      if (!id) throw new Error('未取得新建题目编号，请刷新题单确认后再操作');
       toast('success', problemId ? '题目已更新' : '题目已创建');
       // 保存成功后更新快照，清空 dirty（含测试点条目基准）
       setSavedForm(structuredClone(form));
@@ -480,8 +429,9 @@ const ProblemEditorImpl = ({
       }
       onSaved(id);
     } catch (e) {
-      toast('error', `保存失败：${e instanceof Error ? e.message : String(e)}`);
+      if (loadId === generation.current) toast('error', `保存失败：${e instanceof Error ? e.message : String(e)}`);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -731,7 +681,7 @@ const ProblemEditorImpl = ({
               {uploading ? <Loader2 className="spin" /> : <Upload />}
               {uploading ? '上传中…' : testcase ? '重新上传' : '上传 ZIP'}
               <input ref={fileInputRef} type="file" accept=".zip,application/zip"
-                style={{ display: 'none' }} onChange={uploadFile} disabled={uploading} />
+                style={{ display: 'none' }} onChange={uploadFile} disabled={uploading || saving || !savedForm} />
             </label>
             {testcase ? (
               <button type="button" className="btn btn-ghost btn-sm"
@@ -922,7 +872,7 @@ const ProblemEditorImpl = ({
           <Button
             className="btn-primary"
             icon={saving ? <Loader2 className="spin" /> : <Save />}
-            disabled={saving}
+            disabled={saving || uploading || !savedForm}
             onClick={save}
           >
             {saving ? '保存中…' : '保存'}

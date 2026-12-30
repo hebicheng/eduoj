@@ -1,3 +1,4 @@
+import { AppLink } from '../../../shared/ui/AppLink';
 import { Heart, MessageSquare, MoreHorizontal, Pencil, Reply, Share2, Star, Trash2 } from 'lucide-react';
 import { formatDistanceStrict } from 'date-fns';
 import { zhCN } from 'date-fns/locale';
@@ -28,8 +29,8 @@ export function DiscussionCard({
   isAdmin,
   currentUser,
   onVote,
+  promoting,
   onPromote,
-  onComment,
   onDeleted,
   onUpdated,
   buildShareUrl,
@@ -39,9 +40,9 @@ export function DiscussionCard({
   index: number;
   isAdmin: boolean;
   currentUser: User | null;
-  onVote: (id: string) => void;
-  onPromote: (d: Discussion) => void;
-  onComment: (discussionId: string, content: string) => void;
+  onVote: (id: string) => Promise<void>;
+  promoting: boolean;
+  onPromote: (d: Discussion) => Promise<void>;
   onDeleted: (discussionId: string) => void;
   onUpdated: (d: Discussion) => void;
   buildShareUrl: (discussionId: string) => string;
@@ -50,6 +51,8 @@ export function DiscussionCard({
   const [comments, setComments] = useState<Comment[]>([]);
   const [showComments, setShowComments] = useState(false);
   const [loadingComments, setLoadingComments] = useState(false);
+  const [commentsFailed, setCommentsFailed] = useState(false);
+  const [voting, setVoting] = useState(false);
   const [justVoted, setJustVoted] = useState(false);
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
   // 菜单 / 弹窗
@@ -65,9 +68,10 @@ export function DiscussionCard({
   const loadedRef = useRef(false);
   const loadComments = useCallback(() => {
     setLoadingComments(true);
+    setCommentsFailed(false);
     api.listComments('discussions', discussion.id)
       .then(setComments)
-      .catch(() => setComments([]))
+      .catch(() => setCommentsFailed(true))
       .finally(() => setLoadingComments(false));
   }, [discussion.id]);
 
@@ -88,10 +92,18 @@ export function DiscussionCard({
     return () => document.removeEventListener('mousedown', handler);
   }, [menuOpen]);
 
-  const handleVote = () => {
-    setJustVoted(true);
-    onVote(discussion.id);
-    window.setTimeout(() => setJustVoted(false), 400);
+  const handleVote = async () => {
+    if (voting) return;
+    setVoting(true);
+    try {
+      await onVote(discussion.id);
+      setJustVoted(true);
+      window.setTimeout(() => setJustVoted(false), 400);
+    } catch {
+      toast('error', '点赞操作失败，请重试');
+    } finally {
+      setVoting(false);
+    }
   };
 
   // 提交回复
@@ -106,8 +118,10 @@ export function DiscussionCard({
 
   // 删除讨论
   const doDeleteDiscussion = async () => {
-    await api.deleteDiscussion(discussion.id);
-    onDeleted(discussion.id);
+    try {
+      await api.deleteDiscussion(discussion.id);
+      onDeleted(discussion.id);
+    } catch { toast('error', '删除讨论失败，请重试'); }
   };
 
   // 保存内联编辑
@@ -139,7 +153,7 @@ export function DiscussionCard({
         <Avatar name={discussion.authorName} avatarText={discussion.authorAvatarText} avatarUrl={discussion.authorAvatarUrl} size="sm" />
         <div className="discussion-meta-text">
           {profileHref(discussion.authorId) ? (
-            <a className="author" href={profileHref(discussion.authorId)!}>{discussion.authorName}</a>
+            <AppLink className="author" href={profileHref(discussion.authorId)!}>{discussion.authorName}</AppLink>
           ) : <span className="author">{discussion.authorName}</span>}
           <span className="dot-sep">·</span>
           <time className="t-xs" title={discussion.createdAt}>{timeAgo(discussion.createdAt)}</time>
@@ -167,7 +181,7 @@ export function DiscussionCard({
 
       {/* 操作底栏:编辑中隐藏,由 InlineEditForm 自带取消/保存 */}
       {!editing && <footer className="lc-actions discussion-actions">
-        <button className={`action-btn vote-btn ${discussion.myUpvoted ? 'voted' : ''}`} onClick={handleVote}>
+        <button className={`action-btn vote-btn ${discussion.myUpvoted ? 'voted' : ''}`} disabled={voting} onClick={handleVote}>
           <Heart width={15} height={15} fill={discussion.myUpvoted ? 'currentColor' : 'none'} className={justVoted ? 'pop' : ''} />
           <span>{discussion.upvoteCount}</span>
         </button>
@@ -183,7 +197,7 @@ export function DiscussionCard({
         {isAdmin && (
           discussion.status === 'adopted'
             ? <button className="action-btn promote disabled" disabled><Star width={15} height={15} /><span>已采纳</span></button>
-            : <button className="action-btn promote" onClick={() => onPromote(discussion)}><Star width={15} height={15} /><span>采纳为题解</span></button>
+            : <button className="action-btn promote" disabled={promoting} onClick={() => onPromote(discussion)}><Star width={15} height={15} /><span>采纳为题解</span></button>
         )}
         <div className="sp" />
         <button className="action-btn mute" onClick={() => { navigator.clipboard?.writeText(buildShareUrl(discussion.id)); toast('success', '链接已复制'); }}><Share2 width={14} height={14} /></button>
@@ -217,7 +231,8 @@ export function DiscussionCard({
           {showComments && (
             <div className="comment-list">
               {loadingComments && <p className="muted t-sm">加载中…</p>}
-              {comments.length === 0 && !loadingComments && <p className="muted t-sm comment-empty">暂无评论,来抢沙发!</p>}
+              {commentsFailed && <p role="alert">评论加载失败 <button onClick={loadComments}>重试</button></p>}
+              {comments.length === 0 && !loadingComments && !commentsFailed && <p className="muted t-sm comment-empty">暂无评论,来抢沙发!</p>}
               {[...comments].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()).map((c) => (
                 <FlatCommentItem
                   key={c.id}
@@ -234,7 +249,7 @@ export function DiscussionCard({
               ))}
             </div>
           )}
-          {replyingTo === 'discussion' && (
+          {replyingTo === 'discussion' && !loadingComments && !commentsFailed && (
             <ReplyComposer
               replyToName={null}
               onCancel={() => { setReplyingTo(null); setShowComments(false); }}
@@ -328,9 +343,11 @@ function FlatCommentItem({
   const canDel = isAuthor || isAdmin;
 
   const doDelete = async () => {
-    await api.deleteComment(comment.id);
-    onDeleted(comment.id);
-    toast('success', '评论已删除');
+    try {
+      await api.deleteComment(comment.id);
+      onDeleted(comment.id);
+      toast('success', '评论已删除');
+    } catch { toast('error', '删除评论失败，请重试'); }
   };
 
   return (
@@ -340,7 +357,7 @@ function FlatCommentItem({
       <div className="comment-main">
         <div className="comment-head">
           {profileHref(comment.authorId) ? (
-            <a className="comment-author" href={profileHref(comment.authorId)!}>{comment.authorName}</a>
+            <AppLink className="comment-author" href={profileHref(comment.authorId)!}>{comment.authorName}</AppLink>
           ) : <b>{comment.authorName}</b>}
           {parentAuthor && <span className="reply-ref">→ @{parentAuthor}</span>}
           <span className="comment-head-spacer" />
@@ -391,10 +408,12 @@ function ReplyComposer({
   const submit = async () => {
     if (!text.trim() || posting) return;
     setPosting(true);
-    try { await onSubmit(text); setText(''); } finally { setPosting(false); }
+    try { await onSubmit(text); setText(''); }
+    catch { toast?.('error', '回复失败，请重试'); }
+    finally { setPosting(false); }
   };
   return (
-    <div className="reply-composer">
+    <div className="reply-composer" inert={posting}>
       {replyToName && (
         <div className="reply-to">
           回复 <b>@{replyToName}</b>

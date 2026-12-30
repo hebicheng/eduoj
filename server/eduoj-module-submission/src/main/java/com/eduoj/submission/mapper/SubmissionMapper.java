@@ -12,6 +12,46 @@ import java.util.Map;
 
 @Mapper
 public interface SubmissionMapper extends BaseMapper<SubmissionEntity> {
+    @Select(com.eduoj.problem.mapper.UserProblemStateMapper.COUNT_CONTEXT_SUBMISSIONS)
+    int countForQuota(@Param("userId") Long userId, @Param("problemId") Integer problemId,
+                      @Param("contextType") String contextType, @Param("contextId") String contextId);
+
+    /** 第一个编号是活动，其余是课程任务。类型和编号必须成对匹配。 */
+    static void matchActivity(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SubmissionEntity> q,
+                              List<String> contextIds) {
+        String activityId = contextIds.getFirst();
+        q.eq(SubmissionEntity::getContextType, "contest").eq(SubmissionEntity::getContextId, activityId);
+        if (contextIds.size() > 1) {
+            q.or(a -> a.in(SubmissionEntity::getContextId, contextIds.subList(1, contextIds.size()))
+                    .in(SubmissionEntity::getContextType, "homework", "exam")
+                    .exists("SELECT 1 FROM assignments a WHERE a.activity_id = {0} "
+                            + "AND a.id::text = submissions.context_id AND a.type = submissions.context_type", activityId));
+        }
+    }
+
+    @org.apache.ibatis.annotations.Update("UPDATE problems SET submission_count=submission_count+1, accepted_count=accepted_count+#{delta} WHERE id=#{id}")
+    int incrementStats(@Param("id") Integer id, @Param("delta") int delta);
+
+
+    @org.apache.ibatis.annotations.Delete("DELETE FROM testcase_results WHERE submission_id=#{id}")
+    int clearTestcaseResults(@Param("id") String id);
+
+    @Select("SELECT id FROM problems WHERE id=#{id} FOR UPDATE")
+    Integer lockProblem(@Param("id") Integer id);
+
+    @org.apache.ibatis.annotations.Update("""
+            UPDATE problems SET (submission_count, accepted_count) = (
+                SELECT COUNT(*), COUNT(*) FILTER (WHERE verdict='AC') FROM submissions
+                WHERE problem_id=#{id} AND contest_run_kind IS DISTINCT FROM 'admin_test'
+                  AND (verdict <> 'PENDING' OR rejudge_run_kind='rejudge')
+            ) WHERE id=#{id}
+            """)
+    int recountSettled(@Param("id") Integer id);
+
+    /** Use inside the settlement transaction. Pending first attempts will increment on completion. */
+    default void recalculateStats(Integer id) {
+        if (lockProblem(id) != null) recountSettled(id);
+    }
 
     /**
      * 提交统计聚合（提交中心 summary 用）：在数据库侧完成 total/accepted/today 三个计数，

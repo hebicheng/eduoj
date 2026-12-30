@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 /** 前端更新检测轮询间隔（毫秒） */
 const CHECK_INTERVAL = 60_000;
 /** 检测目标：应用首页（Nginx try_files 回退到 index.html） */
-const CHECK_URL = '/';
+const CHECK_URL = import.meta.env.BASE_URL;
 
 /**
  * 前端更新检测（vben-admin 同款机制）：

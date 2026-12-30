@@ -1,3 +1,4 @@
+import { AppLink } from '../../../shared/ui/AppLink';
 import { useEffect, useState } from 'react';
 import {
   Braces,
@@ -53,10 +54,10 @@ export function ProblemNavBar(props: {
 
   return (
     <nav className="pnav">
-      {!examMode ? <><a className="home" href="/"><span className="mark">{siteInfo?.logoUrl ? <img src={siteInfo.logoUrl} alt="logo" /> : <Braces />}</span>{siteInfo === undefined ? <span className="brand-skeleton" aria-hidden /> : <span className="name">{brandParts.accent ? <><span>{brandParts.prefix}</span><span>{brandParts.accent}</span></> : brandParts.prefix}</span>}</a><div className="sep" /></> : null}
+      {!examMode ? <><AppLink className="home" href="/"><span className="mark">{siteInfo?.logoUrl ? <img src={siteInfo.logoUrl} alt="logo" /> : <Braces />}</span>{siteInfo === undefined ? <span className="brand-skeleton" aria-hidden /> : <span className="name">{brandParts.accent ? <><span>{brandParts.prefix}</span><span>{brandParts.accent}</span></> : brandParts.prefix}</span>}</AppLink><div className="sep" /></> : null}
       <div className="pswitch">
         <button className="btn btn-icon btn-sm btn-ghost" title="上一题" disabled={!prevId} onClick={() => { if (prevId) navigate(problemHref(solveMode, prevId, contextId, courseId)); }}><ChevronLeft /></button>
-        {!examMode ? <a href={listHref} className="btn btn-icon btn-sm btn-ghost" title="题目列表"><List /></a> : null}
+        {!examMode ? <AppLink href={listHref} className="btn btn-icon btn-sm btn-ghost" title="题目列表"><List /></AppLink> : null}
         <button className="btn btn-icon btn-sm btn-ghost" title="下一题" disabled={!nextId} onClick={() => { if (nextId) navigate(problemHref(solveMode, nextId, contextId, courseId)); }}><ChevronRight /></button>
       </div>
       <span className="pname">{problemNo}. {problem?.title ?? ''}</span>
@@ -87,7 +88,7 @@ export function ProblemNavBar(props: {
       {examMode || solveMode === 'exam' ? (
         <span className="identity-pill" title="考试模式下身份仅用于监考记录"><Avatar size="sm" name={user.realName || user.username} avatarText={user.avatarText} avatarUrl={user.avatarUrl} /><span>{displayName(user)}</span></span>
       ) : (
-        <a className="identity-pill" href="/profile" title="进入个人主页"><Avatar size="sm" name={user.realName || user.username} avatarText={user.avatarText} avatarUrl={user.avatarUrl} /><span>{displayName(user)}</span></a>
+        <AppLink className="identity-pill" href="/profile" title="进入个人主页"><Avatar size="sm" name={user.realName || user.username} avatarText={user.avatarText} avatarUrl={user.avatarUrl} /><span>{displayName(user)}</span></AppLink>
       )}
     </nav>
   );

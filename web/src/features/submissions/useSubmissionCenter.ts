@@ -21,7 +21,9 @@ export function useSubmissionCenter(params: {
   const [total, setTotal] = useState(0);
   const [stats, setStats] = useState<SubmissionSummary>({ total: 0, accepted: 0, acceptanceRate: 0, today: 0 });
 
+  const sequence = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++sequence.current;
     setLoading(true);
     setError(null);
     const apiFilter: Record<string, string> = { contextType: 'public', pageNo: String(pageNo), pageSize: String(pageSize) };
@@ -35,60 +37,70 @@ export function useSubmissionCenter(params: {
         api.getSubmissionSummary('public', mine && currentUser ? currentUser.id : undefined),
       ]);
       // problemTitle / problemDifficulty 由 SubmissionService 列表接口 JOIN 填充,不再查 Problems
+      if (seq !== sequence.current) return;
       setSubmissions(res.data ?? []);
       setTotal(res.page?.total ?? 0);
       setStats(summary);
     } catch (e) {
+      if (seq !== sequence.current) return;
       setError(e instanceof Error ? e.message : '加载失败');
     } finally {
-      setLoading(false);
+      if (seq === sequence.current) setLoading(false);
     }
   }, [mine, currentUser?.id, pageNo, pageSize, filter?.verdict, filter?.keyword]);
 
-  useEffect(() => { load(); }, [load]);
-
-  // 轮询: 当有提交处于 queued/compiling/running 状态时,每 2s 查询最新状态
-  const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
   useEffect(() => {
-    const hasActive = submissions.some(
-      (s) => s.judgeStatus === 'queued' || s.judgeStatus === 'compiling' || s.judgeStatus === 'running',
-    );
-    if (hasActive && !pollingRef.current) {
-      pollingRef.current = setInterval(async () => {
-        // 查找所有 active 提交 ID
-        const activeIds = submissions
-          .filter((s) => s.judgeStatus === 'queued' || s.judgeStatus === 'compiling' || s.judgeStatus === 'running')
-          .map((s) => s.id);
-        if (activeIds.length === 0) return;
-        // 批量查询最新状态
-        const updates = await Promise.all(
-          activeIds.map((id) => api.getSubmission(id).catch(() => null)),
-        );
-        const updated = updates.filter(Boolean) as Submission[];
-        if (updated.length > 0) {
-          setSubmissions((prev) => {
-            // 实际内容没变时返回同一引用,避免触发依赖 submissions 的 effect 无限循环
-            let changed = false;
-            const next = prev.map((s) => {
-              const found = updated.find((u) => u.id === s.id);
-              if (found && (found.judgeStatus !== s.judgeStatus || found.verdict !== s.verdict)) {
-                changed = true;
-                return { ...s, ...found };
-              }
-              return s;
-            });
-            return changed ? next : prev;
-          });
-        }
-      }, 2000);
-    } else if (!hasActive && pollingRef.current) {
-      clearInterval(pollingRef.current);
-      pollingRef.current = null;
-    }
-    return () => {
-      if (pollingRef.current) { clearInterval(pollingRef.current); pollingRef.current = null; }
+    void load();
+    return () => { sequence.current++; };
+  }, [load]);
+
+  const activeIds = useMemo(() => submissions.filter(s => s.verdict === 'PENDING' ||
+    ['queued', 'compiling', 'running'].includes(s.judgeStatus ?? '')).map(s => s.id).join(','), [submissions]);
+
+  useEffect(() => {
+    if (!activeIds || loading || error) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    const seq = sequence.current;
+    let timer: number | undefined;
+    let running = false;
+    const schedule = () => {
+      if (!signal.aborted && !document.hidden && seq === sequence.current) timer = window.setTimeout(poll, 2000);
     };
-  }, [submissions]);
+    const poll = async () => {
+      if (running || signal.aborted || document.hidden || seq !== sequence.current) return;
+      running = true;
+      try {
+        const { data } = await api.listSubmissions({ contextType: 'public', ids: activeIds,
+          userId: mine ? currentUser?.id : undefined, pageNo: 1, pageSize }, signal);
+        if (signal.aborted || seq !== sequence.current) return;
+        const updates = new Map(data.map(row => [row.id, row]));
+        const settled = data.some(row => row.verdict !== 'PENDING');
+        if (settled || updates.size !== activeIds.split(',').length) {
+          // Refresh filters, totals and summary together when a row leaves the active set.
+          void load();
+          return;
+        }
+        setSubmissions(rows => rows.map(row => updates.get(row.id) ?? row));
+      } catch {
+        // A temporary error keeps the last visible page and retries on the next tick.
+      } finally {
+        running = false;
+        schedule();
+      }
+    };
+    const resume = () => {
+      window.clearTimeout(timer);
+      if (!document.hidden) void poll();
+    };
+    document.addEventListener('visibilitychange', resume);
+    schedule();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [load, activeIds, loading, error, mine, currentUser?.id, pageSize]);
 
   // 原地更新一条提交(用于重判后 UI 同步)
   const upsertSubmission = useCallback((updated: Submission) => {

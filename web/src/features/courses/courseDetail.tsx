@@ -1,3 +1,4 @@
+import { AppLink } from '../../shared/ui/AppLink';
 import { ArrowLeft, Archive, Award, BarChart3, BookOpen, Calendar, CheckCircle2, ChevronRight, ClipboardList, Clock, KeyRound, ListChecks, Megaphone, NotebookPen, Plus, ShieldAlert, Target, Trophy, Users } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../shared/api';
@@ -273,11 +274,11 @@ function OverviewTab({ course, assignments, announcements, onOpenAnn, onOpenHw }
                   <div className="ct-body">
                     <div className="ct-top">
                       <b className="ct-title">
-                        <a href={`/courses/${course.id}/${a.type === 'exam' ? 'exam' : 'homework'}/${a.id}`}>
+                        <AppLink href={`/courses/${course.id}/${a.type === 'exam' ? 'exam' : 'homework'}/${a.id}`}>
                           {a.type === 'exam'
                             ? <><Trophy style={{ color: 'var(--wa)', width: 14, height: 14 }} /> {a.title}</>
                             : <><NotebookPen style={{ color: 'var(--brand)', width: 14, height: 14 }} /> {a.title}</>}
-                        </a>
+                        </AppLink>
                       </b>
                       <span className="t-xs muted">{formatRelative(a.startsAt)}</span>
                     </div>
@@ -373,14 +374,14 @@ function AssignmentListTab({ kind, assignments, courseId, scoreOf, toast }: {
                 return (
                   <tr key={a.id}>
                     <td>
-                      <a className="title" href={href}>{a.title}</a>
+                      <AppLink className="title" href={href}>{a.title}</AppLink>
                       <div className="muted t-sm mt-4">{a.allowLate === false ? '不允许逾期提交' : '允许逾期提交'}{a.maxSubmissions ? ` · 最多 ${a.maxSubmissions} 次提交` : ''}</div>
                     </td>
                     <td className="muted"><Calendar style={{ width: 14, height: 14 }} />{fmt(a.startsAt)} ~ {fmt(a.endsAt)}</td>
                     <td className="tabnum">{a.problemCount}</td>
                     <td><Badge tone={status.tone}>{status.label}</Badge></td>
                     <td className="tabnum">{a.status === 'graded' && score != null ? <span style={{ color: 'var(--ac)', fontWeight: 700 }}>{score.score}</span> : <span className="muted">—</span>}</td>
-                    <td><a className="btn btn-sm btn-primary" href={href}>进入 <ChevronRight style={{ width: 14, height: 14 }} /></a></td>
+                    <td><AppLink className="btn btn-sm btn-primary" href={href}>进入 <ChevronRight style={{ width: 14, height: 14 }} /></AppLink></td>
                   </tr>
                 );
               })}

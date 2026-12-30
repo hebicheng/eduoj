@@ -32,27 +32,28 @@ import com.eduoj.submission.entity.SubmissionEntity;
 import com.eduoj.submission.mapper.JudgeTaskMapper;
 import com.eduoj.submission.mapper.SubmissionMapper;
 import com.eduoj.submission.mq.JudgeMessage;
+import com.eduoj.submission.mq.JudgeDispatcher;
 import com.eduoj.user.entity.UserEntity;
 import com.eduoj.user.mapper.UserMapper;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import java.util.function.Supplier;
+import java.util.Objects;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
@@ -65,10 +66,13 @@ import java.util.stream.Collectors;
 @Service
 public class SubmissionService {
 
+    private final SubmissionAdmission admission;
+    private final TransactionTemplate transactions;
     private final SubmissionMapper submissionMapper;
     private final ProblemMapper problemMapper;
     private final UserMapper userMapper;
     private final JudgeTaskMapper judgeTaskMapper;
+    private final JudgeDispatcher dispatcher;
     private final JudgerClient judgerClient;
     /** 提交前兜底同步测试数据到判题机（上传时未同步的懒加载） */
     private final TestcaseService testcaseService;
@@ -89,9 +93,9 @@ public class SubmissionService {
     /** 封榜结果隐藏统一裁决（解析失败保守隐藏，与 SSE/判题链路一致） */
     private final ResultHiddenPolicy resultHiddenPolicy;
 
-    public SubmissionService(SubmissionMapper submissionMapper, ProblemMapper problemMapper,
+    public SubmissionService(SubmissionAdmission admission, TransactionTemplate transactions, SubmissionMapper submissionMapper, ProblemMapper problemMapper,
                               UserMapper userMapper,
-                              JudgeTaskMapper judgeTaskMapper,
+                              JudgeTaskMapper judgeTaskMapper, JudgeDispatcher dispatcher,
                               JudgerClient judgerClient, @Lazy TestcaseService testcaseService,
                               TestcaseMapper testcaseMapper,
                               RabbitTemplate rabbitTemplate,
@@ -102,10 +106,13 @@ public class SubmissionService {
                               com.eduoj.problem.service.TagService tagService,
                               SubmitRateLimiter submitRateLimiter,
                               ResultHiddenPolicy resultHiddenPolicy) {
+        this.admission = admission;
+        this.transactions = transactions;
         this.submissionMapper = submissionMapper;
         this.problemMapper = problemMapper;
         this.userMapper = userMapper;
         this.judgeTaskMapper = judgeTaskMapper;
+        this.dispatcher = dispatcher;
         this.judgerClient = judgerClient;
         this.testcaseService = testcaseService;
         this.testcaseMapper = testcaseMapper;
@@ -118,7 +125,6 @@ public class SubmissionService {
         this.submitRateLimiter = submitRateLimiter;
         this.resultHiddenPolicy = resultHiddenPolicy;
     }
-
 
     private void publishJudged(SubmissionEntity e, boolean rejudge) {
         if (e == null || eventPublisher == null) return;
@@ -141,7 +147,23 @@ public class SubmissionService {
         }
     }
 
-    private static final DateTimeFormatter DF = DateTimeFormatter.ofPattern("yyyyMMdd");
+    private Map<String, Object> canonicalRequest(Map<String, Object> body) {
+        var request = new java.util.HashMap<>(body);
+        String type = str(body, "contextType", "public").trim().toLowerCase(java.util.Locale.ROOT);
+        if (type.isEmpty()) type = "public";
+        String id = str(body, "contextId", "").trim();
+        if ("public".equals(type)) id = "";
+        if (java.util.Set.of("homework", "exam", "course").contains(type)) {
+            try {
+                id = Long.toString(Long.parseLong(id));
+            } catch (NumberFormatException invalid) {
+                throw new ApiException(ErrorCode.VALIDATION_FAILED, "课程或任务编号无效");
+            }
+        }
+        request.put("contextType", type);
+        request.put("contextId", id.isEmpty() ? null : id);
+        return request;
+    }
 
     /**
      * 提交入口。
@@ -152,9 +174,28 @@ public class SubmissionService {
      * @return {@link AckView}（异步）或 {@link SubmissionView}（blank 同步）
      */
     public Object submit(Long userId, String ip, Map<String, Object> body) {
-        // 0. 提交频率限制（06 安全策略：固定窗口 + 指数退避；超限 429 + Retry-After）
-        submitRateLimiter.checkAndMark(userId);
+        var request = canonicalRequest(body);
+        return admission.accept(userId, str(body, "requestId", null),
+                id -> prepareSubmission(id, userId, ip, request), id -> replay(userId, id, request));
+    }
 
+    private Object replay(Long userId, String id, Map<String, Object> body) {
+        SubmissionEntity saved = submissionMapper.selectById(id);
+        if (saved == null || !Objects.equals(saved.getUserId(), userId)) throw ApiException.notFound("提交不存在");
+        if (!Objects.equals(saved.getProblemId(), parseIntObj(body.get("problemId")))
+                || !Objects.equals(saved.getContextType(), str(body, "contextType", "public"))
+                || !Objects.equals(saved.getContextId(), str(body, "contextId", null))
+                || !Objects.equals(saved.getAnswer(), str(body, "answer", null))
+                || !Objects.equals(saved.getCode(), str(body, "code", null))
+                || (saved.getCode() != null && !Objects.equals(saved.getLanguage(), str(body, "language", "java")))) {
+            throw new ApiException(ErrorCode.CONFLICT, "请求编号已用于其他提交");
+        }
+        SubmissionView view = get(userId, false, id);
+        return "PENDING".equals(view.verdict()) ? receipt(userId, id) : view;
+    }
+
+    private Supplier<Object> prepareSubmission(String id, Long userId, String ip, Map<String, Object> body) {
+        submitRateLimiter.checkAndMark(userId);
         Integer problemId = parseIntObj(body.get("problemId"));
         String contextType = str(body, "contextType", "public");
         String contextId = str(body, "contextId", null);
@@ -168,47 +209,43 @@ public class SubmissionService {
             throw ApiException.notFound("题目不存在");
         }
         validateLanguage(problem, language);
+        admission.lockAssignment(contextType, contextId);
+        OffsetDateTime submittedAt = OffsetDateTime.now();
         ProblemSolveContextResult solveResult = contextResolver.resolveForSolve(userId, problemId, contextType, contextId);
         ContextPolicy policy = solveResult.getPolicy();
         if (!policy.isCanSubmit()) {
             throw new ApiException(ErrorCode.FORBIDDEN, policy.getRejectReason() == null ? "当前场景不允许提交" : policy.getRejectReason());
         }
         // 提交次数上限（作业/考试配置 maxSubmissions；null 不限）
-        if (policy.getMaxSubmissions() != null && policy.getMaxSubmissions() > 0
+        if (!"admin_test".equals(policy.getContestRunKind()) && policy.getMaxSubmissions() != null && policy.getMaxSubmissions() > 0
                 && countUserContextSubmissions(userId, problemId, contextType, contextId) >= policy.getMaxSubmissions()) {
             throw new ApiException(ErrorCode.FORBIDDEN, "已达提交次数上限（" + policy.getMaxSubmissions() + " 次），无法继续提交");
         }
-        // 作业逾期标记：contextType=homework 且已过截止时间（提交时判定）
-        boolean late = "homework".equals(contextType)
-                && solveResult.getContext() != null
-                && solveResult.getContext().getTimeWindowEnd() != null
-                && OffsetDateTime.now().isAfter(parseIso(solveResult.getContext().getTimeWindowEnd()));
-
-        // 2. 生成 ID
-        String id = nextId();
+        OffsetDateTime deadline = policy.getHomeworkDeadline();
+        boolean late = deadline != null && !submittedAt.isBefore(deadline);
 
         // 3. blank 题：服务端直接字符串比对（同步）
         if ("blank".equals(problem.getType())) {
-            SubmissionView submitted = submitBlank(id, userId, problem, contextType, contextId, answer, ip, policy, late);
-            return maskSubmissionView(submitted, policy.isResultHiddenFor(
+            SubmissionView submitted = submitBlank(id, userId, problem, contextType, contextId, answer, ip, policy, late, submittedAt);
+            return () -> maskSubmissionView(submitted, policy.isResultHiddenFor(
                     submitted.submittedAt() == null ? null : submitted.submittedAt().toString()));
         }
 
         // 4. program/function 题
         if (judgeProperties.isAsync()) {
-            return submitProgramAsync(id, userId, problem, contextType, contextId, language, code, ip, policy, late);
+            JudgeTaskEntity task = submitProgramAsync(id, userId, problem, contextType, contextId, language, code, ip, policy, late, submittedAt);
+            return () -> {
+                dispatcher.wake(task);
+                return receipt(userId, id);
+            };
         } else {
-            return submitProgram(id, userId, problem, contextType, contextId, language, code, ip, policy, late);
+            return submitProgram(id, userId, problem, contextType, contextId, language, code, ip, policy, late, submittedAt);
         }
     }
 
     /** 用户在指定上下文内对某题的已提交次数（maxSubmissions 校验用） */
     private long countUserContextSubmissions(Long userId, Integer problemId, String contextType, String contextId) {
-        return submissionMapper.selectCount(new LambdaQueryWrapper<SubmissionEntity>()
-                .eq(SubmissionEntity::getUserId, userId)
-                .eq(SubmissionEntity::getProblemId, problemId)
-                .eq(SubmissionEntity::getContextType, contextType)
-                .eq(contextId != null, SubmissionEntity::getContextId, contextId));
+        return submissionMapper.countForQuota(userId, problemId, contextType, contextId);
     }
 
     /**
@@ -218,6 +255,7 @@ public class SubmissionService {
      * sync 模式：原逻辑直接 {@link JudgerClient#runSync} 返回 {@link RunResultView}。
      */
     public Object run(Long userId, Map<String, Object> body) {
+        body = canonicalRequest(body);
         Integer problemId = parseIntObj(body.get("problemId"));
         String language = str(body, "language", "java");
         String code = str(body, "code", null);
@@ -241,8 +279,7 @@ public class SubmissionService {
             throw new ApiException(ErrorCode.FORBIDDEN, policy.getRejectReason() == null ? "当前场景不允许运行" : policy.getRejectReason());
         }
 
-        String runId = "R" + OffsetDateTime.now().format(DF)
-                + String.format("%06d", System.nanoTime() % 1000000);
+        String runId = admission.nextId("R");
 
         if (judgeProperties.isAsync()) {
             return runAsync(userId, runId, problem, language, code);
@@ -258,6 +295,8 @@ public class SubmissionService {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "题目未配置样例，无法运行");
         }
 
+        streamTicketService.rememberRun(userId, runId);
+        String token = streamTicketService.issue(userId, runId, "run");
         JudgeTaskEntity task = new JudgeTaskEntity();
         task.setId(runId);
         task.setSubmissionId(null);
@@ -280,7 +319,6 @@ public class SubmissionService {
             throw new ApiException(ErrorCode.INTERNAL_ERROR, "运行入队失败，请重试");
         }
 
-        String token = streamTicketService.issue(userId, runId, "run");
         return AckView.run(runId, token, "/api/run/" + runId + "/stream");
     }
 
@@ -389,22 +427,10 @@ public class SubmissionService {
         );
     }
 
-    /**
-     * program/function 题的异步入口：
-     * <ol>
-     *   <li>落库 submissions 表（verdict=PENDING, judge_status=queued）</li>
-     *   <li>落库 judge_tasks 表（priority 由 contextType 决定）</li>
-     *   <li>确保 testcase 已同步到判题机</li>
-     *   <li>发 MQ 消息到 judge.submit.queue</li>
-     *   <li>签发一次性 SSE ticket</li>
-     * </ol>
-     *
-     * @return {@link AckView}（含 submissionId + ticket + stream endpoint）
-     */
-    @Transactional
-    public AckView submitProgramAsync(String id, Long userId, ProblemEntity problem,
+    /** 同一事务写入提交和任务。事务结束后唤醒投递器并签发一次性票据。 */
+    private JudgeTaskEntity submitProgramAsync(String id, Long userId, ProblemEntity problem,
                                        String contextType, String contextId,
-                                       String language, String code, String ip, ContextPolicy policy, boolean late) {
+                                       String language, String code, String ip, ContextPolicy policy, boolean late, OffsetDateTime submittedAt) {
         if (code == null || code.isBlank()) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "代码不能为空");
         }
@@ -431,7 +457,7 @@ public class SubmissionService {
         // version_no 已废弃(V19 删除)
         e.setTestcaseVersion(problem.getTestcaseVersion());
         e.setIp(ip);
-        e.setSubmittedAt(OffsetDateTime.now());
+        e.setSubmittedAt(submittedAt);
         submissionMapper.insert(e);
 
         // 2. 入 judge_tasks 表
@@ -440,31 +466,23 @@ public class SubmissionService {
         task.setSubmissionId(id);
         task.setRunKind("submit");
         task.setPriority(resolvePriority(contextType));
+        task.setTestcaseId(tcId);
         task.setTestcaseVersion(problem.getTestcaseVersion());
         task.setAttempts(0);
         task.setEnqueuedAt(OffsetDateTime.now());
         judgeTaskMapper.insert(task);
 
-        // 3. testcase 同步彻底下放到 worker：submit 入队只保证 submission 记录 + MQ，
-        //    不保证 judger 上有 testcase（judger 端 token 不对 / 网络抖动都不应该 block 入队）。
-        //    worker 消费前会先 ensureSynced(tcId)，失败时直接 SE 这条 submission。
-        log.debug("submitProgramAsync skip pre-emptive testcase sync (tcId={}) — actual sync happens in worker before judge", tcId);
+        return task;
+    }
 
-        // 4. 发 MQ
+    private AckView receipt(Long userId, String id) {
+        String ticket = null;
         try {
-            JudgeMessage msg = JudgeMessage.submit(id, problem.getTestcaseVersion(),
-                    resolvePriority(contextType), OffsetDateTime.now());
-            rabbitTemplate.convertAndSend("judge.direct", "judge.submit", msg);
-            log.info("enqueued submissionId={} problem={} priority={}", id, problem.getId(), msg.priority());
+            ticket = streamTicketService.issue(userId, id, "submit");
         } catch (Exception ex) {
-            // MQ 发失败：整体回滚，让前端重试
-            log.error("send MQ failed submissionId={}, rolling back", id, ex);
-            throw new ApiException(ErrorCode.INTERNAL_ERROR, "入队失败，请重试");
+            log.warn("stream ticket deferred submissionId={}", id);
         }
-
-        // 5. 签发 SSE ticket
-        String token = streamTicketService.issue(userId, id, "submit");
-        return AckView.submit(id, token, "/api/submissions/" + id + "/stream");
+        return AckView.submit(id, ticket, "/api/submissions/" + id + "/stream");
     }
 
     /** 提交 contextType → MQ 优先级（0 考试/比赛 > 1 作业 > 2 练习 > 3 重判） */
@@ -478,13 +496,7 @@ public class SubmissionService {
         };
     }
 
-    private SubmissionView submitBlank(String id, Long userId, ProblemEntity problem,
-                                        String contextType, String contextId,
-                                        String answer, String ip, ContextPolicy policy, boolean late) {
-        if (answer == null || answer.isBlank()) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED, "填空题答案不能为空");
-        }
-
+    private int blankScore(ProblemEntity problem, String answer) {
         String expected = null;
         boolean caseSensitive = false;
         boolean trimWhitespace = true;
@@ -494,11 +506,11 @@ public class SubmissionService {
             caseSensitive = bc.get("caseSensitive") instanceof Boolean b ? b : false;
             trimWhitespace = bc.get("trimWhitespace") instanceof Boolean b ? b : true;
         }
-        if (expected == null) {
+        if (expected == null || expected.isBlank()) {
             throw new ApiException(ErrorCode.INTERNAL_ERROR, "题目未配置参考答案");
         }
 
-        String userAns = answer;
+        String userAns = Objects.requireNonNullElse(answer, "");
         String refAns = expected;
         if (trimWhitespace) {
             userAns = userAns.strip();
@@ -506,7 +518,18 @@ public class SubmissionService {
         }
         boolean ac = caseSensitive ? userAns.equals(refAns) : userAns.equalsIgnoreCase(refAns);
         int maxScore = problem.getBlankScore() == null || problem.getBlankScore() <= 0 ? 100 : problem.getBlankScore();
+        return ac ? maxScore : 0;
+    }
 
+    private SubmissionView submitBlank(String id, Long userId, ProblemEntity problem,
+                                        String contextType, String contextId,
+                                        String answer, String ip, ContextPolicy policy, boolean late, OffsetDateTime submittedAt) {
+        if (answer == null || answer.isBlank()) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "填空题答案不能为空");
+        }
+
+        int score = blankScore(problem, answer);
+        boolean ac = score > 0;
         SubmissionEntity e = new SubmissionEntity();
         e.setId(id);
         e.setUserId(userId);
@@ -518,17 +541,17 @@ public class SubmissionService {
         e.setAnswer(answer);
         e.setCodeLength(answer.length());
         e.setVerdict(ac ? "AC" : "WA");
-        e.setScore(ac ? maxScore : 0);
+        e.setScore(score);
         e.setJudgeStatus("finished");
         // version_no 已废弃(V19 删除)
         e.setTestcaseVersion(problem.getTestcaseVersion());
         e.setIp(ip);
-        e.setSubmittedAt(OffsetDateTime.now());
+        e.setSubmittedAt(submittedAt);
         e.setJudgedAt(OffsetDateTime.now());
         submissionMapper.insert(e);
 
         if (!isAdminTestSubmission(e)) updateProblemStats(problem, ac);
-        publishJudged(e, false);
+        afterCommit(() -> publishJudged(e, false));
         log.info("blank submit {} problem={} verdict={}", id, problem.getId(), e.getVerdict());
         return SubmissionView.from(e);
     }
@@ -538,9 +561,9 @@ public class SubmissionService {
      * V4 之后 tcId 直接取 problem.testcase_id（管理员在编辑页上传 ZIP 拿到的 id），
      * 不再自动上传 sample_input/sample_output 作为唯一测试点。
      */
-    private SubmissionView submitProgram(String id, Long userId, ProblemEntity problem,
+    private Supplier<Object> submitProgram(String id, Long userId, ProblemEntity problem,
                                           String contextType, String contextId,
-                                          String language, String code, String ip, ContextPolicy policy, boolean late) {
+                                          String language, String code, String ip, ContextPolicy policy, boolean late, OffsetDateTime submittedAt) {
         if (code == null || code.isBlank()) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "代码不能为空");
         }
@@ -568,25 +591,30 @@ public class SubmissionService {
         // version_no 已废弃(V19 删除)
         e.setTestcaseVersion(problem.getTestcaseVersion());
         e.setIp(ip);
-        e.setSubmittedAt(OffsetDateTime.now());
+        e.setSubmittedAt(submittedAt);
         submissionMapper.insert(e);
 
-        // 2. 确保测试数据已在判题机（上传时可能跳过；这里兜底同步）
-        testcaseService.ensureSynced(tcId);
+        return () -> judgeAccepted(e, problem, tcId, code, language);
+    }
 
-        // 2.5 函数题：拼接 wrapperPre + 用户代码 + wrapperPost（仅运行时，不落库）
-        log.info("submitProgram typeCheck problem={} type={} isFunction={}",
-                problem.getId(), problem.getType(), "function".equals(problem.getType()));
-        if ("function".equals(problem.getType())) {
-            String originalCode = code;
-            code = assembleFunctionCode(problem, language, code);
-            log.info("assembleFunctionCode problem={} lang={} originalLen={} assembledLen={} wrapped={}",
-                    problem.getId(), language, originalCode.length(), code.length(),
-                    code.length() > originalCode.length() + 10);
-        }
-
-        // 3. 调用 oj-judger 真实判题（P0: 同步判题；生产应改为异步队列 + SSE 实时推送）
+    private SubmissionView judgeAccepted(SubmissionEntity e, ProblemEntity problem, String tcId, String code, String language) {
+        String id = e.getId();
         try {
+            // 2. 确保测试数据已在判题机（上传时可能跳过；这里兜底同步）
+            testcaseService.ensureSynced(tcId);
+
+            // 2.5 函数题：拼接 wrapperPre + 用户代码 + wrapperPost（仅运行时，不落库）
+            log.info("submitProgram typeCheck problem={} type={} isFunction={}",
+                    problem.getId(), problem.getType(), "function".equals(problem.getType()));
+            if ("function".equals(problem.getType())) {
+                String originalCode = code;
+                code = assembleFunctionCode(problem, language, code);
+                log.info("assembleFunctionCode problem={} lang={} originalLen={} assembledLen={} wrapped={}",
+                        problem.getId(), language, originalCode.length(), code.length(),
+                        code.length() > originalCode.length() + 10);
+            }
+
+            // 3. 调用 oj-judger 真实判题（P0: 同步判题；生产应改为异步队列 + SSE 实时推送）
             // 计算时间/内存（OJ Backend 在调用前完成系数计算）
             int timeLimitMs = problem.getTimeLimitMs() != null ? problem.getTimeLimitMs() : 1000;
             int memoryLimitMb = problem.getMemoryLimitMb() != null ? problem.getMemoryLimitMb() : 256;
@@ -679,27 +707,30 @@ public class SubmissionService {
                 e.setCompileOutput(report.compileOutput());
             }
             e.setJudgedAt(OffsetDateTime.now());
-            submissionMapper.updateById(e);
-            publishJudged(e, false);
-
-            if (!isAdminTestSubmission(e)) updateProblemStats(problem, "AC".equals(report.verdict()));
-
-            log.info("judge done {} problem={} verdict={} time={}ms mem={}kb testcases={}",
-                    id, problem.getId(), report.verdict(),
-                    report.totalTimeMs(), report.maxMemoryKb(),
-                    report.testcases() != null ? report.testcases().size() : 0);
-
         } catch (Exception ex) {
-            log.error("judge failed {} problem={}: {}", id, problem.getId(), ex.getMessage());
+            if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
+            log.error("judge failed {} problem={}", id, problem.getId(), ex);
             e.setVerdict("SE");
+            e.setScore(0);
+            e.setTimeMs(null);
+            e.setMemoryKb(null);
+            e.setTestcaseResults(null);
             e.setJudgeStatus("failed");
-            e.setCompileOutput(ex.getMessage());
+            e.setCompileOutput("判题服务异常");
             e.setJudgedAt(OffsetDateTime.now());
-            submissionMapper.updateById(e);
-            publishJudged(e, false);
         }
 
-        return SubmissionView.withCode(e);
+        // A rejudge can supersede a synchronous request while the remote judge is running.
+        SubmissionEntity settled = transactions.execute(status -> {
+            if (judgeTaskMapper.lockSubmission(id) == null) throw ApiException.notFound("提交不存在");
+            SubmissionEntity current = submissionMapper.selectById(id);
+            if (!"PENDING".equals(current.getVerdict()) || "rejudge".equals(current.getRejudgeRunKind())) return current;
+            if (submissionMapper.updateById(e) != 1) throw new IllegalStateException("Final write failed");
+            if (!isAdminTestSubmission(e)) updateProblemStats(problem, "AC".equals(e.getVerdict()));
+            return e;
+        });
+        if (settled == e) publishJudged(e, false);
+        return maskSubmissionView(SubmissionView.withCode(settled), resultHiddenOf(e.getUserId(), settled));
     }
 
     private JudgerClient.JudgeResult judgeWithTestcaseResync(
@@ -936,6 +967,16 @@ public class SubmissionService {
             try { w.eq(SubmissionEntity::getProblemId, Integer.parseInt(pidRaw)); }
             catch (NumberFormatException ignored) { /* 非法值忽略 */ }
         }
+        // The public submission center may narrow the normal listing to one page of active IDs.
+        String ids = filter.get("ids");
+        if (ids != null) {
+            String[] values = ids.split(",", -1);
+            if (!"public".equals(contextType) || values.length > 20
+                    || java.util.Arrays.stream(values).anyMatch(id -> id.isBlank() || id.length() > 32)) {
+                throw new ApiException(ErrorCode.VALIDATION_FAILED, "提交状态查询范围无效");
+            }
+            w.in(SubmissionEntity::getId, java.util.Arrays.asList(values));
+        }
         // verdict 过滤
         if (verdict != null && !verdict.isEmpty()) w.eq(SubmissionEntity::getVerdict, verdict);
         // keyword 模糊搜索(提交 ID / 语言 / 题目题号或标题 / 提交者姓名·昵称·用户名，不含学号)
@@ -1070,8 +1111,7 @@ public class SubmissionService {
         int safePageNo = Math.max(1, pageNo);
         int safePageSize = Math.max(1, Math.min(100, pageSize));
         LambdaQueryWrapper<SubmissionEntity> query = new LambdaQueryWrapper<SubmissionEntity>()
-                .in(SubmissionEntity::getContextType, List.of("contest", "homework", "exam"))
-                .in(SubmissionEntity::getContextId, contextIds)
+                .and(q -> SubmissionMapper.matchActivity(q, contextIds))
                 .eq(SubmissionEntity::getContestRunKind, contestRunKind);
         if ("official".equals(contestRunKind)) query.eq(SubmissionEntity::getContestScoreEligible, true);
         if (submittedBefore != null) {
@@ -1535,9 +1575,7 @@ public class SubmissionService {
     }
 
     private void updateProblemStats(ProblemEntity problem, boolean ac) {
-        problem.setSubmissionCount(defaultZero(problem.getSubmissionCount()) + 1);
-        if (ac) problem.setAcceptedCount(defaultZero(problem.getAcceptedCount()) + 1);
-        problemMapper.updateById(problem);
+        submissionMapper.incrementStats(problem.getId(), ac ? 1 : 0);
     }
 
     private void applyContestSubmissionKind(SubmissionEntity submission, String contextType, ContextPolicy policy) {
@@ -1556,15 +1594,11 @@ public class SubmissionService {
         return submission != null && "admin_test".equals(submission.getContestRunKind());
     }
 
-    private static int defaultZero(Integer v) {
-        return v == null ? 0 : v;
-    }
-
     // ── 重判 (Rejudge) ──
 
     /**
      * 预览单提交重判的影响范围。
-     * 重判会生成一条新提交(保留 context),关联 rejudgedFrom,以 priority=3 入队。
+     * 重判保留原提交编号、上下文和提交时间，以新代次入队。
      */
     public RejudgePreview previewSubmissionRejudge(Long userId, boolean canManageAll, String submissionId) {
         SubmissionEntity original = submissionMapper.selectById(submissionId);
@@ -1654,8 +1688,8 @@ public class SubmissionService {
         // 题目重判版本 +1
         ProblemEntity p = problemMapper.selectById(problemId);
         if (p != null) {
-            p.setRejudgeVersion((p.getRejudgeVersion() == null ? 0 : p.getRejudgeVersion()) + 1);
-            problemMapper.updateById(p);
+            problemMapper.update(null, Wrappers.<ProblemEntity>lambdaUpdate().eq(ProblemEntity::getId, problemId)
+                    .setSql("rejudge_version=COALESCE(rejudge_version,0)+1"));
         }
 
         // 题目 type 循环外查一次（原实现对每条提交重复 selectById）
@@ -1670,7 +1704,7 @@ public class SubmissionService {
             }
         }
         // 全量重判完成后统一重算题目统计（覆盖所有 verdict 翻转场景）
-        recalcProblemStats(problemId);
+        transactions.executeWithoutResult(status -> submissionMapper.recalculateStats(problemId));
         log.info("rejudge problem={} total={} succeeded={}", problemId, all.size(), count);
         return count;
     }
@@ -1685,26 +1719,29 @@ public class SubmissionService {
 
     /** problemType 由调用方传入，批量重判场景避免循环内逐条 selectById */
     private void doRejudge(SubmissionEntity original, String problemType) {
-        // 重置原提交状态(原地更新)
-        original.setVerdict("PENDING");
-        original.setScore(0);
-        original.setJudgeStatus("queued");
-        original.setTimeMs(null);
-        original.setMemoryKb(null);
-        original.setCompileOutput(null);
-        original.setRejudgeRunKind("rejudge");
-        original.setTestcaseResults(null);
-        original.setJudgedAt(null);
-        submissionMapper.updateById(original);
-
-        // blank 类型服务端直接重判
-        if ("blank".equals(problemType)) {
-            rejudgeBlankSync(original);
-            return;
-        }
-
-        // program/function 入判题队列(priority=3)
-        enqueueJudgeTask(original, original.getProblemId(), 3);
+        JudgeTaskEntity task = transactions.execute(status -> {
+            String id = original.getId();
+            judgeTaskMapper.lockTask(id);
+            if (judgeTaskMapper.lockSubmission(id) == null) throw ApiException.notFound("提交不存在");
+            submissionMapper.clearTestcaseResults(id);
+            SubmissionEntity current = submissionMapper.selectById(id);
+            ProblemEntity problem = problemMapper.selectById(current.getProblemId());
+            if (problem == null) throw ApiException.notFound("题目不存在");
+            submissionMapper.update(null, Wrappers.<SubmissionEntity>lambdaUpdate()
+                    .eq(SubmissionEntity::getId, id)
+                    .set(SubmissionEntity::getVerdict, "PENDING").set(SubmissionEntity::getScore, 0)
+                    .set(SubmissionEntity::getJudgeStatus, "queued").set(SubmissionEntity::getRejudgeRunKind, "rejudge")
+                    .set(SubmissionEntity::getTimeMs, null).set(SubmissionEntity::getMemoryKb, null)
+                    .set(SubmissionEntity::getCompileOutput, null).set(SubmissionEntity::getTestcaseResults, null)
+                    .set(SubmissionEntity::getJudgedAt, null).set(SubmissionEntity::getJudgeNodeId, null)
+                    .set(SubmissionEntity::getTestcaseVersion, problem.getTestcaseVersion()));
+            if ("blank".equals(problemType)) {
+                rejudgeBlankSync(submissionMapper.selectById(id));
+                return null;
+            }
+            return enqueueJudgeTask(id, problem, 3);
+        });
+        if (task != null) dispatcher.wake(task);
     }
 
     /**
@@ -1714,77 +1751,42 @@ public class SubmissionService {
         ProblemEntity problem = problemMapper.selectById(original.getProblemId());
         if (problem == null) throw ApiException.notFound("题目不存在");
 
-        String expected = null;
-        boolean caseSensitive = false;
-        boolean trimWhitespace = true;
-        Map<String, Object> jc = problem.getJudgeConfig();
-        if (jc != null && jc.get("blankConfig") instanceof Map<?, ?> bc) {
-            expected = bc.get("answer") instanceof String s ? s : null;
-            caseSensitive = bc.get("caseSensitive") instanceof Boolean b ? b : false;
-            trimWhitespace = bc.get("trimWhitespace") instanceof Boolean b ? b : true;
-        }
-        if (expected == null) throw new ApiException(ErrorCode.INTERNAL_ERROR, "题目未配置参考答案");
-
-        String userAns = original.getAnswer();
-        String refAns = expected;
-        if (trimWhitespace) { userAns = userAns.strip(); refAns = refAns.strip(); }
-        boolean ac = caseSensitive ? userAns.equals(refAns) : userAns.equalsIgnoreCase(refAns);
-        int maxScore = problem.getBlankScore() == null || problem.getBlankScore() <= 0 ? 100 : problem.getBlankScore();
-
-        original.setVerdict(ac ? "AC" : "WA");
-        original.setScore(ac ? maxScore : 0);
+        int score = blankScore(problem, original.getAnswer());
+        original.setVerdict(score > 0 ? "AC" : "WA");
+        original.setScore(score);
+        original.setTestcaseVersion(problem.getTestcaseVersion());
         original.setJudgeStatus("finished");
-        original.setRejudgeRunKind(null);
+        original.setRejudgeRunKind("submit");
         original.setJudgedAt(OffsetDateTime.now());
         submissionMapper.updateById(original);
 
         // 重判后 verdict 可能翻转，全量重算题目统计
-        recalcProblemStats(original.getProblemId());
-    }
-
-    /** 按 problemId 聚合 submissions，重算 submission_count / accepted_count 写回 problems 表 */
-    void recalcProblemStats(Integer problemId) {
-        ProblemEntity p = problemMapper.selectById(problemId);
-        if (p == null) return;
-        Long total = submissionMapper.selectCount(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SubmissionEntity>()
-                .eq(SubmissionEntity::getProblemId, problemId)
-                .and(this::excludeAdminTestSubmissions));
-        Long ac = submissionMapper.selectCount(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SubmissionEntity>()
-                .eq(SubmissionEntity::getProblemId, problemId)
-                .eq(SubmissionEntity::getVerdict, "AC")
-                .and(this::excludeAdminTestSubmissions));
-        p.setSubmissionCount(total == null ? 0 : total.intValue());
-        p.setAcceptedCount(ac == null ? 0 : ac.intValue());
-        problemMapper.updateById(p);
-    }
-
-    private void excludeAdminTestSubmissions(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SubmissionEntity> query) {
-        query.ne(SubmissionEntity::getContextType, "contest")
-                .or()
-                .ne(SubmissionEntity::getContestRunKind, "admin_test")
-                .or()
-                .isNull(SubmissionEntity::getContestRunKind);
+        submissionMapper.recalculateStats(original.getProblemId());
+        afterCommit(() -> publishJudged(original, true));
     }
 
     /** 入判题队列(幂等: 先删旧记录再插入,防止重判时主键冲突) */
-    private void enqueueJudgeTask(SubmissionEntity e, Integer problemId, int priority) {
-        // 重判场景: worker 消费后未清理 judge_tasks,先删除旧记录
-        judgeTaskMapper.deleteById(e.getId());
-
+    private JudgeTaskEntity enqueueJudgeTask(String id, ProblemEntity problem, int priority) {
+        judgeTaskMapper.deleteById(id);
         JudgeTaskEntity task = new JudgeTaskEntity();
-        task.setId(e.getId());
-        task.setSubmissionId(e.getId());
+        task.setId(id);
+        task.setSubmissionId(id);
+        task.setGeneration(judgeTaskMapper.nextGeneration());
         task.setRunKind("rejudge");
         task.setPriority(priority);
-        task.setTestcaseVersion(e.getTestcaseVersion());
+        task.setTestcaseId(problem.getTestcaseId());
+        task.setTestcaseVersion(problem.getTestcaseVersion());
         task.setAttempts(0);
         task.setEnqueuedAt(OffsetDateTime.now());
         judgeTaskMapper.insert(task);
+        return task;
+    }
 
-        if (rabbitTemplate != null) {
-            var msg = JudgeMessage.submit(e.getId(), e.getTestcaseVersion(), priority, OffsetDateTime.now());
-            rabbitTemplate.convertAndSend(AmqpConfig.EXCHANGE, "judge.submit", msg);
-        }
+    private void afterCommit(Runnable action) {
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    @Override public void afterCommit() { action.run(); }
+                });
     }
 
     private String getProblemType(Integer problemId) {
@@ -1827,12 +1829,6 @@ public class SubmissionService {
         return RejudgePreview.VerdictDistribution.builder()
                 .ac(ac).wa(wa).tle(tle).mle(mle).re(re).ce(ce).pa(pa).pending(pending).other(other)
                 .build();
-    }
-
-    private String nextId() {
-        String prefix = "S" + OffsetDateTime.now().format(DF);
-        long tail = (System.nanoTime() % 1000000);
-        return prefix + String.format("%06d", tail);
     }
 
     private String str(Map<String, Object> m, String k, String def) {

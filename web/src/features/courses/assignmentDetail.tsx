@@ -1,3 +1,4 @@
+import { AppLink } from '../../shared/ui/AppLink';
 import { ArrowLeft, Award, Calendar, Check, Clock, History, ListChecks, Lock, NotebookPen, Target, Timer, Trophy, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../shared/api';
@@ -165,9 +166,9 @@ export function AssignmentDetailPage({ user, toast, courseId, assignmentId }: {
     <div>
       <div className="page-head">
         <div className="copy">
-          <a className="muted t-sm" href={`/course/${courseId}`} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <AppLink className="muted t-sm" href={`/course/${courseId}`} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
             <ArrowLeft size={14} /> {course?.name || '返回课程'}
-          </a>
+          </AppLink>
         </div>
       </div>
 
@@ -183,7 +184,7 @@ export function AssignmentDetailPage({ user, toast, courseId, assignmentId }: {
           <p className="muted">{course?.name || '课程'} · {course?.ownerName || '教师'} · 截止 {fmt(assignment.endsAt)}
             {assignment.allowLate === false ? '' : ' · 允许逾期提交'}</p>
           <div className="hero-actions">
-            <a className="btn btn-ghost" href={`/course/${courseId}`}><ArrowLeft size={16} /> 返回课程</a>
+            <AppLink className="btn btn-ghost" href={`/course/${courseId}`}><ArrowLeft size={16} /> 返回课程</AppLink>
           </div>
         </div>
         <div className="hero-stats">
@@ -245,7 +246,7 @@ export function AssignmentDetailPage({ user, toast, courseId, assignmentId }: {
                     <td>{p.title || `题目 ${p.label}`}</td>
                     <td className="muted">{typeof p.score === 'number' ? p.score : '—'}</td>
                     <td>{attempted ? <span style={{ color: 'var(--ac-board)', fontWeight: 700 }}>{score}</span> : <span className="muted">—</span>}</td>
-                    <td><a className="btn btn-sm btn-ghost" href={problemHref('homework', p.problemId, assignmentId, courseId)}>去解题 →</a></td>
+                    <td><AppLink className="btn btn-sm btn-ghost" href={problemHref('homework', p.problemId, assignmentId, courseId)}>去解题 →</AppLink></td>
                   </tr>
                 );
               })}

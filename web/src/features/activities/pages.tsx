@@ -1,3 +1,4 @@
+import { AppLink } from '../../shared/ui/AppLink';
 import { Calendar, CalendarDays, SearchX, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
@@ -95,7 +96,7 @@ function ActivityCard({ activity }: { activity: ActivityListItem }) {
   const modeMeta = activityModeMeta(activity.registrationMode);
   const pct = activity.capacity != null ? Math.min(100, Math.round((activity.registrationCount ?? 0) / activity.capacity * 100)) : 0;
   return (
-    <a className="act-card" href={`/activities/${activity.id}`}>
+    <AppLink className="act-card" href={`/activities/${activity.id}`}>
       <div className="act-card-cover">
         <ActivityThumb activity={activity} className="act-card-cover-img" />
         <span className={`act-card-chip tone-${phaseMeta.tone}`}>{phaseMeta.label}</span>
@@ -110,6 +111,6 @@ function ActivityCard({ activity }: { activity: ActivityListItem }) {
         <div className="act-card-bar"><span className="act-card-bar-fill" style={{ width: `${pct}%` }} /></div>
         <div className="act-card-count"><Users size={12} />{activity.registrationCount ?? 0}{activity.capacity != null ? ` / ${activity.capacity}` : ''} 人已报名</div>
       </div>
-    </a>
+    </AppLink>
   );
 }

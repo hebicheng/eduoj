@@ -1,3 +1,4 @@
+import { AppLink } from '../../../../shared/ui/AppLink';
 import { CheckCircle2, Circle, CircleDot, ListChecks, LockKeyhole, Send } from 'lucide-react';
 import { Card, CardHeader, EmptyState } from '../../../../shared/ui';
 import type { Contest, ContestProblemListItem, User } from '../../../../shared/types';
@@ -62,7 +63,7 @@ export function ProblemsTab({
               <tr key={problem.problemId}>
                 <td className="row-status">{statusIcon(problem)}</td>
                 <td className="num tabnum muted">{problem.label}</td>
-                <td>{onOpenProblem ? <button className="title link-btn" onClick={() => onOpenProblem(problem.problemId)}>{problem.aliasTitle || problem.title || problem.problemId}</button> : <a className="title" href={contestProblemHref(contest.id, problem.problemId, courseId)}>{problem.aliasTitle || problem.title || problem.problemId}</a>}</td>
+                <td>{onOpenProblem ? <button className="title link-btn" onClick={() => onOpenProblem(problem.problemId)}>{problem.aliasTitle || problem.title || problem.problemId}</button> : <AppLink className="title" href={contestProblemHref(contest.id, problem.problemId, courseId)}>{problem.aliasTitle || problem.title || problem.problemId}</AppLink>}</td>
                 {showScoreColumn ? <td className="num tabnum">{problem.score ?? '—'}</td> : null}
                 {!contest.examMode ? <td>
                   <span className="acc-mini">

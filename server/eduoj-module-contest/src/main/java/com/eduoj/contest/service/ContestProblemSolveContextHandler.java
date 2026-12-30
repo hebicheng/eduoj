@@ -50,21 +50,12 @@ public class ContestProblemSolveContextHandler implements ProblemSolveContextHan
         }
         ContestEntity contest = contestMapper.selectById(contextId);
         if (contest == null) throw ApiException.notFound("比赛不存在");
-        // T15: 课程活动(origin=course)必须走课程成员校验——防外部用户以 contextType=contest
-        // 绕门禁做题并计入作业榜单（非成员 404；成员做题不要求成绩发布）
+        if ("practice".equals(contest.getOrigin())) throw ApiException.notFound("比赛不存在");
         courseActivityGuard.guardCourseRead(userId, currentCanManageAll(userId), contextId, false);
-        // P1-2（docs/19）：课程活动提交门控——与课程壳层同一语义（assignment.status=published + 时间窗），
-        // 防作业 close/grade 后仍经比赛路径提交改分
         if ("course".equals(contest.getOrigin())) {
-            com.eduoj.contest.engine.CourseActivityAccess access = courseActivityAccessProvider.getIfAvailable();
-            if (access == null) {
-                throw ApiException.notFound("比赛不存在"); // contest 独立部署（无课程实现）安全默认
-            }
-            com.eduoj.contest.engine.SubmitDecision submit =
-                    access.decideSubmit(userId == null ? 0L : userId, contextId);
-            if (!submit.canSubmit()) {
-                throw ApiException.forbidden(submit.rejectReason() == null ? "作业/考试当前不可提交" : submit.rejectReason());
-            }
+            var access = courseActivityAccessProvider.getIfAvailable();
+            if (access == null) throw ApiException.notFound("比赛不存在");
+            return access.resolveProblem(userId, problemId, contextId);
         }
 
         ContestAccessDecision decision = contestPermissionService.decide(userId, currentCanManageAll(userId), contest);
@@ -114,7 +105,7 @@ public class ContestProblemSolveContextHandler implements ProblemSolveContextHan
         String freezeHiddenAt = null;
         if (!registeredVirtual && ContestAccess.freezeActive(contest) && ContestAccess.hideOwnResult(contest) && !isManager) {
             ContestStandingMetaEntity meta = standingMetaMapper.selectById(contest.getId());
-            if (meta == null || meta.getFreezeAt() == null) {
+            if (meta == null || !Boolean.TRUE.equals(meta.getFrozen()) || meta.getFreezeAt() == null) {
                 throw ApiException.conflict("封榜状态缺少持久化 freeze_at");
             }
             freezeHiddenAt = meta.getFreezeAt().toString();
@@ -209,8 +200,7 @@ public class ContestProblemSolveContextHandler implements ProblemSolveContextHan
                 .contestScoringMode("OI".equalsIgnoreCase(contest.getFormat())
                         ? ContestCompetitiveConfig.oiScoring(contest)
                         : null)
-                .problemDiscussionEnabled(ContestCompetitiveConfig.interactionEnabled(
-                        contest, "problemDiscussionEnabled", false))
+                .problemDiscussionEnabled(ContestAccess.problemDiscussionEnabled(contest))
                 // 赛后互看代码：正式参赛者 + 比赛已结束 + 开关开启 → 允许读取他人提交（含代码）
                 .canViewCodeOthers(registeredOfficial && "ended".equals(phase)
                         && ContestCompetitiveConfig.interactionEnabled(contest, "showOthersCodeAfterEnd", false))

@@ -21,6 +21,7 @@ import com.eduoj.contest.mapper.ContextProblemMapper;
 import com.eduoj.contest.mapper.ContestMapper;
 import com.eduoj.contest.mapper.ContestStandingMetaMapper;
 import com.eduoj.contest.service.ContestAccess;
+import com.eduoj.contest.service.OiScore;
 import com.eduoj.contest.service.ContestExamService;
 import com.eduoj.problem.entity.ProblemEntity;
 import com.eduoj.problem.mapper.ProblemMapper;
@@ -129,7 +130,8 @@ public class CourseProblemSolveContextHandler implements ProblemSolveContextHand
         }
         // 未发布（draft）作业/考试：非管理视角直接拒绝读题面（题目 id 自增可枚举，保持与题单一致不可见）
         String statusForDraftCheck = assignment.getStatus() == null ? "draft" : assignment.getStatus();
-        if (!isManager && "draft".equals(statusForDraftCheck)) {
+        if (!isManager && ("draft".equals(statusForDraftCheck) || "archived".equals(statusForDraftCheck)
+                || Boolean.TRUE.equals(assignment.getHidden()) || "archived".equals(course.getStatus()))) {
             throw ApiException.notFound("作业不存在");
         }
 
@@ -160,8 +162,7 @@ public class CourseProblemSolveContextHandler implements ProblemSolveContextHand
                 default -> "作业/考试当前不可提交";
             };
         } else if (assignment.getStartsAt() != null && now.isBefore(assignment.getStartsAt())) {
-            canSubmit = false;
-            rejectReason = "作业/考试尚未开始";
+            throw ApiException.forbidden("作业/考试尚未开始");
         } else if (assignment.getEndsAt() != null && !now.isBefore(assignment.getEndsAt())) {
             if (isExam) {
                 canSubmit = false;
@@ -176,24 +177,29 @@ public class CourseProblemSolveContextHandler implements ProblemSolveContextHand
 
         // 活动对应比赛（封榜强度依赖其 competitive 配置与 freeze_at）
         ContestEntity contest = contestMapper.selectById(activityId);
+        if (contest == null || !"course".equals(contest.getOrigin())
+                || Boolean.TRUE.equals(contest.getExamMode()) != isExam) {
+            throw ApiException.conflict("课程任务与活动配置不一致");
+        }
+        if ("archived".equals(contest.getLifecycleStatus()) || "archived".equals(assignStatus)) {
+            canSubmit = false;
+            rejectReason = "活动已归档";
+        }
 
         // 考试需有效考试会话（入场后）；管理员验题豁免（无需入场）；仅在状态机允许作答时校验 session，
         // 避免把"尚未开始/已关闭/成绩已发布"错误地提示成"请先确认进入考试"。
         if (isExam && canSubmit && !isManager) {
-            if (contest != null) {
-                contestExamService.requireActiveSession(userId, currentCanManageAll(userId), contest);
-            }
+            contestExamService.requireActiveSession(userId, currentCanManageAll(userId), contest);
         }
 
         // 封榜隐藏门槛（hideOwnResult）：非管理员 + 封榜激活时，选手封榜后的提交只显示"已提交"；
-        // 配置异常（无 freeze_at）时不隐藏，不阻断做题。
         String freezeHiddenAt = null;
-        if (!isManager && contest != null
-                && ContestAccess.freezeActive(contest) && ContestAccess.hideOwnResult(contest)) {
+        if (!isManager && ContestAccess.freezeActive(contest) && ContestAccess.hideOwnResult(contest)) {
             ContestStandingMetaEntity meta = standingMetaMapper.selectById(contest.getId());
-            if (meta != null && meta.getFreezeAt() != null) {
-                freezeHiddenAt = meta.getFreezeAt().toString();
+            if (meta == null || !Boolean.TRUE.equals(meta.getFrozen()) || meta.getFreezeAt() == null) {
+                throw ApiException.conflict("封榜状态缺少持久化 freeze_at");
             }
+            freezeHiddenAt = meta.getFreezeAt().toString();
         }
 
         ContextPolicy policy = ContextPolicy.builder()
@@ -205,7 +211,9 @@ public class CourseProblemSolveContextHandler implements ProblemSolveContextHand
                 .scoreConsumer("leaderboard")
                 .contestRunKind(isManager ? "admin_test" : "official")
                 .contestScoreEligible(!isManager)
-                .maxSubmissions(assignment.getMaxSubmissions())
+                .maxSubmissions(isManager ? null : assignment.getMaxSubmissions())
+                .homeworkDeadline(isExam ? null : assignment.getEndsAt())
+                .problemDiscussionEnabled(ContestAccess.problemDiscussionEnabled(contest))
                 .build();
         String windowStart = assignment.getStartsAt() == null ? null : assignment.getStartsAt().toString();
         String windowEnd = assignment.getEndsAt() == null ? null : assignment.getEndsAt().toString();
@@ -219,11 +227,12 @@ public class CourseProblemSolveContextHandler implements ProblemSolveContextHand
                         .examMode(isExam)
                         .label(currentRef.getLabel())
                         .aliasTitle(currentRef.getAliasTitle())
-                        .score(currentRef.getScore())
+                        .score(currentRef.getScore() == null ? null : OiScore.fullScore(currentRef.getScore(), currentRef.getWeight()))
                         .timeWindowStart(windowStart)
                         .timeWindowEnd(windowEnd)
                         .build())
-                .navigation(buildNavigation(activityId, problemId, refs))
+                .navigation(buildNavigation(activityId, problemId, isManager ? refs : refs.stream()
+                        .filter(ref -> Boolean.TRUE.equals(ref.getReleased())).toList()))
                 .build();
     }
 

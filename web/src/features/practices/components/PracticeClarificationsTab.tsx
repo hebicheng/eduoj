@@ -1,3 +1,4 @@
+import { AppLink } from '../../../shared/ui/AppLink';
 import { Eye, EyeOff, Lock, Megaphone, MessageSquareText, Reply, Send, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../../../shared/api';
@@ -137,7 +138,7 @@ export function PracticeClarificationsTab({
                   size="sm"
                 />
                 {profileHref(item.authorId) ? (
-                  <a className="clar-author" href={profileHref(item.authorId)!}>{item.authorName || '练习者'}</a>
+                  <AppLink className="clar-author" href={profileHref(item.authorId)!}>{item.authorName || '练习者'}</AppLink>
                 ) : <b>{item.authorName || '练习者'}</b>}
                 {item.problemLabel ? <Badge tone="gray">题 {item.problemLabel}</Badge> : <Badge tone="gray">全局</Badge>}
                 <Badge tone={item.status === 'answered' ? 'ac' : item.status === 'closed' ? 'gray' : 'tle'}>
@@ -154,7 +155,7 @@ export function PracticeClarificationsTab({
               {item.replyMd ? (
                 <div className="mt-12" style={{ borderLeft: '3px solid var(--brand)', paddingLeft: 12 }}>
                   <div className="muted t-xs mb-4">官方回复 · {profileHref(item.replyAuthorId) ? (
-                    <a className="clar-reply-author" href={profileHref(item.replyAuthorId)!}>{item.replyAuthorName || '管理员'}</a>
+                    <AppLink className="clar-reply-author" href={profileHref(item.replyAuthorId)!}>{item.replyAuthorName || '管理员'}</AppLink>
                   ) : (item.replyAuthorName || '管理员')}</div>
                   <RichText text={item.replyMd} compact />
                 </div>

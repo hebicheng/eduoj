@@ -17,6 +17,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * oj-judger HTTP API 客户端。
@@ -220,14 +223,7 @@ public class JudgerClient {
         HttpResponse<java.io.InputStream> response = httpClient.send(
                 request, HttpResponse.BodyHandlers.ofInputStream());
 
-        if (response.statusCode() != 200) {
-            String errBody = new String(response.body().readAllBytes());
-            log.error("oj-judger returned {}: {}", response.statusCode(), errBody);
-            throw new IOException("oj-judger error " + response.statusCode() + ": " + errBody);
-        }
-
-        // 流式消费 SSE
-        return consumeSse(response.body(), listener);
+        return readStream(response, listener);
     }
 
     /**
@@ -313,13 +309,7 @@ public class JudgerClient {
         HttpResponse<java.io.InputStream> response = httpClient.send(
                 request, HttpResponse.BodyHandlers.ofInputStream());
 
-        if (response.statusCode() != 200) {
-            String errBody = new String(response.body().readAllBytes());
-            log.error("oj-judger run returned {}: {}", response.statusCode(), errBody);
-            throw new IOException("oj-judger run error " + response.statusCode() + ": " + errBody);
-        }
-
-        return consumeSse(response.body(), listener);
+        return readStream(response, listener);
     }
 
     public JudgeResult runSync(
@@ -373,16 +363,15 @@ public class JudgerClient {
                 request, HttpResponse.BodyHandlers.ofInputStream());
 
         if (response.statusCode() != 200) {
-            String errBody = new String(response.body().readAllBytes());
-            log.error("oj-judger compile returned {}: {}", response.statusCode(), errBody);
-            return new SpjCompileResult("SE", "oj-judger compile HTTP " + response.statusCode() + ": " + errBody);
+            response.body().close();
+            return new SpjCompileResult("SE", "oj-judger compile HTTP " + response.statusCode());
         }
 
         // 抓取末事件；复用 consumeSse 基元仅需判题结果占位（不用其返回值）
         SpjCompileResult[] holder = new SpjCompileResult[]{
                 new SpjCompileResult("SSE", "no final event received")
         };
-        consumeSse(response.body(), new JudgeEventListener() {
+        readStream(response, new JudgeEventListener() {
             @Override public void onStatus(String judgeStatus, int done, int total) { }
             @Override public void onTestcase(Map<String, Object> testcase) { }
             @Override public void onFinal(String verdict, int totalTimeMs, int maxMemoryKb,
@@ -480,14 +469,45 @@ public class JudgerClient {
 
     // ── SSE 解析 ──
 
+    private static final ScheduledThreadPoolExecutor DEADLINES = new ScheduledThreadPoolExecutor(1,
+            Thread.ofPlatform().daemon().name("judge-stream-timeout").factory());
+    static { DEADLINES.setRemoveOnCancelPolicy(true); }
+
+    // BodyHandlers.ofInputStream completes at the headers. Bound body reads separately.
+    private JudgeResult readStream(HttpResponse<java.io.InputStream> response, JudgeEventListener listener) throws IOException {
+        final long start = System.nanoTime();
+        final long total = TimeUnit.SECONDS.toNanos(props.getTimeoutSeconds());
+        final long idle = TimeUnit.SECONDS.toNanos(props.getStreamIdleSeconds());
+        AtomicLong deadline = new AtomicLong(start + TimeUnit.SECONDS.toNanos(props.getFirstFrameSeconds()));
+        var guard = DEADLINES.scheduleWithFixedDelay(() -> {
+            long now = System.nanoTime();
+            if (now - start >= total || now - deadline.get() >= 0) {
+                try { response.body().close(); } catch (IOException ignored) { }
+            }
+        }, 250, 250, TimeUnit.MILLISECONDS);
+        try (var body = response.body()) {
+            if (response.statusCode() != 200) {
+                String reason = new String(body.readNBytes(1024), java.nio.charset.StandardCharsets.UTF_8);
+                throw new IOException(reason.contains("testcase not found") ? "testcase not found"
+                        : "oj-judger HTTP " + response.statusCode());
+            }
+            return consumeSse(body, listener, () -> deadline.set(System.nanoTime() + idle));
+        } finally {
+            guard.cancel(false);
+        }
+    }
+
+    private static final java.util.Set<String> FINAL_VERDICTS = java.util.Set.of(
+            "OK", "AC", "WA", "TLE", "MLE", "RE", "CE", "PE", "OLE", "SE", "PA");
+
     @SuppressWarnings("unchecked")
-    private JudgeResult consumeSse(java.io.InputStream body, JudgeEventListener listener) throws IOException {
-        var reader = new BufferedReader(new InputStreamReader(body));
+    private JudgeResult consumeSse(java.io.InputStream body, JudgeEventListener listener, Runnable progress) throws IOException {
+        var reader = new BufferedReader(new InputStreamReader(body, java.nio.charset.StandardCharsets.UTF_8));
         String line;
         String currentEvent = null;
         StringBuilder currentData = new StringBuilder();
 
-        String verdict = "SE";
+        String verdict;
         int totalTimeMs = 0;
         int maxMemoryKb = 0;
         String compileOutput = "";
@@ -496,16 +516,18 @@ public class JudgerClient {
         List<Map<String, Object>> testcases = new ArrayList<>();
 
         while ((line = reader.readLine()) != null) {
-            if (line.startsWith("event: ")) {
-                currentEvent = line.substring(7).trim();
-            } else if (line.startsWith("data: ")) {
-                currentData.append(line.substring(6));
+            if (line.startsWith("event:")) {
+                currentEvent = line.substring(6).trim();
+            } else if (line.startsWith("data:")) {
+                if (!currentData.isEmpty()) currentData.append((char) 10);
+                currentData.append(line.substring(5).stripLeading());
             } else if (line.isEmpty() && currentEvent != null) {
                 // 空行 = 事件结束
                 try {
                     Map<String, Object> data = objectMapper.readValue(
                             currentData.toString(), new TypeReference<Map<String, Object>>() {});
 
+                    progress.run();
                     switch (currentEvent) {
                         case "status" -> {
                             if (listener != null) {
@@ -521,7 +543,10 @@ public class JudgerClient {
                             }
                         }
                         case "final" -> {
-                            verdict = (String) data.getOrDefault("verdict", "SE");
+                            verdict = (String) data.get("verdict");
+                            if (verdict == null || !FINAL_VERDICTS.contains(verdict)) {
+                                throw new IOException("Invalid judge final verdict");
+                            }
                             totalTimeMs = data.get("totalTimeMs") != null
                                     ? ((Number) data.get("totalTimeMs")).intValue() : 0;
                             maxMemoryKb = data.get("maxMemoryKb") != null
@@ -535,17 +560,18 @@ public class JudgerClient {
                             if (listener != null) {
                                 listener.onFinal(verdict, totalTimeMs, maxMemoryKb, compileOutput, compileError, error, testcases);
                             }
+                            return new JudgeResult(verdict, totalTimeMs, maxMemoryKb, compileOutput, compileError, error, testcases);
                         }
                     }
-                } catch (Exception e) {
-                    log.warn("Failed to parse SSE event {}: {}", currentEvent, e.getMessage());
+                } catch (RuntimeException e) {
+                    throw new IOException("Invalid judge event or failed listener", e);
                 }
                 currentEvent = null;
                 currentData.setLength(0);
             }
         }
 
-        return new JudgeResult(verdict, totalTimeMs, maxMemoryKb, compileOutput, compileError, error, testcases);
+        throw new java.io.EOFException("Judge stream closed before final");
     }
 
     private void writePart(java.io.ByteArrayOutputStream out, String boundary,

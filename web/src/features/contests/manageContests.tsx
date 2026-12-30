@@ -1,3 +1,4 @@
+import { AppLink } from '../../shared/ui/AppLink';
 import { Archive, BarChart3, Calendar, Copy, Download, Eye, FileText, Flag, History, MoreHorizontal, Pin, Plus, SearchX, Timer, Trash2, Trophy, UserRound, Users } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -124,7 +125,7 @@ function ContestCard({ contest, config, toast, refresh }: {
     <div className="card-row">
       <div className="card-row-main">
         <div className="card-row-title">
-          <a className="title" href={`/contests/${contest.id}`}>{contest.title}</a>
+          <AppLink className="title" href={`/contests/${contest.id}`}>{contest.title}</AppLink>
           {contest.examMode ? <Badge tone="exam">考试</Badge> : null}
           {contest.pinned ? <Badge tone="tle">置顶</Badge> : null}
         </div>

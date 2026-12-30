@@ -1,3 +1,4 @@
+import { AppLink } from '../../../../shared/ui/AppLink';
 import { History, Target } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../../../../shared/api';
@@ -85,9 +86,9 @@ export function ContestMineCard({
       </div>
       {effectiveAccess?.canViewProblems && targetProblemId
         ? (
-          <a className="btn btn-soft btn-block mt-16" href={contestProblemHref(contest.id, targetProblemId, courseId)}>
+          <AppLink className="btn btn-soft btn-block mt-16" href={contestProblemHref(contest.id, targetProblemId, courseId)}>
             <Target />攻克下一题
-          </a>
+          </AppLink>
         )
         : (
           <div className="muted t-sm mt-16">{effectiveAccess?.reason || '当前不可查看赛题'}</div>

@@ -3,7 +3,6 @@ package com.eduoj.contest.service;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.eduoj.common.error.ApiException;
 import com.eduoj.common.error.ErrorCode;
-import org.springframework.dao.DuplicateKeyException;
 import com.eduoj.contest.entity.ContestEntity;
 import com.eduoj.contest.entity.ContestExamClientEntity;
 import com.eduoj.contest.entity.ContestExamEventEntity;
@@ -80,27 +79,21 @@ public class ContestExamService {
         requireRunning(contest);
 
         OffsetDateTime now = OffsetDateTime.now();
-        ContestExamSessionEntity session = findSessionForUpdate(contestId, userId);
-        boolean reentered = session != null;
-        if (session == null) {
-            // P1-5: 首进并发——两个事务都查不到会话（FOR UPDATE 无行不锁），双 insert 会撞
-            // uk_contest_exam_sessions_contest_user 唯一约束；捕获 DuplicateKeyException 幂等返回
-            session = new ContestExamSessionEntity();
-            session.setId(id("es"));
-            session.setContestId(contestId);
-            session.setUserId(userId);
-            session.setStatus("active");
-            session.setEnteredAt(now);
-            session.setLastSeenAt(now);
-            try {
-                sessionMapper.insert(session);
-            } catch (DuplicateKeyException ex) {
-                session = findSessionForUpdate(contestId, userId);
-                if (session == null) throw ex;
-                reentered = true;
-            }
+        // 首次进入可能来自多个标签页。唯一键竞争由数据库处理，不让事务进入失败状态。
+        var session = new ContestExamSessionEntity();
+        session.setId(id("es"));
+        session.setContestId(contestId);
+        session.setUserId(userId);
+        session.setStatus("active");
+        session.setEnteredAt(now);
+        session.setLastSeenAt(now);
+        boolean reentered = sessionMapper.insertIfAbsent(session) == 0;
+        if (!reentered) {
             record(session, "entered", null, null, Map.of());
         } else {
+            session = findSessionForUpdate(contestId, userId);
+            if (session == null) throw ApiException.conflict("考试会话已变更，请重新进入");
+            now = OffsetDateTime.now();
             if ("ended".equals(session.getStatus())) {
                 throw new ApiException(ErrorCode.EXAM_HANDED_IN, "已交卷，不能再次进入考试");
             }
@@ -506,13 +499,8 @@ public class ContestExamService {
         client.setUpdatedAt(now);
         if (newClient) {
             client.setCreatedAt(now);
-            try {
-                clientMapper.insert(client);
-            } catch (DuplicateKeyException ex) {
-                // P1-5: 并发首插撞 uk_contest_exam_clients_session_instance 唯一约束——
-                // 客户端行已由并发请求创建，本次心跳直接跳过（下次心跳走 update 分支）
-                log.debug("exam client concurrent insert skipped sessionId={}", session.getId());
-            }
+            // 同一会话的客户端和事件写入已由会话行锁串行化。
+            clientMapper.insert(client);
         } else {
             // 窄更新，减少锁冲突面
             clientMapper.update(null, Wrappers.lambdaUpdate(ContestExamClientEntity.class)
@@ -582,13 +570,7 @@ public class ContestExamService {
         event.setProblemId(problemId);
         event.setReceivedAt(OffsetDateTime.now());
         event.setDetailJson(detail == null ? Map.of() : detail);
-        try {
-            eventMapper.insert(event);
-        } catch (DuplicateKeyException ex) {
-            // P1-5: 并发同 clientEventId 双 insert 撞 uk_contest_exam_events_client_event——
-            // 事件已存在（recordEvents 的 selectCount 是 check-then-act），幂等跳过
-            log.debug("exam event concurrent insert skipped sessionId={} eventId={}", session.getId(), clientEventId);
-        }
+        eventMapper.insert(event);
     }
 
     private Map<String, Object> sessionView(ContestExamSessionEntity session, boolean reentered, ContestEntity contest) {

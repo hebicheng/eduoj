@@ -1,3 +1,4 @@
+import { AppLink } from '../../shared/ui/AppLink';
 import { Eye, EyeOff, FileText, FolderOpen, Info, Layers, Link2, Plus, SearchX, Send, ShieldCheck, Pencil, Tags, TrendingUp, Upload, CheckCircle2, XCircle, UserRound, Copy, Download} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
@@ -277,7 +278,7 @@ export function ManageProblems({ config, user, toast }: Props) {
                       {problem.kind === 'context' ? (
                         <span className="title">{problem.title}</span>
                       ) : (
-                        <a className="title" href={`/problems/${problemCanonicalId(problem)}`}>{problem.title}</a>
+                        <AppLink className="title" href={`/problems/${problemCanonicalId(problem)}`}>{problem.title}</AppLink>
                       )}
                       <span className={`diff ${problem.difficulty}`}>{diffName(problem.difficulty)}</span>
                       {problem.kind !== 'context' ? (
@@ -288,11 +289,11 @@ export function ManageProblems({ config, user, toast }: Props) {
                       <span className="mono muted">{problemPublicCode(problem)}</span>
                       {problem.kind !== 'context' ? config.renderDomainCell(problem) : null}
                       {problem.kind === 'context' && problem.sourceTitle ? (
-                        <a className="card-meta-item" style={{ color: 'var(--brand)' }}
+                        <AppLink className="card-meta-item" style={{ color: 'var(--brand)' }}
                           href={contextSourceHref(problem)}
                           onClick={(e) => { e.preventDefault(); e.stopPropagation(); navigate(contextSourceHref(problem)); }}>
                           <FolderOpen size={13} />{problem.sourceCourseId ? '课程' : problem.sourceContextType === 'practice' ? '练习' : '比赛'} · {problem.sourceTitle}
-                        </a>
+                        </AppLink>
                       ) : null}
                       {problem.tags?.length ? <TagList tags={problem.tags} /> : null}
                       <span className="card-meta-item"><Send size={13} />{problem.submissions} 提交</span>

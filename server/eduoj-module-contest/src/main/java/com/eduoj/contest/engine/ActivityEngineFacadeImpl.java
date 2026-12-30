@@ -1,11 +1,13 @@
 package com.eduoj.contest.engine;
 
+import com.eduoj.common.security.AuthPrincipal;
 import com.eduoj.common.util.ProblemIds;
 import com.eduoj.contest.dto.ContestProblemListItemView;
 import com.eduoj.contest.dto.ContestView;
 import com.eduoj.contest.dto.StandingView;
 import com.eduoj.contest.service.ContestExamService;
 import com.eduoj.contest.service.ContestService;
+import com.eduoj.contest.service.OiScore;
 import com.eduoj.contest.service.ContestStandingService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -49,23 +51,10 @@ public class ActivityEngineFacadeImpl implements ActivityEngineFacade {
         payload.put("format", "OI");          // 作业/考试按得分制（部分分）
         payload.put("allowVirtual", false);    // 课程活动无虚拟参赛
         payload.put("rated", false);           // 作业/考试不计 Rating（docs/16）
-        // 时间窗不在创建时设置：考试需先处于 waiting 才能开启 examMode（比赛引擎约束），
-        // 因此先创建（无时间窗）→ 开考试模式 → 再补时间窗
+        payload.put("examMode", spec.examMode());
+        if (spec.startAt() != null) payload.put("startAt", spec.startAt().toString());
+        if (spec.endAt() != null) payload.put("endAt", spec.endAt().toString());
         ContestView created = contestService.create(creatorId, SYSTEM_DELEGATED, payload);
-        if (spec.examMode()) {
-            // 同批先关虚拟赛/Rating 再开考试模式（applyEditableFields 按序：allowVirtual → examMode 检查）
-            Map<String, Object> examPatch = new LinkedHashMap<>();
-            examPatch.put("allowVirtual", false);
-            examPatch.put("rated", false);
-            examPatch.put("examMode", true);
-            contestService.update(creatorId, SYSTEM_DELEGATED, created.getId(), examPatch);
-        }
-        if (spec.startAt() != null || spec.endAt() != null) {
-            Map<String, Object> window = new LinkedHashMap<>();
-            if (spec.startAt() != null) window.put("startAt", spec.startAt().toString());
-            if (spec.endAt() != null) window.put("endAt", spec.endAt().toString());
-            contestService.update(creatorId, SYSTEM_DELEGATED, created.getId(), window);
-        }
         // 封榜强度默认值（创建时透传 hideOwnResult；enabled/freezeMinutes 不设置 = 无自动封榜）
         if (spec.freezeHideOwnResult() != null) {
             Map<String, Object> freeze = new LinkedHashMap<>();
@@ -139,7 +128,8 @@ public class ActivityEngineFacadeImpl implements ActivityEngineFacade {
         return contestService.listProblems(operatorId, SYSTEM_DELEGATED, activityId).stream()
                 .map(p -> new ActivityProblemView(p.getLabel(), p.getProblemId(),
                         p.getAliasTitle() != null ? p.getAliasTitle() : p.getProblemTitle(),
-                        p.getScore(), p.getProblemPracticeMode(),
+                        p.getScore() == null ? null : OiScore.fullScore(p.getScore(), p.getWeight()),
+                        p.getProblemPracticeMode(),
                         p.getAliasTitle(), p.getReleased()))
                 .toList();
     }
@@ -157,20 +147,15 @@ public class ActivityEngineFacadeImpl implements ActivityEngineFacade {
     public String createContextProblem(long operatorId, String activityId, Map<String, Object> payload) {
         requireOperator(operatorId);
         ContestView view = contestService.createContestProblem(operatorId, SYSTEM_DELEGATED, activityId, payload);
-        // createContestProblem 返回整个比赛视图；活动内新题 id 从视图题单末位取
-        List<ContestView.ContestProblemRefView> refs = view.getProblems();
-        if (refs == null || refs.isEmpty()) {
-            throw new IllegalStateException("活动内出题后未返回题单");
-        }
-        return refs.get(refs.size() - 1).getProblemId();
+        return java.util.Objects.requireNonNull(view.getCreatedProblemId(), "活动内出题后未返回题目 ID");
     }
 
     @Override
-    public void updateProblem(long operatorId, String activityId, String problemId, Map<String, Object> patch) {
-        requireOperator(operatorId);
+    public void updateProblem(AuthPrincipal me, String activityId, String problemId, Map<String, Object> patch) {
+        requireOperator(me.userId());
         // T16: 前端题号可能是 "P1181" 或 "1181"（listProblems/createContextProblem 返回 P 前缀），
         // 统一经 ProblemIds.require 解析，修复 parseInt("P1181") 必现 500
-        contestService.updateContestProblem(operatorId, SYSTEM_DELEGATED, activityId,
+        contestService.updateContestProblem(me, SYSTEM_DELEGATED, activityId,
                 ProblemIds.require(problemId), patch);
     }
 
@@ -188,16 +173,16 @@ public class ActivityEngineFacadeImpl implements ActivityEngineFacade {
     }
 
     @Override
+    public void prepareGrades(long operatorId, String activityId) {
+        requireOperator(operatorId);
+        standingService.prepareCourseGrades(activityId);
+    }
+
+    @Override
     public void recomputeUserStanding(long operatorId, String activityId, String assignmentId, long userId) {
         // 事件驱动路径（CourseSubmissionStandingListener 判题回调）无 HTTP 操作者：operatorId 恒为 0，
         // 不做 requireOperator 断言（P0-1 回归修复，docs/19）。operatorId 仅为接口占位，此处不使用。
         standingService.recomputeUserForCourseActivity(activityId, assignmentId, userId);
-    }
-
-    @Override
-    public String exportCsv(long operatorId, String activityId) {
-        requireOperator(operatorId);
-        return standingService.exportCsv(operatorId, SYSTEM_DELEGATED, activityId, false);
     }
 
     @Override

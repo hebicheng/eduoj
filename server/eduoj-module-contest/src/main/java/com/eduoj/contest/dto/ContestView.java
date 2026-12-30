@@ -16,6 +16,8 @@ import java.util.Map;
 public class ContestView {
 
     private String id;
+    /** 仅在新建活动题的响应中返回，不依赖题单排序。 */
+    private String createdProblemId;
     private String slug;
     private String title;
     private String description;

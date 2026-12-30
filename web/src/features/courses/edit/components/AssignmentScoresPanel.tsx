@@ -1,5 +1,7 @@
+import { AppLink } from '../../../../shared/ui/AppLink';
 import { BarChart3, Check, CheckCircle2, ClipboardCheck, Download, Gauge } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useRemoteData } from '../../../../shared/hooks/useRemoteData';
 import { api } from '../../../../shared/api';
 import { profileHref } from '../../../../shared/lib/router';
 import { Button, Card, CardHeader, ConfirmDialog, EmptyState } from '../../../../shared/ui';
@@ -17,6 +19,16 @@ interface ProblemStat {
   label?: string;
   solvedCount?: number;
   attemptCount?: number;
+}
+
+// 引擎的 empty 和 pend 都携带占位分 0。只有已判完的格子才展示分数。
+function cellValue(cell: unknown): number | '判题中' | undefined {
+  if (typeof cell === 'number') return cell;
+  if (!cell || typeof cell !== 'object') return undefined;
+  const { state, score } = cell as { state?: string; score?: number };
+  if (state === 'empty') return undefined;
+  if (state === 'pend') return '判题中';
+  return typeof score === 'number' ? score : undefined;
 }
 
 /** 成绩面板（作业/考试得分按学生汇总 + 成绩发布 + CSV 导出） */
@@ -39,8 +51,13 @@ export function AssignmentScoresPanel({
   onGraded?: () => void;
   toast: ToastFn;
 }) {
-  const [data, setData] = useState<{ rows?: ScoreRow[]; problemStats?: ProblemStat[] } | null>(null);
-  const [loading, setLoading] = useState(true);
+  const fetchScores = useCallback(async () => {
+    const result = await api.getAssignmentStatistics(assignmentId) as { rows?: ScoreRow[]; problemStats?: ProblemStat[] };
+    if (!Array.isArray(result?.rows)) throw new Error('成绩数据异常');
+    return result;
+  }, [assignmentId]);
+  const { data, loading, failed, refresh } = useRemoteData(fetchScores, null, true);
+  const [now, setNow] = useState(Date.now);
   const [exporting, setExporting] = useState(false);
   const [grading, setGrading] = useState(false);
   const [confirmGrade, setConfirmGrade] = useState(false);
@@ -48,37 +65,24 @@ export function AssignmentScoresPanel({
   const label = isExam ? '考试' : '作业';
   const isGraded = status === 'graded';
   // graded（成绩已发布）可重新发布覆盖；draft 未开始不提供发布；考试未结束不可发布
-  const examNotEnded = isExam && endsAt != null && Date.now() < new Date(endsAt).getTime();
+  const deadline = endsAt ? Date.parse(endsAt) : NaN;
+  const examNotEnded = isExam && (!Number.isFinite(deadline) || now < deadline);
   const canGrade = canManage && (status === 'published' || status === 'closed' || status === 'graded') && !examNotEnded;
 
-  /** 是否提交过：任一题的 cell 有状态且非 empty/pend（0 分提交也算完成） */
-  const attempted = (r: ScoreRow) => submittedCount(r) > 0;
-
-  /** 已提交的题数：cells 中 state 非 empty/pend 的数量（0 分提交也算） */
-  const submittedCount = (r: ScoreRow) => {
-    const cells = r.cells ?? {};
-    return Object.values(cells).filter((c) => {
-      if (c == null) return false;
-      if (typeof c !== 'object') return true; // 兼容旧数据（cell 直接为数值）
-      const state = (c as { state?: string }).state;
-      return state != null && state !== 'empty' && state !== 'pend';
-    }).length;
-  };
-
   useEffect(() => {
-    api.getAssignmentStatistics(assignmentId)
-      .then((d) => setData(d as { rows?: ScoreRow[]; problemStats?: ProblemStat[] }))
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [assignmentId]);
+    if (!examNotEnded || !Number.isFinite(deadline)) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(Math.max(0, deadline - Date.now()), 86400000));
+    return () => window.clearTimeout(timer);
+  }, [deadline, examNotEnded, now]);
 
   const grade = async () => {
-    if (grading) return;
+    if (grading || !canGrade) return;
     setGrading(true);
     try {
       await api.gradeAssignment(assignmentId);
       toast('success', `${label}成绩已发布`);
       onGraded?.();
+      void refresh();
     } catch (e) {
       toast('error', e instanceof Error ? e.message : String(e));
     } finally {
@@ -111,10 +115,15 @@ export function AssignmentScoresPanel({
 
   if (loading) return <EmptyState title="正在加载成绩" detail="正在汇总提交记录。" tone="loading" />;
 
+  if (failed) return <EmptyState title="成绩加载失败" detail="暂时无法读取成绩，请重试。" tone="warn"
+    action={<Button onClick={() => void refresh()}>重新加载成绩</Button>} />;
+
   const rows = data?.rows ?? [];
   const stats = data?.problemStats ?? [];
-  // 已完成 = 提交过（0 分也算）；未提交学生（补的全员行 cells 为空）不算
-  const done = rows.filter(attempted).length;
+  // 待判也已提交，只统计本次题单中的题目。
+  const submittedCount = (row: ScoreRow) =>
+    stats.filter(({ label }) => label != null && cellValue(row.cells?.[label]) != null).length;
+  const done = rows.filter((row) => submittedCount(row) > 0).length;
   const rate = rows.length ? Math.round((done / rows.length) * 100) : 0;
 
   return (
@@ -129,7 +138,7 @@ export function AssignmentScoresPanel({
         </div>
       ) : canManage && examNotEnded ? (
         <div className="flex items-center gap-8">
-          <span className="muted t-sm">考试尚未结束，结束后才可发布成绩。</span>
+          <span className="muted t-sm">{Number.isFinite(deadline) ? '考试尚未结束，结束后才可发布成绩。' : '请先设置考试截止时间。'}</span>
         </div>
       ) : null}
       <div className="metric-grid">
@@ -157,20 +166,14 @@ export function AssignmentScoresPanel({
                   <tr key={i}>
                     <td>
                       {profileHref(r.userId) ? (
-                        <a className="member-name" href={profileHref(r.userId)!}>{r.realName || r.username || `学生 ${i + 1}`}</a>
+                        <AppLink className="member-name" href={profileHref(r.userId)!}>{r.realName || r.username || `学生 ${i + 1}`}</AppLink>
                       ) : <span>{r.realName || r.username || `学生 ${i + 1}`}</span>}
                     </td>
                     <td className="fw6">{r.totalScore ?? 0}</td>
                     <td className="muted tabnum">{submittedCount(r)}/{stats.length}</td>
-                    {stats.map((s, j) => {
-                      const cell = r.cells?.[s.label ?? ''];
-                      const score: number | undefined =
-                        typeof cell === 'number' ? cell
-                          : (typeof cell === 'object' && cell != null && typeof (cell as { score?: number }).score === 'number'
-                            ? (cell as { score: number }).score
-                            : undefined);
-                      return <td key={j}>{score ?? '-'}</td>;
-                    })}
+                    {stats.map((s, j) => (
+                      <td key={j}>{cellValue(r.cells?.[s.label ?? '']) ?? '-'}</td>
+                    ))}
                   </tr>
                 ))}
               </tbody>

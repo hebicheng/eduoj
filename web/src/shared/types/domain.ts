@@ -284,7 +284,7 @@ export interface ProblemSolveEnvelope {
 }
 
 export interface ProblemSolveContext {
-  contextType: 'public' | 'course' | 'homework' | 'contest' | 'exam';
+  contextType: 'public' | 'course' | 'homework' | 'contest' | 'exam' | 'practice';
   contextId: string;
   /** 活动 id（作业/考试 = 比赛引擎活动 id，题目列表/统计按活动查询用） */
   activityId?: string;
@@ -889,6 +889,7 @@ export interface ContestRollboard {
       verdict?: string | null;
       /** 相对比赛开始时间的分钟数 */
       submitMinutes?: number;
+      submitTimeMs?: number;
     }>;
   }>;
 }

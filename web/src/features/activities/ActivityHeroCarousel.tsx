@@ -1,3 +1,4 @@
+import { AppLink } from '../../shared/ui/AppLink';
 import { ArrowRight, Calendar, ChevronLeft, ChevronRight, Clock, Sparkles, Timer, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ActivityListItem } from '../../shared/types';
@@ -86,9 +87,9 @@ function ActivityHero({ activity }: { activity: ActivityListItem }) {
             </div>
             <div className="act-hero-cd-time mono">{isOpen || isUpcoming ? cd : '已结束'}</div>
           </div>
-          <a href={`/activities/${activity.id}`} className="act-hero-cta">
+          <AppLink href={`/activities/${activity.id}`} className="act-hero-cta">
             <span>查看详情</span><ArrowRight size={15} />
-          </a>
+          </AppLink>
         </div>
       </div>
     </div>

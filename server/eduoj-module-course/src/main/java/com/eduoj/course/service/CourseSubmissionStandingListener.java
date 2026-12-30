@@ -42,7 +42,7 @@ public class CourseSubmissionStandingListener {
         String activityId = null;
         try {
             AssignmentEntity assignment = assignmentMapper.selectById(Long.parseLong(contextId));
-            if (assignment == null || assignment.getActivityId() == null) return;
+            if (assignment == null || assignment.getActivityId() == null || !contextType.equalsIgnoreCase(assignment.getType())) return;
             activityId = assignment.getActivityId();
             activityEngine.recomputeUserStanding(0L, activityId, contextId, event.userId());
         } catch (Exception ex) {

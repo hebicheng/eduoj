@@ -1,3 +1,4 @@
+import { AppLink } from '../../shared/ui/AppLink';
 /**
  * ProblemSolvePage —— 单题解答入口（组装层）。
  *
@@ -10,7 +11,8 @@
  *   - 提交列表在每次题目/用户变化时刷新
  *   - 提交详情用 key={id} 强制 remount，避免 stale
  */
-import Editor from '@monaco-editor/react';
+import type { EditorProps, OnMount } from '@monaco-editor/react';
+import { lazyPanel } from '../../shared/ui/lazyPanel';
 import {
   AlignLeft,
   ChevronDown,
@@ -37,9 +39,8 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ComponentProps } from 'react';
 import { api, ApiError } from '../../shared/api';
-import { navigate } from '../../shared/lib/router';
+import { currentAppRoute, navigate } from '../../shared/lib/router';
 import { Avatar, Badge, Button, EmptyState, Modal, verdictTone } from '../../shared/ui';
 import { ResourceNotFound } from '../../shared/components/ResourceNotFound';
 import { SelectMenu } from '../../shared/components/SelectMenu';
@@ -76,7 +77,14 @@ import { ProblemContextStatusBadge, statusFromContestProblemListItem } from './c
 import { RunConsolePanel } from './components/RunConsolePanel';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
-type MonacoEditorInstance = Parameters<NonNullable<ComponentProps<typeof Editor>['onMount']>>[0];
+type MonacoEditorInstance = Parameters<OnMount>[0];
+
+const editorLoading = (
+  <div className="solve-editor-loading" role="status">
+    <Loader size={18} aria-hidden="true" />正在加载代码编辑器…
+  </div>
+);
+const Editor = lazyPanel<EditorProps>(() => import('../../shared/monaco').then(m => m.Editor), editorLoading);
 
 function resolveEditorBootstrap(
   problem: Problem,
@@ -465,8 +473,17 @@ export function ProblemSolvePage({
   const initialCode = useMemo(() => defaultCode('C++17'), []);
   const [code, setCode] = useState(initialCode);
   const codeRef = useRef(initialCode);
-  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
+  const [draftState, setDraftState] = useState<'idle' | 'pending' | 'saved' | 'failed'>('idle');
+  const [draftVersion, setDraftVersion] = useState(0);
+  const draftSequence = useRef(0);
+  const draftQueue = useRef(Promise.resolve());
+  const markEdited = useCallback(() => {
+    draftSequence.current++;
+    setDraftVersion(draftSequence.current);
+    setDraftState('pending');
+  }, []);
   const monacoEditorRef = useRef<MonacoEditorInstance | null>(null);
+  const [editorReady, setEditorReady] = useState(false);
   const blankAnswerRef = useRef<HTMLTextAreaElement | null>(null);
   const initializedFunctionSkeletonRef = useRef<string | null>(null);
   /** 切题/装载草稿后递增，驱动 Monaco remount */
@@ -516,6 +533,7 @@ export function ProblemSolvePage({
       try { current = editor.getValue(); } catch { monacoEditorRef.current = null; }
     }
     const value = typeof next === 'function' ? next(current) : next;
+    if (codeRef.current !== value) markEdited();
     codeRef.current = value;
     setCode(value);
     if (blankAnswerRef.current && blankAnswerRef.current.value !== value) {
@@ -534,39 +552,50 @@ export function ProblemSolvePage({
     } catch { monacoEditorRef.current = null; }
   }, []);
 
-  // ── 草稿自动保存(V15, FR-P0232): 代码/语言变化防抖 2.5s 调后端,不产生提交记录 ──
-  // 用 draftVersion 计数器驱动 effect(Monaco onChange 只同步 codeRef,不触发 setCode)
-  const [draftVersion, setDraftVersion] = useState(0);
+  // 服务端每个上下文只保留一份草稿。串行发送，避免旧语言的慢写覆盖新语言。
+  const draftProblem = problem?.id;
+  const flushDraft = useRef<(() => void) | null>(null);
   useEffect(() => {
-    if (!problem) return;
-    const onCodeOrLangChange = () => setDraftVersion((v) => v + 1);
-    // Monaco 通过 onChange 同步 codeRef;blank 题通过 setCode 已能触发 effect,这里额外订阅 codeRef 变更
-    const interval = window.setInterval(() => {
-      if (codeRef.current !== lastCodeRef.current) {
-        lastCodeRef.current = codeRef.current;
-        onCodeOrLangChange();
-      }
-    }, 800);
-    return () => window.clearInterval(interval);
-  }, [problem]);
-  const lastCodeRef = useRef(codeRef.current);
-
+    const flush = () => flushDraft.current?.();
+    const onVisibility = () => { if (document.hidden) flush(); };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+      flush();
+    };
+  }, []);
   useEffect(() => {
-    if (!autoSave || !problem || draftVersion === 0 || anonymousViewer) return;
-    const timer = window.setTimeout(() => {
-      const currentCode = codeRef.current;
-      if (!currentCode.trim()) return;
-      api.saveProblemDraft(problem.id, {
-        contextType: apiMode === 'public' ? undefined : apiMode,
-        contextId: contextId,
-        language: toJudgerKey(language),
-        code: currentCode,
-      }).then(() => {
-        setDraftSavedAt(new Date().toISOString());
-      }).catch(() => {});
-    }, 2500);
-    return () => window.clearTimeout(timer);
-  }, [draftVersion, language, autoSave, problem, apiMode, contextId, anonymousViewer]);
+    flushDraft.current = null;
+    if (!autoSave || !draftProblem || !draftVersion || anonymousViewer) return;
+    const snapshot = codeRef.current;
+    if (!snapshot.trim()) { setDraftState('idle'); return; }
+    let disposed = false;
+    let queued = false;
+    let leaving = false;
+    const current = () => !disposed && draftSequence.current === draftVersion;
+    const enqueue = (flush: boolean) => {
+      leaving ||= flush;
+      if (queued || draftSequence.current !== draftVersion) return;
+      queued = true;
+      draftQueue.current = draftQueue.current.then(async () => {
+        if (!leaving && !current()) return;
+        try {
+          await api.saveProblemDraft(draftProblem, {
+            expectedUserId: user.id, contextType: apiMode === 'public' ? undefined : apiMode, contextId,
+            language: toJudgerKey(language), code: snapshot,
+          }, leaving);
+          if (current()) setDraftState('saved');
+        } catch {
+          if (current()) setDraftState('failed');
+        }
+      });
+    };
+    flushDraft.current = () => enqueue(true);
+    const timer = window.setTimeout(() => enqueue(false), 2500);
+    return () => { disposed = true; window.clearTimeout(timer); };
+  }, [draftVersion, language, autoSave, draftProblem, apiMode, contextId, anonymousViewer, user.id]);
 
   // ── 编辑器选项 ──
   const editorLanguage = useMemo(() => toEditorLanguage(language, problem?.type), [language, problem?.type]);
@@ -616,23 +645,22 @@ export function ProblemSolvePage({
 
   // ── 运行（SSE 流 + bug 修复：接入 run stream） ──
   const run = useRunConsole(problem, language, getCurrentCode, toast, {
+    userId: user.id,
     onSetConsoleTab: setConsoleTab,  // 同步 hook 内部 tab 切换到 solvePage 的 state
     solveMode: apiMode,
     contextId,
   });
 
   // ── 讨论(真实数据,FR-P0222) ──
-  // 比赛/练习：讨论与题解由解题策略（problemDiscussionEnabled）控制下发；其余上下文默认开启
-  const contextGated = apiMode === 'contest' || apiMode === 'practice';
-  const discussionEnabled = !examMode && (!contextGated || envelope?.discussionPolicy?.canDiscuss === true);
-  const solutionEnabled = !examMode && (!contextGated || envelope?.solutionPolicy?.canView === true);
-  const { discussions, setDiscussions, post: postDiscussion, vote: voteDiscussion, refresh: refreshDiscussions } =
-    useDiscussion(problemId, apiMode, contextId, discussionEnabled);
+  const discussionEnabled = !examMode && envelope?.discussionPolicy?.canDiscuss === true;
+  const solutionEnabled = !examMode && envelope?.solutionPolicy?.canView === true;
+  const { discussions, setDiscussions, post: postDiscussion, vote: voteDiscussion, refresh: refreshDiscussions,
+    loading: discussionLoading, failed: discussionFailed } = useDiscussion(problemId, apiMode, contextId, discussionEnabled);
   const problemOwnerId = problem?.ownerId ?? problem?.creatorId ?? null;
   const discussionByAdmin = (user.roles ?? []).some((r) => r === 'admin' || r === 'super') || (problemOwnerId != null && String(problemOwnerId) === user.id);
   const isCreator = problemOwnerId != null && String(problemOwnerId) === user.id;
   // ── 题解(唯一官方) ──
-  const { solution, loading: solutionLoading, save: saveSolution, remove: deleteSolution, load: loadSolution } =
+  const { solution, loading: solutionLoading, failed: solutionFailed, save: saveSolution, remove: deleteSolution, load: loadSolution } =
     useSolution(problemId, apiMode, contextId, solutionEnabled);
   const saveSolutionHandler = useCallback(async (contentMarkdown: string, language?: string) => {
     await saveSolution(contentMarkdown, language);
@@ -641,60 +669,50 @@ export function ProblemSolvePage({
     await deleteSolution();
   }, [deleteSolution]);
 
-  // tab 切换时刷新题解 / 讨论数据
-  const tabPrevRef = useRef(tab);
-  useEffect(() => {
-    if (tabPrevRef.current === tab) return;
-    tabPrevRef.current = tab;
-    if (tab === 'discussion' && discussionEnabled) refreshDiscussions();
-    if (tab === 'solution' && solutionEnabled) loadSolution();
-  }, [tab, discussionEnabled, solutionEnabled, refreshDiscussions, loadSolution]);
   useEffect(() => {
     if ((tab === 'discussion' && !discussionEnabled) || (tab === 'solution' && !solutionEnabled)) {
       setTab('statement');
     }
   }, [tab, discussionEnabled, solutionEnabled]);
-  const discussionPost = useCallback((title: string, content: string) => {
-    postDiscussion(title, content); toast('success', '讨论已发布');
-  }, [postDiscussion, toast]);
-  const discussionVote = useCallback((id: string) => { voteDiscussion(id); }, [voteDiscussion]);
-  const promoteDiscussion = useCallback((d: import('../../shared/types').Discussion) => {
-    api.adoptDiscussion(problemId, d.id).then(() => {
-      toast('success', '已采纳为题解');
-      loadSolution();
-      refreshDiscussions();
-      setTab('solution');
-    });
-  }, [problemId, toast, loadSolution, refreshDiscussions]);
-  const discussionComment = useCallback(async (_discussionId: string, content: string) => {
-    await api.createComment('discussions', _discussionId, content);
-  }, []);
+  const promoteDiscussion = async (d: import('../../shared/types').Discussion) => {
+    await api.adoptDiscussion(problemId, d.id);
+    toast('success', '已采纳为题解');
+    void loadSolution();
+    void refreshDiscussions();
+    setTab((current) => current === 'discussion' && solutionEnabled ? 'solution' : current);
+  };
 
   // ── 语言切换 ──
-  // 切换语言前缓存当前语言代码(按 problem+language),切回时可恢复(FR-P0232 草稿按语言区分)
-  const langCacheRef = useRef<Record<string, string>>({});
-  const cacheCodeForLanguage = useCallback((lang: string, codeToCache: string) => {
-    if (!problem) return;
-    langCacheRef.current[lang] = codeToCache;
-    try { localStorage.setItem(`solve:langCode:${problem.id}:${lang}`, codeToCache); } catch {}
-  }, [problem]);
+  // 不读取旧的无身份缓存。考试与游客仅保留当前组件内的语言副本。
+  const langCacheRef = useRef(new Map<string, string>());
+  const allowLocal = !anonymousViewer && !examMode && solveMode !== 'exam';
+  const languageKey = useCallback((lang: string) => 'solve:langCode:v2:' +
+    JSON.stringify([user.id, apiMode, contextId ?? null, problemId, lang]), [user.id, apiMode, contextId, problemId]);
+  const cacheCodeForLanguage = useCallback((lang: string, value: string) => {
+    const key = languageKey(lang);
+    langCacheRef.current.set(key, value);
+    if (allowLocal) {
+      try { localStorage.setItem(key, value); } catch { /* 保留内存副本 */ }
+    }
+  }, [languageKey, allowLocal]);
   const readCodeCacheForLanguage = useCallback((lang: string): string | null => {
-    if (langCacheRef.current[lang]) return langCacheRef.current[lang];
-    try {
-      const stored = localStorage.getItem(`solve:langCode:${problem?.id}:${lang}`);
-      if (stored) { langCacheRef.current[lang] = stored; return stored; }
-    } catch {}
+    const key = languageKey(lang);
+    if (langCacheRef.current.has(key)) return langCacheRef.current.get(key)!;
+    if (allowLocal) {
+      try { return localStorage.getItem(key); } catch { return null; }
+    }
     return null;
-  }, [problem]);
+  }, [languageKey, allowLocal]);
 
   const updateLanguage = useCallback((next: string) => {
     // 切走:缓存当前语言代码
     cacheCodeForLanguage(language, codeRef.current);
+    markEdited();
     setLanguage(next);
     // 切到:优先用该语言缓存的草稿代码,否则用该语言的默认模板
     const cached = readCodeCacheForLanguage(next);
     const jKey = toJudgerKey(next);
-    if (cached) {
+    if (cached != null) {
       replaceCode(cached);
     } else if (problem?.type === 'function' && problem.functionTemplates) {
       const tmpl = problem.functionTemplates[jKey];
@@ -739,11 +757,12 @@ export function ProblemSolvePage({
   // ── 提交后切 tab：成功 → 提交详情；失败 → 若当前在提交详情（内容已清空）则跳提交记录，否则保留原 tab ──
   const wrappedSubmit = useCallback(async () => {
     if (anonymousViewer) {
-      toast('info', '登录后才可以提交');
+      sessionStorage.setItem('auth_redirect_after_login', currentAppRoute());
       navigate('/login');
       return;
     }
     const ok = await streaming.submitCode();
+    if (ok === undefined) return;
     if (ok) {
       setTab('submissionDetail');
     } else {
@@ -895,7 +914,7 @@ export function ProblemSolvePage({
           tone="warn"
           detail={`${loadError.message || '请稍后重试或返回题库'}.`}
         />
-        <a className="btn btn-primary" href={contextListHref}>{contextListLabel}</a>
+        <AppLink className="btn btn-primary" href={contextListHref}>{contextListLabel}</AppLink>
       </div>
     );
   }
@@ -933,6 +952,9 @@ export function ProblemSolvePage({
     displayRun ? resultSummary(displayRun) : null;
   const contestEndedForParticipant = contestPhase === 'ended' && !isAdminTest;
   const canSubmitInContext = (envelope?.policy?.canSubmit ?? true) && !contestEndedForParticipant && !examSessionEnded;
+  const actionsDisabled = !anonymousViewer && (
+    (!isBlank && !editorReady) || streaming.submitting || run.runningSample || !canSubmitInContext
+  );
   const submitRejectReason = examSessionEnded
     ? '已交卷，不能继续提交'
     : contestEndedForParticipant
@@ -1069,6 +1091,8 @@ export function ProblemSolvePage({
                   isCreator={isCreator}
                   solution={solution}
                   loading={solutionLoading}
+                  failed={solutionFailed}
+                  onRetry={loadSolution}
                   onSaveSolution={saveSolutionHandler}
                   onDeleteSolution={deleteSolutionHandler}
                   onInsertTemplate={() => { replaceCode(defaultCode(language)); toast('success', '已插入推荐模板'); }}
@@ -1083,15 +1107,15 @@ export function ProblemSolvePage({
                   problemNo={problemNo}
                   user={user}
                   discussions={discussions}
-                  loading={false}
+                  loading={discussionLoading}
+                  failed={discussionFailed}
+                  onRetry={refreshDiscussions}
                   isAdmin={discussionByAdmin}
-                  onVote={discussionVote}
+                  onVote={voteDiscussion}
                   onPromote={promoteDiscussion}
-                  onPost={discussionPost}
-                  onComment={discussionComment}
+                  onPost={postDiscussion}
                   onDeleteDiscussion={(id) => { setDiscussions((prev) => prev.filter((d) => d.id !== id)); toast('success', '讨论已删除'); }}
                   onUpdateDiscussion={(d) => { setDiscussions((prev) => prev.map((x) => x.id === d.id ? d : x)); }}
-                  onAdopted={(discussionId) => { setDiscussions((prev) => prev.map((d) => d.id === discussionId ? { ...d, status: 'adopted' as const } : { ...d, status: 'active' as const })); }}
                   toast={toast}
                 />
               ) : null}
@@ -1124,6 +1148,16 @@ export function ProblemSolvePage({
 
               {tab === 'submissionDetail' ? (
                 (streaming.lastSubmission ?? streaming.placeholderSubmission) ? (
+                  <>
+                    {streaming.activeSubmissionId && <div role="status" className="receipt-status">
+                      <b>已接收 #{streaming.activeSubmissionId}</b>
+                      {streaming.stopReason || (streaming.recovery === 'paused' ? <>
+                        暂未取得结果，无需重新提交。
+                        <Button className="btn-soft" onClick={streaming.retry}>查询原提交</Button>
+                        <button onClick={() => setTab('submissions')}>查看提交记录</button>
+                      </> : streaming.recovery === 'checking' ? '正在恢复连接，已保存提交，无需重新提交。' : null)}
+                    </div>}
+                    {!streaming.stopReason && (
                   <SubmissionDetailPanel
                     key={(streaming.lastSubmission ?? streaming.placeholderSubmission)!.id}
                     submission={streaming.lastSubmission ?? streaming.placeholderSubmission!}
@@ -1143,6 +1177,8 @@ export function ProblemSolvePage({
                       }
                     }}
                   />
+                    )}
+                  </>
                 ) : (
                   <EmptyState title="暂无提交详情" detail="提交代码后会在这里展示判题状态和逐点结果。" />
                 )
@@ -1248,6 +1284,7 @@ export function ProblemSolvePage({
                     className="blank-answer-editor"
                     value={code}
                     onChange={(event) => {
+                      markEdited();
                       codeRef.current = event.target.value;
                       setCode(event.target.value);
                     }}
@@ -1262,11 +1299,12 @@ export function ProblemSolvePage({
                   </div>
                 ) : null}
                 <Editor
+                  loading={editorLoading}
                   key={`solve-editor-${problemId}-${editorBootKey}`}
                   height="100%"
                   language={editorLanguage}
                   defaultValue={code}
-                  onChange={(value) => { codeRef.current = value || ''; }}
+                  onChange={(value) => { if (value !== codeRef.current) markEdited(); codeRef.current = value ?? ''; }}
                   theme={theme === 'dark' ? 'vs-dark' : 'edu-light'}
                   options={editorOptions}
                   beforeMount={(monaco) => {
@@ -1292,8 +1330,14 @@ export function ProblemSolvePage({
                   }}
                   onMount={(editor, monaco) => {
                     monacoEditorRef.current = editor;
+                    editor.onDidDispose(() => {
+                      if (monacoEditorRef.current !== editor) return;
+                      monacoEditorRef.current = null;
+                      setEditorReady(false);
+                    });
                     if (editor.getValue() !== codeRef.current) editor.setValue(codeRef.current);
                     if (theme === 'light') monaco.editor.setTheme('edu-light');
+                    setEditorReady(true);
                     (window as unknown as { __editor?: MonacoEditorInstance }).__editor = editor;
                   }}
                 />
@@ -1376,15 +1420,21 @@ export function ProblemSolvePage({
               <div className="ed-foot">
                 <span className={`note ${solveMode}`}><ShieldAlert />{isAdminTest ? '验题提交不会计入比赛榜单、题目统计或选手提交记录。' : submitRejectReason ?? problemContextNote(solveMode)}</span>
                 <div className="sp" />
+                {!anonymousViewer && autoSave && draftState !== 'idle' && (
+                  <span className="draft-status" role="status">
+                    {draftState === 'failed' ? <button onClick={markEdited}>未同步，重试</button>
+                      : draftState === 'pending' ? '保存中…' : '已同步'}
+                  </span>
+                )}
                 {!consoleOpen ? <Button className="btn-ghost" icon={<Terminal />} onClick={() => setConsoleOpen(true)}>控制台</Button> : null}
                 {isBlank ? null : (
                   <Button
                     className="btn-ghost"
-                    disabled={anonymousViewer || run.runningSample || streaming.submitting || !canSubmitInContext}
+                    disabled={actionsDisabled}
                     icon={<Play />}
                     onClick={() => {
                       if (anonymousViewer) {
-                        toast('info', '登录后才可以运行代码');
+                        sessionStorage.setItem('auth_redirect_after_login', currentAppRoute());
                         navigate('/login');
                         return;
                       }
@@ -1398,7 +1448,7 @@ export function ProblemSolvePage({
                     {anonymousViewer ? '登录后运行' : run.runningSample ? '运行中' : '运行'}
                   </Button>
                 )}
-                <Button className="btn-primary" disabled={anonymousViewer || streaming.submitting || run.runningSample || !canSubmitInContext} icon={<Upload />} onClick={wrappedSubmit}>
+                <Button className="btn-primary" disabled={actionsDisabled} icon={<Upload />} onClick={wrappedSubmit}>
                   {anonymousViewer ? '登录后提交' : streaming.submitting ? (isBlank ? '判分中' : '评测中') : isAdminTest ? '验题提交' : '提交'}
                 </Button>
               </div>
@@ -1495,6 +1545,7 @@ function RunConsolePanelWrapper(props: {
   const { run, consoleTab, running, cases, activeCase, onSelectCase, summary } = props;
 
   // 正在连接 SSE 流：提示连接中
+  if (run.expired) return <div role="status" className="card-pad">运行结果已过期，可重新运行样例。</div>;
   if (run.subView?.isConnecting && !run.lastRun && !run.streamingResult) {
     return (
       <div className="console-empty">

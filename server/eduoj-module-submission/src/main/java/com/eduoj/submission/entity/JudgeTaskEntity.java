@@ -32,6 +32,8 @@ public class JudgeTaskEntity {
 
     /** 测试数据版本：与 problem_testcase 命名对齐（不用 testdata） */
     private Integer testcaseVersion;
+    /** V10 之前已经入队的任务只校验版本号。 */
+    private String testcaseId;
 
     /** 重试计数 */
     private Integer attempts;
@@ -44,4 +46,6 @@ public class JudgeTaskEntity {
 
     /** 消费节点标识（instance name / ip:port） */
     private String nodeId;
+    private Long generation = 0L;
+    private String leaseId;
 }

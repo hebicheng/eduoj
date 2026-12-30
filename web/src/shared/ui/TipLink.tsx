@@ -1,3 +1,4 @@
+import { AppLink } from './AppLink';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -40,9 +41,9 @@ export function TipLink({ href, text, className = '', onClick }: {
 
   return (
     <>
-      <a ref={ref} className={className} href={href} onClick={onClick} onMouseEnter={show} onMouseLeave={hide} onBlur={hide}>
+      <AppLink ref={ref} className={className} href={href} onClick={onClick} onMouseEnter={show} onMouseLeave={hide} onBlur={hide}>
         {text}
-      </a>
+      </AppLink>
       {pos
         ? createPortal(
             <div

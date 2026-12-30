@@ -1,17 +1,17 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
-import { startMockWorker } from './shared/mocks';
 import { GlobalLeaveGuard } from './shared/components/GlobalLeaveGuard';
 import { UpdateNoticeHost } from './shared/components/UpdateNotice';
 import { ErrorBoundary } from './shared/ui';
 // antd v5 在 React 19 下的兼容补丁（消除 [antd: compatible] 警告）
 import '@ant-design/v5-patch-for-react-19';
-import './shared/monaco';
 import './styles.css';
+import './problem-bank.css';
 
 async function prepareMocks() {
-  if (import.meta.env.VITE_API_MOCK === 'false') return;
+  if (!import.meta.env.DEV || import.meta.env.VITE_API_MOCK !== 'true') return;
+  const { startMockWorker } = await import('./shared/mocks');
 
   const timeout = new Promise<void>((_, reject) => {
     window.setTimeout(() => reject(new Error('MSW start timeout')), 1500);

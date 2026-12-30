@@ -8,6 +8,7 @@ import com.eduoj.common.security.AuthPrincipal;
 import com.eduoj.common.security.Capability;
 import com.eduoj.contest.dto.StandingView;
 import com.eduoj.contest.engine.ActivityEngineFacade;
+import com.eduoj.contest.engine.StandingCsv;
 import com.eduoj.course.dto.AssignmentView;
 import com.eduoj.course.dto.CourseStatsView;
 import com.eduoj.course.entity.AssignmentEntity;
@@ -18,8 +19,6 @@ import com.eduoj.course.mapper.CourseMapper;
 import com.eduoj.course.mapper.CourseMemberMapper;
 import com.eduoj.user.entity.UserEntity;
 import com.eduoj.user.mapper.UserMapper;
-import java.util.HashMap;
-import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,7 +44,6 @@ import java.util.stream.Collectors;
 public class AssignmentService {
 
     private static final Set<String> TYPES = Set.of("homework", "exam");
-    private static final Set<String> STATUSES = Set.of("draft", "published", "closed", "graded");
 
     private final AssignmentMapper assignmentMapper;
     private final CourseMapper courseMapper;
@@ -62,7 +60,7 @@ public class AssignmentService {
         return c;
     }
 
-    /** 课程学生成员 id（通知用；不含教师） */
+    /** 课程学生成员 id（不含教师） */
     private List<Long> courseStudentIds(Long courseId) {
         return memberMapper.selectList(new LambdaQueryWrapper<CourseMemberEntity>()
                         .eq(CourseMemberEntity::getCourseId, courseId)
@@ -113,6 +111,74 @@ public class AssignmentService {
         AssignmentEntity a = assignmentMapper.selectById(id);
         if (a == null) throw new ApiException(ErrorCode.NOT_FOUND, "作业不存在");
         return a;
+    }
+
+    private static boolean studentVisible(AssignmentEntity a) {
+        return !Boolean.TRUE.equals(a.getHidden()) && ("published".equals(a.getStatus())
+                || "closed".equals(a.getStatus()) || "graded".equals(a.getStatus()));
+    }
+
+    private void requireStudentView(AssignmentEntity a) {
+        if (!studentVisible(a) || "archived".equals(requireCourse(a.getCourseId()).getStatus())) {
+            throw ApiException.notFound("作业不存在");
+        }
+    }
+
+    private AssignmentEntity forChange(AuthPrincipal me, Long id) {
+        AssignmentEntity assignment = assignmentMapper.selectOne(Wrappers.lambdaQuery(AssignmentEntity.class)
+                .eq(AssignmentEntity::getId, id).last("FOR UPDATE"));
+        if (assignment == null) throw ApiException.notFound("作业不存在");
+        CourseEntity course = requireCourse(assignment.getCourseId());
+        requireCourseManage(me, course);
+        if ("archived".equals(course.getStatus()) || "archived".equals(assignment.getStatus())) {
+            throw ApiException.conflict("课程或任务已归档");
+        }
+        if (assignment.getActivityId() == null || assignment.getActivityId().isBlank()) {
+            throw ApiException.conflict("任务未关联课程活动");
+        }
+        return assignment;
+    }
+
+    private static Integer submissionLimit(Object raw) {
+        if (raw == null || raw.toString().isBlank()) return null;
+        try {
+            int value = Integer.parseInt(raw.toString());
+            if (value > 0) return value;
+        } catch (NumberFormatException ignored) { }
+        throw new ApiException(ErrorCode.VALIDATION_FAILED, "提交次数上限必须为正整数");
+    }
+
+    private static void checkWindow(OffsetDateTime start, OffsetDateTime end) {
+        if (start != null && end != null && !start.isBefore(end)) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "截止时间应晚于开始时间");
+        }
+    }
+
+    // 任务允许留空，比赛表的两端均非空。未配置完整的考试仅保存为草稿。
+    private record ActivityWindow(OffsetDateTime start, OffsetDateTime end) {}
+
+    private static ActivityWindow activityWindow(boolean exam, boolean draft, OffsetDateTime start,
+                                                 OffsetDateTime end, OffsetDateTime createdAt) {
+        checkWindow(start, end);
+        if (exam && (start == null || end == null)) {
+            if (draft) return new ActivityWindow(null, null);
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "请设置考试开始时间和截止时间");
+        }
+        // 作业默认创建即开放。无限期只在比赛表中使用远期截止值，任务仍保留 null。
+        if (end == null) end = OffsetDateTime.parse("9999-12-31T23:59:59Z");
+        if (start == null) {
+            start = createdAt == null ? OffsetDateTime.now() : createdAt;
+            if (!start.isBefore(end)) start = end.minusSeconds(1);
+        }
+        checkWindow(start, end);
+        return new ActivityWindow(start, end);
+    }
+
+    private void syncWindow(long operatorId, AssignmentEntity a, boolean draft) {
+        var window = activityWindow("exam".equals(a.getType()), draft, a.getStartsAt(), a.getEndsAt(), a.getCreatedAt());
+        if (window.start() != null) {
+            activityEngine.updateActivityWindow(operatorId, a.getActivityId(), window.start(), window.end());
+        }
     }
 
     private AssignmentView toView(AssignmentEntity a, long operatorId) {
@@ -173,7 +239,7 @@ public class AssignmentService {
                 .eq(AssignmentEntity::getCourseId, courseId)
                 .orderByDesc(AssignmentEntity::getCreatedAt));
         return rows.stream()
-                .filter(a -> manager || (!"draft".equals(a.getStatus()) && !Boolean.TRUE.equals(a.getHidden())))
+                .filter(a -> manager || studentVisible(a))
                 .map(a -> toView(a, me.userId())).toList();
     }
 
@@ -185,7 +251,7 @@ public class AssignmentService {
         requireMember(me, courseId);
         boolean manager = isCourseManager(me, courseId);
         java.util.function.Consumer<LambdaQueryWrapper<AssignmentEntity>> visibility = (q) -> {
-            if (!manager) q.ne(AssignmentEntity::getStatus, "draft").ne(AssignmentEntity::getHidden, true);
+            if (!manager) q.in(AssignmentEntity::getStatus, "published", "closed", "graded").eq(AssignmentEntity::getHidden, false);
         };
         // 各类型计数（tab 徽标），不受当前 type 筛选影响
         Long all = assignmentMapper.selectCount(baseQuery(courseId, visibility));
@@ -229,7 +295,7 @@ public class AssignmentService {
         boolean manager = isCourseManager(me, a.getCourseId());
         // 学生视角草稿/隐藏作业不可见（404 语义）；归档课程的作业/考试学生端不可进入
         //（归档语义=只读可见：学生只能看课程信息/公告，作业考试停止开放）
-        if (!manager && ("draft".equals(a.getStatus()) || Boolean.TRUE.equals(a.getHidden())
+        if (!manager && (!studentVisible(a)
                 || "archived".equals(course.getStatus()))) {
             throw new ApiException(ErrorCode.NOT_FOUND, "作业不存在");
         }
@@ -247,11 +313,14 @@ public class AssignmentService {
         if (!TYPES.contains(type)) throw new ApiException(ErrorCode.VALIDATION_FAILED, "类型不合法");
         String title = payload.get("title") == null ? null : String.valueOf(payload.get("title"));
         if (title == null || title.isBlank()) throw new ApiException(ErrorCode.VALIDATION_FAILED, "标题不能为空");
+        if ("archived".equals(course.getStatus())) throw ApiException.conflict("课程已归档");
         boolean examMode = "exam".equals(type);
         // 时间 key 统一：前端发 endsAt，兼容旧 endAt
         OffsetDateTime startsAt = parseTime(payload.get("startsAt"));
         Object rawEnd = payload.containsKey("endsAt") ? payload.get("endsAt") : payload.get("endAt");
         OffsetDateTime endsAt = parseTime(rawEnd);
+        OffsetDateTime createdAt = OffsetDateTime.now();
+        var window = activityWindow(examMode, true, startsAt, endsAt, createdAt);
         // 考试为定时制，不允许逾期提交（allowLate 恒 false）；作业默认允许补交
         boolean allowLate = examMode ? false
                 : payload.get("allowLate") == null ? Boolean.TRUE : Boolean.parseBoolean(String.valueOf(payload.get("allowLate")));
@@ -261,8 +330,8 @@ public class AssignmentService {
                         title,
                         payload.get("description") == null ? null : String.valueOf(payload.get("description")),
                         examMode,
-                        startsAt,
-                        endsAt,
+                        window.start(),
+                        window.end(),
                         freezeHideOwnResult(freezeOf(payload))));
 
         AssignmentEntity a = new AssignmentEntity();
@@ -271,27 +340,28 @@ public class AssignmentService {
         a.setTitle(title.trim());
         a.setDescription(payload.get("description") == null ? null : String.valueOf(payload.get("description")));
         a.setStatus("draft");
+        a.setHidden(Boolean.TRUE.equals(payload.get("hidden")));
         a.setStartsAt(startsAt);
         a.setEndsAt(endsAt);
         a.setActivityId(activityId);
         a.setAllowLate(allowLate);
         Object maxSub = payload.get("maxSubmissions");
-        a.setMaxSubmissions(maxSub == null || String.valueOf(maxSub).isBlank() ? null : Integer.parseInt(String.valueOf(maxSub)));
+        a.setMaxSubmissions(submissionLimit(maxSub));
         a.setCreatedBy(me.userId());
-        a.setCreatedAt(OffsetDateTime.now());
+        a.setCreatedAt(createdAt);
         assignmentMapper.insert(a);
         // 创建即封榜（闭卷考试）：复用活动封榜链路（setFreezeActive + markFrozen + audit，freezeAt=now）。
         // 考试期间学生提交只显示"已提交/待出结果"；发布成绩 grade() 自动解封恢复完整判定。
         Map<String, Object> freeze = freezeOf(payload);
-        if (freezeActive(freeze)) {
+        if (examMode && freezeActive(freeze)) {
             activityEngine.freeze(me.userId(), activityId, freezeHideOwnResult(freeze), null);
         }
         return toView(a, me.userId());
     }
 
+    @Transactional
     public AssignmentView update(AuthPrincipal me, Long id, Map<String, Object> payload) {
-        AssignmentEntity a = requireAssignment(id);
-        requireCourseManage(me, requireCourse(a.getCourseId()));
+        AssignmentEntity a = forChange(me, id);
         if (payload.containsKey("title") && payload.get("title") != null) {
             String t = String.valueOf(payload.get("title")).trim();
             if (t.isBlank()) throw new ApiException(ErrorCode.VALIDATION_FAILED, "标题不能为空");
@@ -301,12 +371,14 @@ public class AssignmentService {
             Object v = payload.get("description");
             a.setDescription(v == null ? null : String.valueOf(v));
         }
-        if (payload.containsKey("startsAt") || payload.containsKey("endsAt") || payload.containsKey("endAt")) {
-            if (payload.containsKey("startsAt")) a.setStartsAt(parseTime(payload.get("startsAt")));
+        OffsetDateTime previousEnd = a.getEndsAt();
+        boolean changeStart = payload.containsKey("startsAt");
+        boolean changeEnd = payload.containsKey("endsAt") || payload.containsKey("endAt");
+        if (changeStart || changeEnd) {
+            if (changeStart) a.setStartsAt(parseTime(payload.get("startsAt")));
             Object rawEnd = payload.containsKey("endsAt") ? payload.get("endsAt") : payload.get("endAt");
-            if (payload.containsKey("endsAt") || payload.containsKey("endAt")) a.setEndsAt(parseTime(rawEnd));
-            // 同步活动（比赛引擎）时间窗，保证列表/详情两端状态一致
-            activityEngine.updateActivityWindow(me.userId(), a.getActivityId(), a.getStartsAt(), a.getEndsAt());
+            if (changeEnd) a.setEndsAt(parseTime(rawEnd));
+            syncWindow(me.userId(), a, "draft".equals(a.getStatus()));
         }
         if (payload.containsKey("allowLate")) {
             boolean allow = Boolean.parseBoolean(String.valueOf(payload.get("allowLate")));
@@ -315,30 +387,35 @@ public class AssignmentService {
         }
         if (payload.containsKey("maxSubmissions")) {
             Object maxSub = payload.get("maxSubmissions");
-            a.setMaxSubmissions(maxSub == null || String.valueOf(maxSub).isBlank() ? null : Integer.parseInt(String.valueOf(maxSub)));
+            a.setMaxSubmissions(submissionLimit(maxSub));
         }
         if (payload.containsKey("hidden")) {
             // 对学生隐藏（已发布但对学生端不可见；管理端仍可见）
             a.setHidden(Boolean.parseBoolean(String.valueOf(payload.get("hidden"))));
         }
-        if (payload.get("freeze") instanceof Map<?, ?> freezeRaw) {
-            // 封榜配置透传比赛引擎（默认不封榜；仅考试场景前端会提交）
-            Map<String, Object> freeze = new LinkedHashMap<>();
-            for (Map.Entry<?, ?> entry : freezeRaw.entrySet()) {
-                if (entry.getKey() != null) freeze.put(String.valueOf(entry.getKey()), entry.getValue());
-            }
-            Map<String, Object> competitive = new LinkedHashMap<>();
-            competitive.put("freeze", freeze);
-            activityEngine.updateCompetitiveConfig(me.userId(), a.getActivityId(), competitive);
+        if ("exam".equals(a.getType()) && freezeOf(payload).containsKey("hideOwnResult")) {
+            activityEngine.updateCompetitiveConfig(me.userId(), a.getActivityId(),
+                    Map.of("freeze", Map.of("hideOwnResult", freezeHideOwnResult(freezeOf(payload)))));
         }
-        assignmentMapper.updateById(a);
+        boolean resetReminder = a.getRemindSentAt() != null && changeEnd && (previousEnd == null
+                || a.getEndsAt() == null || !previousEnd.isEqual(a.getEndsAt()));
+        if (resetReminder) a.setRemindSentAt(null);
+        var changes = new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<AssignmentEntity>()
+                .eq(AssignmentEntity::getId, id)
+                .set(resetReminder, AssignmentEntity::getRemindSentAt, null)
+                .set(changeStart && a.getStartsAt() == null, AssignmentEntity::getStartsAt, null)
+                .set(changeEnd && a.getEndsAt() == null, AssignmentEntity::getEndsAt, null)
+                .set(payload.containsKey("maxSubmissions") && a.getMaxSubmissions() == null, AssignmentEntity::getMaxSubmissions, null)
+                .set(payload.containsKey("description") && a.getDescription() == null, AssignmentEntity::getDescription, null);
+        assignmentMapper.update(a, changes);
         return toView(a, me.userId());
     }
 
     /** 手动封榜（仅考试；hideOwnResult 封榜强度、freezeAt 截断时间可选，行为与比赛封榜一致） */
+    @Transactional
     public AssignmentView freeze(AuthPrincipal me, Long id, Map<String, Object> payload) {
-        AssignmentEntity a = requireAssignment(id);
-        requireCourseManage(me, requireCourse(a.getCourseId()));
+        AssignmentEntity a = forChange(me, id);
+        if ("graded".equals(a.getStatus())) throw ApiException.conflict("成绩已发布，不能再封榜");
         if (!"exam".equals(a.getType())) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "仅考试支持封榜");
         }
@@ -350,38 +427,42 @@ public class AssignmentService {
     }
 
     /** 手动解封 */
+    @Transactional
     public AssignmentView unfreeze(AuthPrincipal me, Long id) {
-        AssignmentEntity a = requireAssignment(id);
-        requireCourseManage(me, requireCourse(a.getCourseId()));
+        AssignmentEntity a = forChange(me, id);
+        if (!"exam".equals(a.getType())) throw ApiException.conflict("仅考试支持解封");
         activityEngine.unfreeze(me.userId(), a.getActivityId());
         return toView(a, me.userId());
     }
 
+    @Transactional
     public AssignmentView publish(AuthPrincipal me, Long id) {
-        AssignmentEntity a = requireAssignment(id);
-        requireCourseManage(me, requireCourse(a.getCourseId()));
+        AssignmentEntity a = forChange(me, id);
+        if (!"draft".equals(a.getStatus())) throw ApiException.conflict("仅草稿可以发布");
+        syncWindow(me.userId(), a, false);
         activityEngine.publish(me.userId(), a.getActivityId());
         a.setStatus("published");
         assignmentMapper.updateById(a);
         // 通知课程学生：作业/考试已发布
         String typeLabel = "exam".equals(a.getType()) ? "考试" : "作业";
-        notificationService.notifyMany(courseStudentIds(a.getCourseId()), "activity",
+        if (!Boolean.TRUE.equals(a.getHidden())) notificationService.notifyMany(courseStudentIds(a.getCourseId()), "activity",
                 typeLabel + "「" + a.getTitle() + "」已发布",
                 null, "/course/" + a.getCourseId(), "assignment", String.valueOf(a.getId()), me.userId());
         return toView(a, me.userId());
     }
 
+    @Transactional
     public AssignmentView close(AuthPrincipal me, Long id) {
-        AssignmentEntity a = requireAssignment(id);
-        requireCourseManage(me, requireCourse(a.getCourseId()));
+        AssignmentEntity a = forChange(me, id);
+        if (!"published".equals(a.getStatus())) throw ApiException.conflict("仅已发布的任务可以关闭");
         a.setStatus("closed");
         assignmentMapper.updateById(a);
         return toView(a, me.userId());
     }
 
+    @Transactional
     public AssignmentView archive(AuthPrincipal me, Long id) {
-        AssignmentEntity a = requireAssignment(id);
-        requireCourseManage(me, requireCourse(a.getCourseId()));
+        AssignmentEntity a = forChange(me, id);
         activityEngine.archive(me.userId(), a.getActivityId());
         a.setStatus("archived");
         assignmentMapper.updateById(a);
@@ -389,28 +470,24 @@ public class AssignmentService {
     }
 
     /** 发布成绩（教师/超管）：状态置 graded，学生端成绩单随之可见。考试须结束后才能发布 */
+    @Transactional
     public AssignmentView grade(AuthPrincipal me, Long id) {
-        AssignmentEntity a = requireAssignment(id);
-        requireCourseManage(me, requireCourse(a.getCourseId()));
-        if ("exam".equals(a.getType()) && a.getEndsAt() != null && OffsetDateTime.now().isBefore(a.getEndsAt())) {
+        AssignmentEntity a = forChange(me, id);
+        if (!Set.of("published", "closed", "graded").contains(a.getStatus())) throw ApiException.conflict("任务尚未发布");
+        if ("exam".equals(a.getType()) && (a.getEndsAt() == null || OffsetDateTime.now().isBefore(a.getEndsAt()))) {
             throw new ApiException(ErrorCode.CONFLICT, "考试尚未结束，不能发布成绩");
         }
-        // 发布成绩 = 成绩单可见：若仍处于封榜，同步解封——保证学生看到完整最新榜单而非冻结快照
-        if (a.getActivityId() != null) {
-            try {
-                Map<String, Object> competitive = activityEngine.competitiveConfig(me.userId(), a.getActivityId());
-                if (freezeActive(freezeOf(competitive))) {
-                    activityEngine.unfreeze(me.userId(), a.getActivityId());
-                }
-            } catch (Exception ignored) {
-                // 活动未就绪时跳过解封（封榜状态由比赛引擎兜底）
-            }
+        activityEngine.prepareGrades(me.userId(), a.getActivityId());
+        if (freezeActive(freezeOf(activityEngine.competitiveConfig(me.userId(), a.getActivityId())))) {
+            activityEngine.unfreeze(me.userId(), a.getActivityId());
         }
+        // 教师可重新发布以刷新成绩，不重复通知全班。
+        if ("graded".equals(a.getStatus())) return toView(a, me.userId());
         a.setStatus("graded");
         assignmentMapper.updateById(a);
         // 通知课程学生：成绩已发布（可查看 OI 成绩单）
         String typeLabel = "exam".equals(a.getType()) ? "考试" : "作业";
-        notificationService.notifyMany(courseStudentIds(a.getCourseId()), "activity",
+        if (!Boolean.TRUE.equals(a.getHidden())) notificationService.notifyMany(courseStudentIds(a.getCourseId()), "activity",
                 typeLabel + "「" + a.getTitle() + "」成绩已发布",
                 null, "/course/" + a.getCourseId(), "assignment", String.valueOf(a.getId()), me.userId());
         return toView(a, me.userId());
@@ -423,8 +500,9 @@ public class AssignmentService {
     public StandingView standings(AuthPrincipal me, Long id) {
         AssignmentEntity a = requireAssignment(id);
         requireMemberOrManager(me, a.getCourseId());
-        if (!isCourseManager(me, a.getCourseId()) && !"graded".equals(a.getStatus())) {
-            throw new ApiException(ErrorCode.FORBIDDEN, "成绩尚未发布");
+        if (!isCourseManager(me, a.getCourseId())) {
+            requireStudentView(a);
+            if (!"graded".equals(a.getStatus())) throw ApiException.forbidden("成绩尚未发布");
         }
         return activityEngine.statistics(me.userId(), a.getActivityId());
     }
@@ -435,9 +513,7 @@ public class AssignmentService {
         AssignmentEntity a = requireAssignment(id);
         requireMember(me, a.getCourseId());
         boolean manager = isCourseManager(me, a.getCourseId());
-        if (!manager && "draft".equals(a.getStatus())) {
-            throw new ApiException(ErrorCode.NOT_FOUND, "作业不存在");
-        }
+        if (!manager) requireStudentView(a);
         List<ActivityEngineFacade.ActivityProblemView> views =
                 activityEngine.listProblems(me.userId(), a.getActivityId());
         // 学生视角过滤隐藏题（released=false，教师/超管可见全部），对齐做题上下文 released 校验
@@ -447,31 +523,31 @@ public class AssignmentService {
         return views;
     }
 
+    @Transactional
     public AssignmentView addProblemFromAsset(AuthPrincipal me, Long id, int assetProblemId, String label) {
-        AssignmentEntity a = requireAssignment(id);
-        requireCourseManage(me, requireCourse(a.getCourseId()));
+        AssignmentEntity a = forChange(me, id);
         activityEngine.addProblemFromAsset(me.userId(), a.getActivityId(), assetProblemId, label);
         return toView(a, me.userId());
     }
 
+    @Transactional
     public String createProblem(AuthPrincipal me, Long id, Map<String, Object> payload) {
-        AssignmentEntity a = requireAssignment(id);
-        requireCourseManage(me, requireCourse(a.getCourseId()));
+        AssignmentEntity a = forChange(me, id);
         return activityEngine.createContextProblem(me.userId(), a.getActivityId(), payload);
     }
 
+    @Transactional
     public AssignmentView removeProblem(AuthPrincipal me, Long id, String problemId) {
-        AssignmentEntity a = requireAssignment(id);
-        requireCourseManage(me, requireCourse(a.getCourseId()));
+        AssignmentEntity a = forChange(me, id);
         activityEngine.removeProblem(me.userId(), a.getActivityId(), problemId);
         return toView(a, me.userId());
     }
 
     /** 编辑题目引用（题号 label / 别名 aliasTitle / 可见性 released；分值由题目本身决定，不支持单独修改） */
+    @Transactional
     public AssignmentView updateProblem(AuthPrincipal me, Long id, String problemId, Map<String, Object> patch) {
-        AssignmentEntity a = requireAssignment(id);
-        requireCourseManage(me, requireCourse(a.getCourseId()));
-        activityEngine.updateProblem(me.userId(), a.getActivityId(), problemId, patch);
+        AssignmentEntity a = forChange(me, id);
+        activityEngine.updateProblem(me, a.getActivityId(), problemId, patch);
         return toView(a, me.userId());
     }
 
@@ -481,8 +557,7 @@ public class AssignmentService {
      */
     @Transactional
     public void delete(AuthPrincipal me, Long id) {
-        AssignmentEntity a = requireAssignment(id);
-        requireCourseManage(me, requireCourse(a.getCourseId()));
+        AssignmentEntity a = forChange(me, id);
         if (!"draft".equals(a.getStatus())) {
             throw new ApiException(ErrorCode.CONFLICT, "仅未发布的作业/考试可以删除");
         }
@@ -492,36 +567,31 @@ public class AssignmentService {
 
     // ── 统计/导出（教师/超管） ──
 
-    public Object statistics(AuthPrincipal me, Long id) {
+    public StandingView statistics(AuthPrincipal me, Long id) {
         AssignmentEntity a = requireAssignment(id);
         requireCourseManage(me, requireCourse(a.getCourseId()));
         StandingView sv = activityEngine.statistics(me.userId(), a.getActivityId());
         // 成绩页按课程全员展示：未提交学生补 0 分行（未参加考试的学生显示 0 分，而非不在列表）
-        List<CourseMemberEntity> students = memberMapper.selectList(Wrappers.lambdaQuery(CourseMemberEntity.class)
-                .eq(CourseMemberEntity::getCourseId, a.getCourseId())
-                .eq(CourseMemberEntity::getRole, "student"));
+        List<Long> students = courseStudentIds(a.getCourseId());
         if (students.isEmpty()) return sv;
         Set<String> present = sv.getRows() == null ? Set.of()
                 : sv.getRows().stream().map(StandingView.StandingRowView::getUserId).collect(Collectors.toSet());
         List<StandingView.StandingRowView> rows = new ArrayList<>(sv.getRows() == null ? List.of() : sv.getRows());
         // 缺席（未提交）学生批量查一次用户信息，替代循环内逐条 selectById
         List<Long> missingUserIds = students.stream()
-                .map(CourseMemberEntity::getUserId)
                 .filter(uid -> !present.contains(String.valueOf(uid)))
-                .filter(java.util.Objects::nonNull)
-                .distinct()
                 .toList();
-        Map<Long, UserEntity> missingUsers = missingUserIds.isEmpty() ? Map.of()
-                : userMapper.selectBatchIds(missingUserIds).stream()
-                        .collect(Collectors.toMap(UserEntity::getId, u -> u, (x, y) -> x));
-        for (CourseMemberEntity m : students) {
-            String uid = String.valueOf(m.getUserId());
-            if (present.contains(uid)) continue;
-            UserEntity u = missingUsers.get(m.getUserId());
+        if (missingUserIds.isEmpty()) return sv;
+        Map<Long, UserEntity> missingUsers = userMapper.selectBatchIds(missingUserIds).stream()
+                .collect(Collectors.toMap(UserEntity::getId, u -> u));
+        for (Long studentId : missingUserIds) {
+            String uid = String.valueOf(studentId);
+            UserEntity u = missingUsers.get(studentId);
             rows.add(StandingView.StandingRowView.builder()
                     .userId(uid)
                     .username(u == null ? null : u.getUsername())
                     .realName(u == null ? null : u.getRealName())
+                    .className(u == null ? null : u.getClassName())
                     .solved(0)
                     .penalty(0)
                     .totalScore(0)
@@ -551,12 +621,22 @@ public class AssignmentService {
         boolean manager = isCourseManager(me, courseId);
         CourseAggregate agg = computeCourseStats(me, courseId, manager);
         Integer classAvg = null;
-        if (manager && !agg.studentTotals().isEmpty()) {
-            classAvg = (int) Math.round(agg.studentTotals().values().stream().mapToInt(Integer::intValue).average().orElse(0));
+        long memberCount;
+        if (manager) {
+            List<Long> students = courseStudentIds(courseId);
+            memberCount = students.size();
+            // 班级均分按在班学生的累计分计算。未交计零，缺少整场榜单时不展示不完整的均分。
+            int activities = agg.pending() + agg.closed() + agg.graded();
+            if (!students.isEmpty() && activities > 0 && agg.scoreList().size() == activities) {
+                classAvg = (int) Math.round(students.stream()
+                        .mapToInt(uid -> agg.studentTotals().getOrDefault(uid.toString(), 0))
+                        .average().orElseThrow());
+            }
+        } else {
+            memberCount = memberMapper.selectCount(Wrappers.lambdaQuery(CourseMemberEntity.class)
+                    .eq(CourseMemberEntity::getCourseId, courseId)
+                    .eq(CourseMemberEntity::getRole, "student"));
         }
-        long memberCount = memberMapper.selectCount(Wrappers.lambdaQuery(CourseMemberEntity.class)
-                .eq(CourseMemberEntity::getCourseId, courseId)
-                .eq(CourseMemberEntity::getRole, "student"));
         // myScore = 所有已发布成绩（graded）考试的平均得分率 ×100（与主页聚合同一口径；无 graded 考试为 null）
         Integer myScore = null;
         List<Double> percents = collectExamScorePercents(agg.scoreList(), agg.assignmentFullScores());
@@ -690,7 +770,7 @@ public class AssignmentService {
         for (AssignmentEntity a : rows) {
             String st = a.getStatus() == null ? "draft" : a.getStatus();
             // 学生视角：隐藏作业完全不计入统计（草稿由 status 语义天然排除后续计数/题单/得分）
-            if (!manager && Boolean.TRUE.equals(a.getHidden())) continue;
+            if (!manager && !studentVisible(a)) continue;
             boolean hiddenDraft = !manager && "draft".equals(st);
             if (!hiddenDraft) {
                 if ("homework".equals(a.getType())) homework++;
@@ -709,6 +789,7 @@ public class AssignmentService {
                 try {
                     int full = 0;
                     for (ActivityEngineFacade.ActivityProblemView p : activityEngine.listProblems(me.userId(), a.getActivityId())) {
+                        if (!manager && !Boolean.TRUE.equals(p.released())) continue;
                         if (p.problemId() != null) problemIds.add(p.problemId());
                         full += p.score() == null ? 100 : p.score();
                     }
@@ -719,14 +800,14 @@ public class AssignmentService {
             }
             // 成绩可见性（docs/16）：成绩单教师发布（graded）后学生才可见；管理端随时可见。
             // 未发布/进行中的作业考试得分不计入学生视角的 myScore/scoreList/班级均分。
-            if (!manager && !"graded".equals(st)) continue;
+            if ("draft".equals(st) || (!manager && !"graded".equals(st))) continue;
             try {
                 StandingView sv = activityEngine.statistics(me.userId(), a.getActivityId());
                 int aScore = 0, aSolved = 0;
                 for (StandingView.StandingRowView r : sv.getRows()) {
                     if (r.isVirtual()) continue;
                     int rs = r.getTotalScore() == null ? 0 : r.getTotalScore();
-                    if (r.getUserId() != null) {
+                    if (manager && r.getUserId() != null) {
                         studentTotals.merge(r.getUserId(), rs, Integer::sum);
                     }
                     if (myUserId.equals(r.getUserId())) {
@@ -817,9 +898,7 @@ public class AssignmentService {
     }
 
     public String exportCsv(AuthPrincipal me, Long id) {
-        AssignmentEntity a = requireAssignment(id);
-        requireCourseManage(me, requireCourse(a.getCourseId()));
-        return activityEngine.exportCsv(me.userId(), a.getActivityId());
+        return StandingCsv.format(statistics(me, id));
     }
 
     // ── 考试会话（成员可入场；教师监考） ──
@@ -870,9 +949,7 @@ public class AssignmentService {
         requireMemberOrManager(me, a.getCourseId());
         if (!"exam".equals(a.getType())) throw new ApiException(ErrorCode.VALIDATION_FAILED, "非考试类型");
         boolean manager = isCourseManager(me, a.getCourseId());
-        if (!manager && "draft".equals(a.getStatus())) {
-            throw new ApiException(ErrorCode.NOT_FOUND, "考试不存在");
-        }
+        if (!manager && !studentVisible(a)) throw ApiException.notFound("考试不存在");
         CourseEntity course = requireCourse(a.getCourseId());
         String courseStatus = course.getStatus() == null ? "draft" : course.getStatus();
         if ("archived".equals(courseStatus)) {

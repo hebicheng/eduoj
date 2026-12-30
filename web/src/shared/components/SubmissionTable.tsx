@@ -1,3 +1,4 @@
+import { AppLink } from '../ui/AppLink';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, Layers, RotateCcw, SearchX, X } from 'lucide-react';
 import type { Problem, Submission, User } from '../types';
@@ -261,7 +262,7 @@ export function SubmissionTable(props: {
               return (
                 <tr key={s.id} className={`sub-tr ${verdictTone(s.verdict)} ${isActive ? 'active' : ''}`} onClick={() => onRowClick(s)}>
                   <td className="muted mono sub-index-cell">{(currentPage - 1) * effectivePageSize + index + 1}</td>
-                  <td>
+                  <td className="submission-title">
                     <div className="sub-problem-cell">
                       <div className="sub-problem-title">
                         <span className="prob-label">{getProblemLabel(s.problemId)}</span>
@@ -275,28 +276,28 @@ export function SubmissionTable(props: {
                         <Avatar name={submitterName} avatarText={submitterAvatarText} avatarUrl={submitterAvatarUrl} size="sm" />
                         <div className="submitter-info">
                           {submitterHref ? (
-                            <a className="submitter-name" href={submitterHref} onClick={(event) => event.stopPropagation()}>{submitterName}</a>
+                            <AppLink className="submitter-name" href={submitterHref} onClick={(event) => event.stopPropagation()}>{submitterName}</AppLink>
                           ) : <b>{submitterName}</b>}
                           {submitter?.studentNo ? <small>{submitter.studentNo}</small> : null}
                         </div>
                       </div>
                     </td>
                   ) : null}
-                  <td>
+                  <td className="submission-result">
                     <Badge tone={isActive ? 'pe' : verdictTone(s.verdict)}>{isActive ? '评测中' : verdictLabel(s.verdict)}</Badge>
                   </td>
-                  <td className="num tabnum sub-col-center">{renderScoreCell(s.score)}</td>
+                  <td className="num tabnum sub-col-center submission-score">{isActive || s.verdict === 'PENDING' || s.verdict === 'SUBMITTED' ? '—' : renderScoreCell(s.score)}</td>
                   <td className="num tabnum sub-col-center">{renderMetricCell(formatRuntime(s.timeMs))}</td>
                   <td className="num tabnum sub-col-center">{renderMetricCell(formatMemory(s.memoryKb))}</td>
-                  <td className="mono sub-col-center">{s.language}</td>
-                  <td className="muted tabnum">
+                  <td className="mono sub-col-center submission-lang">{s.language}</td>
+                  <td className="muted tabnum submission-date">
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                       {formatDate(s.submittedAt)}
                       {s.late ? <Badge tone="tle">逾期</Badge> : null}
                     </span>
                   </td>
                   {showRejudge ? (
-                    <td className="sub-col-center">
+                    <td className="sub-col-center submission-action">
                       {canRejudge(s) ? (
                         <Button className="btn-icon btn-sm btn-ghost" title="重判" onClick={(e) => { e.stopPropagation(); onRejudge?.(s); }}>
                           <RotateCcw width={14} height={14} />

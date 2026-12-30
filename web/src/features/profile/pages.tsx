@@ -1,3 +1,4 @@
+import { AppLink } from '../../shared/ui/AppLink';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
@@ -314,7 +315,7 @@ export function ProfilePage({ user, toast, onUserChanged }: { user: User; toast:
                   {ratingRecords.map((rec) => (
                     <tr key={rec.id}>
                       <td className="muted t-sm">{rec.settledAt ? new Date(rec.settledAt).toLocaleString() : '-'}</td>
-                      <td><a href={`/contests/${rec.contestId}`}>{rec.contestId}</a></td>
+                      <td><AppLink href={`/contests/${rec.contestId}`}>{rec.contestId}</AppLink></td>
                       <td className="mono">#{rec.rankInContest ?? '-'}</td>
                       <td className="num">{rec.delta > 0 ? `+${rec.delta}` : rec.delta}</td>
                       <td className="num">{rec.after}</td>
@@ -413,7 +414,7 @@ export function ProfilePage({ user, toast, onUserChanged }: { user: User; toast:
                 {ratingRecords.map((rec) => (
                   <tr key={rec.id}>
                     <td className="muted t-sm">{rec.settledAt ? new Date(rec.settledAt).toLocaleString() : '-'}</td>
-                    <td><a href={`/contests/${rec.contestId}`}>{rec.contestId}</a></td>
+                    <td><AppLink href={`/contests/${rec.contestId}`}>{rec.contestId}</AppLink></td>
                     <td className="mono">#{rec.rankInContest ?? '-'}</td>
                     <td className="num">{rec.delta > 0 ? `+${rec.delta}` : rec.delta}</td>
                     <td className="num">{rec.after}</td>

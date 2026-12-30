@@ -1,3 +1,4 @@
+import { AppLink } from './AppLink';
 import {
   AlertTriangle,
   BarChart3,
@@ -26,6 +27,7 @@ import {
   Lock,
   LogOut,
   Megaphone,
+  MessageSquarePlus,
   Menu,
   NotebookPen,
   SearchX,
@@ -49,7 +51,7 @@ import { useSiteInfo } from '../lib/useSiteInfo';
 import { displayName } from '../lib/userIdentity';
 import { api, type AppNotification } from '../api';
 import { AnnouncementDetailModal, type AnnouncementListItem } from '../components/AnnouncementList';
-import { RichText } from './RichText';
+import { lazyPanel } from './lazyPanel';
 import { Avatar } from './Avatar';
 import { GlobalSearch } from '../components/GlobalSearch';
 
@@ -59,7 +61,13 @@ export function Badge({ children, tone = 'gray', tip }: { children: ReactNode; t
 
 export function Button({ children, className = '', icon, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { icon?: ReactNode }) {
   return (
-    <button className={`btn ${className}`} {...props}>
+    <button className={`btn ${className}`} {...props} onClickCapture={event => {
+      props.onClickCapture?.(event);
+      // WebKit 点击按钮时可能把焦点留在 body，弹窗关闭时需要能还焦给触发按钮。
+      if (!event.defaultPrevented && props.onClick && document.activeElement === document.body && event.currentTarget.tabIndex >= 0) {
+        event.currentTarget.focus({ preventScroll: true });
+      }
+    }}>
       {icon}
       {children}
     </button>
@@ -103,9 +111,9 @@ export function EmptyState({ title, detail, action, icon, tone = 'neutral' }: {
   );
 }
 
-export { RichText } from './RichText';
-export { MarkdownToolbarEditor } from './MarkdownToolbarEditor';
-export { CodeEditor } from './CodeEditor';
+export const RichText = lazyPanel(() => import('./RichText').then(m => m.RichText));
+export const MarkdownToolbarEditor = lazyPanel(() => import('./MarkdownToolbarEditor').then(m => m.MarkdownToolbarEditor));
+export const CodeEditor = lazyPanel(() => import('./CodeEditor').then(m => m.CodeEditor));
 export { Tag, TagLabel } from './Tag';
 export { ErrorBoundary } from './ErrorBoundary';
 export { Pagination, paginationItems } from './Pagination';
@@ -119,6 +127,61 @@ export { TipLink } from './TipLink';
 export { DateTimePicker } from './DateTimePicker';
 export { Select, type SelectOption } from './Select';
 export { SliderCaptcha } from './SliderCaptcha';
+
+const dialogStack: HTMLElement[] = [];
+let previousOverflow = '';
+
+function useDialogFocus<T extends HTMLElement>(open: boolean, onClose: () => void) {
+  const ref = useRef<T>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useLayoutEffect(() => {
+    const panel = ref.current;
+    if (!open || !panel) return;
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (!dialogStack.length) {
+      previousOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      document.body.classList.add('has-modal');
+    }
+    dialogStack.push(panel);
+    const top = () => dialogStack[dialogStack.length - 1];
+    const focusable = () => Array.from(panel.querySelectorAll<HTMLElement>(
+      'button, a[href], input, select, textarea, [tabindex], [contenteditable=true]',
+    )).filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || top() !== panel) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        close.current();
+      } else if (event.key === 'Tab') {
+        const nodes = focusable();
+        const index = nodes.indexOf(document.activeElement as HTMLElement);
+        // WebKit 的默认 Tab 顺序可能跳过按钮，不能只在首尾拦截。
+        event.preventDefault();
+        const next = event.shiftKey
+          ? (index <= 0 ? nodes.length - 1 : index - 1)
+          : (index === nodes.length - 1 ? 0 : index + 1);
+        (nodes[next] ?? panel).focus();
+      }
+    };
+    document.addEventListener('keydown', handleKey);
+    if (!panel.contains(document.activeElement)) {
+      (focusable().find(el => el.matches('input, textarea, select')) ?? panel).focus({ preventScroll: true });
+    }
+    return () => {
+      document.removeEventListener('keydown', handleKey);
+      const restore = top() === panel;
+      dialogStack.splice(dialogStack.indexOf(panel), 1);
+      if (!dialogStack.length) {
+        document.body.style.overflow = previousOverflow;
+        document.body.classList.remove('has-modal');
+      }
+      if (restore && trigger?.isConnected && (!top() || top().contains(trigger))) trigger.focus({ preventScroll: true });
+    };
+  }, [open]);
+  return ref;
+}
 
 export function Modal({
   title,
@@ -138,16 +201,11 @@ export function Modal({
   /** 标题栏内容（渲染在标题与关闭按钮之间） */
   headerExtra?: ReactNode;
 }) {
-  // 弹窗打开时给 body 加标记，抑制底层列表 hover 高亮（见 styles.css body.has-modal 规则）
-  useEffect(() => {
-    if (!open) return;
-    document.body.classList.add('has-modal');
-    return () => document.body.classList.remove('has-modal');
-  }, [open]);
+  const panel = useDialogFocus<HTMLElement>(open, onClose);
   if (!open) return null;
   return (
     <div className="overlay" role="presentation" onMouseDown={onClose}>
-      <section className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} onMouseDown={(event) => event.stopPropagation()}>
+      <section ref={panel} tabIndex={-1} className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} onMouseDown={(event) => event.stopPropagation()}>
         <div className="modal-hd">
           <h3>{title}</h3>
           {headerExtra ? <div className="modal-hd-extra">{headerExtra}</div> : null}
@@ -178,16 +236,11 @@ export function Drawer({
   /** 半屏宽度（约 50% 视口），默认全宽约 520px */
   half?: boolean;
 }) {
-  // 与 Modal 同：弹层打开时抑制底层列表 hover 高亮
-  useEffect(() => {
-    if (!open) return;
-    document.body.classList.add('has-modal');
-    return () => document.body.classList.remove('has-modal');
-  }, [open]);
+  const panel = useDialogFocus<HTMLElement>(open, onClose);
   if (!open) return null;
   return (
     <div className="overlay drawer-overlay" role="presentation" onMouseDown={onClose}>
-      <aside className={`drawer ${half ? 'drawer-half' : ''}`} role="dialog" aria-modal="true" aria-label={title || ''} onMouseDown={(event) => event.stopPropagation()}>
+      <aside ref={panel} tabIndex={-1} className={`drawer ${half ? 'drawer-half' : ''}`} role="dialog" aria-modal="true" aria-label={title || ''} onMouseDown={(event) => event.stopPropagation()}>
         {header ? <div className="modal-hd notif-drawer-hd">{header}</div> : (
           <div className="modal-hd">
             <h3>{title}</h3>
@@ -314,6 +367,7 @@ const studentNav: NavItem[] = [
   { label: '活动报名', path: '/activities', icon: CalendarDays, capability: 'activity.list.public' },
   { label: '我的收藏', path: '/favorites', icon: Bookmark },
   { label: '个人主页', path: '/profile', icon: UserRound, capability: 'profile.read.own' },
+  { label: '问题反馈', path: '/feedback', icon: MessageSquarePlus },
 ];
 
 const teacherNav: NavItem[] = [
@@ -334,6 +388,7 @@ const superNav: NavItem[] = [
   { label: '全站练习', path: '/super/practices', icon: Target, capability: 'practice.manage.all' },
   { label: '全站课程', path: '/super/courses', icon: Building2, capability: 'course.manage.all' },
   { label: '公告管理', path: '/super/announcements', icon: Megaphone, capability: 'system.config.manage' },
+  { label: '反馈管理', path: '/super/feedback', icon: Inbox, capability: 'system.config.manage' },
   { label: '系统设置', path: '/super/system', icon: Settings, capability: 'system.config.manage' },
 ];
 
@@ -362,11 +417,11 @@ function NavGroup({ label, items, user, route, allowAnonymous = false, roles }: 
         const Icon = item.icon;
         const active = item.path === longestMatch;
         return (
-          <a key={item.path} className={`nav-item ${active ? 'active' : ''}`} href={item.path}>
+          <AppLink key={item.path} className={`nav-item ${active ? 'active' : ''}`} href={item.path}>
             <Icon />
             {item.label}
             {item.badge ? <span className="tag-num">{item.badge}</span> : null}
-          </a>
+          </AppLink>
         );
       })}
     </nav>
@@ -409,7 +464,10 @@ export function AppShell({
   const [unreadCount, setUnreadCount] = useState(0);
   const [notifExpanded, setNotifExpanded] = useState<Set<number>>(new Set());
   const [notifLoading, setNotifLoading] = useState(false);
-  const [notifLeaving, setNotifLeaving] = useState<Set<number>>(new Set());
+  const [notifError, setNotifError] = useState('');
+  const notifRequest = useRef(0);
+  const notifPending = useRef(new Set<number>());
+  const [allPending, setAllPending] = useState(false);
   const [annDetail, setAnnDetail] = useState<AnnouncementListItem | null>(null);
   // 移动端侧栏抽屉开关
   const [navOpen, setNavOpen] = useState(false);
@@ -434,71 +492,60 @@ export function AppShell({
   }, [brandName]);
 
   const refreshUnread = () => {
-    api.notificationUnreadCount().then((r) => setUnreadCount(r.count)).catch(() => {});
+    const version = notifRequest.current;
+    api.notificationUnreadCount().then((r) => {
+      if (version === notifRequest.current) setUnreadCount(r.count);
+    }).catch(() => {});
   };
   const loadNotifications = () => {
     if (!user) return;
+    const version = ++notifRequest.current;
     setNotifLoading(true);
-    // 抽屉=未读视角：只取未读（已读条目在点击/全部已读后动画消失），最多 15 条
+    setNotifError('');
     api.listNotifications({ filter: 'unread', pageNo: 1, pageSize: 15 })
       .then((res) => {
+        if (version !== notifRequest.current) return;
         setNotifications(res.items);
         setUnreadCount(res.unreadCount);
       })
-      .catch(() => {})
-      .finally(() => setNotifLoading(false));
+      .catch(() => { if (version === notifRequest.current) setNotifError('通知加载失败'); })
+      .finally(() => { if (version === notifRequest.current) setNotifLoading(false); });
   };
-  /** 条目动画消失（300ms 折叠淡出后从列表移除） */
-  const dismissNotification = (id: number) => {
-    setNotifLeaving((s) => new Set(s).add(id));
-    window.setTimeout(() => {
-      setNotifications((items) => items.filter((it) => it.id !== id));
-      setNotifLeaving((s) => { const n = new Set(s); n.delete(id); return n; });
-    }, 320);
-  };
+  useEffect(() => {
+    setNotifications([]);
+    setUnreadCount(0);
+    setAnnDetail(null);
+  }, [user?.id]);
   useEffect(() => {
     if (!user) return;
     loadNotifications();
+    window.addEventListener('oj:notifications-read', loadNotifications);
     const timer = window.setInterval(refreshUnread, 30000);
-    return () => window.clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => {
+      ++notifRequest.current;
+      window.removeEventListener('oj:notifications-read', loadNotifications);
+      window.clearInterval(timer);
+    };
   }, [user?.id, notifOpen]);
   const markAllRead = () => {
+    if (allPending) return;
+    setAllPending(true);
     api.markAllNotificationsRead()
-      .then(() => {
-        setUnreadCount(0);
-        // 逐条动画消失（stagger），让用户感知"已清空"
-        setNotifications((items) => items.map((it) => ({ ...it, readAt: new Date().toISOString() })));
-        const ids = notifications.map((it) => it.id);
-        ids.forEach((id, i) => {
-          window.setTimeout(() => setNotifLeaving((s) => new Set(s).add(id)), i * 40);
-        });
-        window.setTimeout(() => {
-          setNotifications([]);
-          setNotifLeaving(new Set());
-        }, 320 + ids.length * 40);
-      })
-      .catch(() => {});
+      .then(() => window.dispatchEvent(new Event('oj:notifications-read')))
+      .catch(() => setNotifError('标记已读失败，请重试'))
+      .finally(() => setAllPending(false));
   };
   const markNotificationRead = (id: number) => {
     const item = notifications.find((it) => it.id === id);
-    if (item && !item.readAt) setUnreadCount((c) => Math.max(0, c - 1));
-    setNotifications((items) => items.map((it) => (it.id === id && !it.readAt ? { ...it, readAt: new Date().toISOString() } : it)));
-    api.markNotificationRead(id).catch(() => {});
-    dismissNotification(id);
+    if (item && !item.readAt && !notifPending.current.has(id) && !allPending) {
+      notifPending.current.add(id);
+      api.markNotificationRead(id)
+        .then(() => window.dispatchEvent(new Event('oj:notifications-read')))
+        .catch(() => setNotifError('标记已读失败，请重试'))
+        .finally(() => notifPending.current.delete(id));
+    }
     // 公告类通知：点击拉取公告详情（原标题/作者/来源名），复用公告详情弹窗
     if (item?.type === 'announce') {
-      const fallback: AnnouncementListItem = {
-        id: String(item.id),
-        avatar: <Megaphone size={16} style={{ color: 'var(--brand)' }} />,
-        tone: 'g5',
-        name: '公告',
-        group: '公告',
-        time: item.createdAt ? new Date(item.createdAt).toLocaleString('zh-CN', { hour12: false }) : '',
-        title: item.title,
-        preview: (item.content || '').replace(/[#>*_`\n]/g, ' ').trim().slice(0, 80) || item.title,
-        body: item.content || item.title,
-      };
       const annId = item.bizId ?? String(item.id);
       api.getAnnouncement(annId)
         .then((d) => {
@@ -520,7 +567,7 @@ export function AppShell({
             targetId: d.targetId != null ? String(d.targetId) : null,
           });
         })
-        .catch(() => setAnnDetail(fallback));
+        .catch(() => setNotifError('公告暂时无法打开，请检查课程或比赛状态后重试'));
       return;
     }
     if (item?.link) navigate(item.link);
@@ -548,7 +595,7 @@ export function AppShell({
     <div className={`app${fullscreen ? ' app-fullscreen' : ''}${navOpen ? ' nav-open' : ''}`}>
       {fullscreen ? null : (
         <aside className="sidebar" onClick={() => setNavOpen(false)}>
-          <a
+          <AppLink
             className="brand"
             href="/"
             onClick={(e) => {
@@ -563,13 +610,13 @@ export function AppShell({
                 {brandParts.accent ? <><span>{brandParts.prefix}</span><span>{brandParts.accent}</span></> : <span className="plain">{brandParts.prefix}</span>}
               </span>
             )}
-          </a>
+          </AppLink>
           <div className="nav-scroll">
             <NavGroup label="学习" items={user ? studentNav : anonymousStudentNav} user={shellUser} route={route} allowAnonymous={!user} />
+            {user ? <NavGroup label="活动管理" items={activitySuperNav} user={shellUser} route={route} roles={['admin', 'super']} /> : null}
             {user ? <NavGroup label="教师" items={teacherNav} user={shellUser} route={route} /> : null}
             {user ? <NavGroup label="出题管理" items={adminNav} user={shellUser} route={route} roles={['admin', 'super']} /> : null}
             {user ? <NavGroup label="超级管理员" items={superNav} user={shellUser} route={route} /> : null}
-            {user ? <NavGroup label="活动管理" items={activitySuperNav} user={shellUser} route={route} roles={['admin', 'super']} /> : null}
           </div>
           <div className="foot">
             <div className="user-mini">
@@ -579,7 +626,7 @@ export function AppShell({
             {user ? (
               <button className="logout" onClick={onLogout}><LogOut />退出登录</button>
             ) : (
-              <a className="logout" href="/login"><LogOut />登录</a>
+              <AppLink className="logout" href="/login"><LogOut />登录</AppLink>
             )}
           </div>
         </aside>
@@ -598,7 +645,7 @@ export function AppShell({
                 {unreadCount > 0 ? <span className="bell-dot">{unreadCount}</span> : null}
               </button>
             ) : (
-              <a className="btn btn-ghost" href="/login">登录</a>
+              <AppLink className="btn btn-ghost" href="/login">登录</AppLink>
             )}
           </header>
         )}
@@ -623,15 +670,16 @@ export function AppShell({
             <div className="flex items-center gap-8" style={{ width: '100%' }}>
               <span className="muted t-xs">仅显示未读</span>
               <div className="sp" />
-              <Button className="btn-soft btn-sm" icon={<CheckCheck />} onClick={markAllRead}>全部已读</Button>
+              <Button className="btn-soft btn-sm" icon={<CheckCheck />} disabled={allPending || notifLoading} onClick={markAllRead}>全部已读</Button>
             </div>
           ) : null
         }
       >
         <div className="notif-list">
+          {notifError && <p role="alert">{notifError} <Button onClick={loadNotifications}>刷新</Button></p>}
           {notifLoading && !notifications.length ? (
             <div className="py-24 center muted t-sm">加载中…</div>
-          ) : !notifications.length ? (
+          ) : !notifications.length && notifError ? null : !notifications.length ? (
             <div className="notif-empty">
               <Bell size={26} style={{ color: 'var(--ink-4)' }} />
               <b>暂无通知消息</b>
@@ -648,7 +696,7 @@ export function AppShell({
                 const collapsed = isLong && !expanded;
                 return (
                   <div
-                    className={`notif-item ${item.readAt ? '' : 'unread'} ${notifLeaving.has(item.id) ? 'leaving' : ''}`}
+                    className={`notif-item ${item.readAt ? '' : 'unread'}`}
                     key={item.id}
                     role="button"
                     tabIndex={0}
@@ -706,9 +754,9 @@ export function AppShell({
         onClose={() => setAnnDetail(null)}
         headerAction={(a) => (
           a.scope === 'course' && a.targetId ? (
-            <a className="btn btn-ghost btn-sm" href={`/course/${a.targetId}`} onClick={() => setAnnDetail(null)}>进入课程</a>
+            <AppLink className="btn btn-ghost btn-sm" href={`/courses/${a.targetId}`} onClick={() => setAnnDetail(null)}>进入课程</AppLink>
           ) : a.scope === 'contest' && a.targetId ? (
-            <a className="btn btn-ghost btn-sm" href={`/contests/${a.targetId}`} onClick={() => setAnnDetail(null)}>进入比赛</a>
+            <AppLink className="btn btn-ghost btn-sm" href={`/contests/${a.targetId}`} onClick={() => setAnnDetail(null)}>进入比赛</AppLink>
           ) : null
         )}
       />

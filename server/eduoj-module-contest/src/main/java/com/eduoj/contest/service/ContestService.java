@@ -1,5 +1,6 @@
 package com.eduoj.contest.service;
 
+import com.eduoj.common.security.AuthPrincipal;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.eduoj.common.error.ApiException;
@@ -55,6 +56,7 @@ public class ContestService {
     private final ContestMapper contestMapper;
     private final ContextProblemMapper contextProblemMapper;
     private final ContestRegistrationMapper contestRegistrationMapper;
+    private final org.springframework.beans.factory.ObjectProvider<com.eduoj.problem.service.ProblemService> problemWriter;
     private final ProblemMapper problemMapper;
     private final ContestProblemScoreSyncService contestProblemScoreSyncService;
     private final PasswordEncoder passwordEncoder;
@@ -355,6 +357,7 @@ public class ContestService {
 
     @Transactional
     public ContestView update(Long userId, boolean canManageAll, String contestId, Map<String, Object> patch) {
+        if (contestMapper.lockById(contestId) == null) throw ApiException.notFound("比赛不存在");
         ContestEntity contest = mustContest(contestId);
         ensureManage(userId, canManageAll, contest);
         // 基本配置各阶段可改；仅赛制创建后锁定（见 applyEditableFields）
@@ -365,8 +368,21 @@ public class ContestService {
         return toView(contest, userId, canManageAll, true);
     }
 
+    private List<String> publicationIssues(ProblemEntity p) {
+        List<String> issues = new ArrayList<>();
+        if (blank(p.getTitle())) issues.add("缺少标题");
+        if (blank(p.getStatement())) issues.add("缺少题面");
+        try {
+            problemWriter.getObject().requirePublishable(p);
+        } catch (ApiException invalid) {
+            issues.add(invalid.getMessage());
+        }
+        return issues;
+    }
+
     @Transactional
     public ContestView publish(Long userId, boolean canManageAll, String contestId) {
+        if (contestMapper.lockById(contestId) == null) throw ApiException.notFound("比赛不存在");
         ContestEntity contest = mustContest(contestId);
         ensureManage(userId, canManageAll, contest);
         if ("archived".equals(contest.getLifecycleStatus()) || "ended".equals(contest.getLifecycleStatus())) {
@@ -384,9 +400,7 @@ public class ContestService {
                 missing.add(ref.getLabel() + ": 题目不存在");
                 continue;
             }
-            if (blank(p.getTitle())) missing.add(ref.getLabel() + ": 缺少标题");
-            if (blank(p.getStatement())) missing.add(ref.getLabel() + ": 缺少题面");
-            if (blank(p.getTestcaseId())) missing.add(ref.getLabel() + ": 未绑定测试数据");
+            for (String issue : publicationIssues(p)) missing.add(ref.getLabel() + ": " + issue);
         }
         if (!missing.isEmpty()) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "发布校验未通过", Map.of("missing", missing));
@@ -453,7 +467,7 @@ public class ContestService {
                         && "context".equals(problem.getKind())
                         && "contest".equals(problem.getSourceContextType())
                         && contestId.equals(problem.getSourceContextId())) {
-                    problemMapper.deleteById(problemId);
+                    problemWriter.getObject().deleteWithTestcase(problemId);
                 }
             }
         }
@@ -485,6 +499,7 @@ public class ContestService {
     @Transactional
     public ContestView freeze(Long userId, boolean canManageAll, String contestId, boolean frozen,
                               Boolean hideOwnResult, String requestedFreezeAt) {
+        if (contestMapper.lockById(contestId) == null) throw ApiException.notFound("比赛不存在");
         ContestEntity contest = mustContest(contestId);
         ensureManage(userId, canManageAll, contest);
         OffsetDateTime freezeAt = frozen ? parseFreezeAt(requestedFreezeAt) : null;
@@ -563,12 +578,7 @@ public class ContestService {
             reg.setRegisteredAt(start);
             reg.setVirtualStartAt(start);
             reg.setVirtualEndAt(start.plusMinutes(durationMinutes));
-            try {
-                contestRegistrationMapper.insert(reg);
-            } catch (org.springframework.dao.DuplicateKeyException ignored) {
-                // 并发双击「开始虚拟赛」：唯一索引 uq_contest_registrations_contest_user_virtual 兜底，
-                // 另一请求已插入同一条记录，此处忽略；refreshVirtualTrack 自行重查权威记录。
-            }
+            contestRegistrationMapper.insertIfAbsent(reg);
         }
         // 新窗口下旧虚拟提交会被过滤，立即刷新该用户虚拟榜行，避免榜上残留上一次虚拟成绩
         contestStandingService.refreshVirtualTrack(contestId, userId);
@@ -601,21 +611,9 @@ public class ContestService {
             throw new ApiException(ErrorCode.CONFLICT, "比赛已结束，可尝试虚拟参赛");
         }
         // waiting/running 均可进入:首次进入自动创建正式报名记录
-        ContestRegistrationEntity official = findRegistration(contestId, userId, false);
-        if (official == null) {
-            ContestRegistrationEntity reg = new ContestRegistrationEntity();
-            reg.setContestId(contestId);
-            reg.setUserId(userId);
-            reg.setVirtual(false);
-            reg.setRegisteredAt(OffsetDateTime.now());
-            try {
-                contestRegistrationMapper.insert(reg);
-                contest.setParticipants(countOfficialParticipants(contestId));
-                contestMapper.updateById(contest);
-            } catch (org.springframework.dao.DuplicateKeyException ignored) {
-                // 并发进入：唯一索引 uq_contest_registrations_contest_user_virtual 兜底，
-                // 另一请求已插入 official 记录，忽略本次（participants 由对方更新）。
-            }
+        if (findRegistration(contestId, userId, false) == null) {
+            contestRegistrationMapper.joinOfficial(contestId, userId);
+            return toView(contestId, userId, false, false);
         }
         return toView(contest, userId, false, false);
     }
@@ -741,7 +739,6 @@ public class ContestService {
             if (origin.getOriginProblemId() != null) {
                 cloned.setOriginProblemId(origin.getOriginProblemId());
             }
-            cloned.setId(allocateProblemId());
             problemMapper.insert(cloned);
             ContextProblemEntity next = new ContextProblemEntity();
             next.setId(newContextProblemId());
@@ -776,7 +773,6 @@ public class ContestService {
         String label = normalizeLabel(str(body, "label", nextContestLabel(contestId)));
         ensureLabelAvailable(contestId, label, null);
         ProblemEntity cloned = cloneProblemForContest(source, userId, contestId);
-        cloned.setId(allocateProblemId());
         problemMapper.insert(cloned);
         ContextProblemEntity ref = new ContextProblemEntity();
         ref.setId(newContextProblemId());
@@ -818,19 +814,8 @@ public class ContestService {
         problem.setTagIds(List.of());
         problem.setSource(str(body, "source", "比赛内创建"));
         problem.setPracticeMode(contestPracticeMode(contest));
-        problem.setStatement(str(body, "statement", ""));
-        problem.setInputDescription(str(body, "inputDescription", ""));
-        problem.setOutputDescription(str(body, "outputDescription", ""));
-        problem.setSampleInput(str(body, "sampleInput", ""));
-        problem.setSampleOutput(str(body, "sampleOutput", ""));
-        problem.setSamples(List.of());
-        problem.setConstraints(str(body, "constraints", ""));
-        problem.setTimeLimitMs(intOrDefault(body.get("timeLimitMs"), 1000));
-        problem.setMemoryLimitMb(intOrDefault(body.get("memoryLimitMb"), 256));
-        problem.setTestcaseVersion(1);
-        problem.setJudgeConfig(new HashMap<>());
-        problem.setId(allocateProblemId());
-        problemMapper.insert(problem);
+        problem.setDisplayIndex(label);
+        problemWriter.getObject().insertWithContent(problem, userId, canManageAll, body);
 
         ContextProblemEntity ref = new ContextProblemEntity();
         ref.setId(newContextProblemId());
@@ -845,11 +830,14 @@ public class ContestService {
         ref.setSnapshotTestcaseVersion(problem.getTestcaseVersion());
         ref.setCreatedBy(userId);
         contextProblemMapper.insert(ref);
-        return toView(contestId, userId, canManageAll, true);
+        ContestView saved = toView(contestId, userId, canManageAll, true);
+        saved.setCreatedProblemId("P" + problem.getId());
+        return saved;
     }
 
     @Transactional
-    public ContestView updateContestProblem(Long userId, boolean canManageAll, String contestId, Integer problemId, Map<String, Object> patch) {
+    public ContestView updateContestProblem(AuthPrincipal me, boolean canManageAll, String contestId, Integer problemId, Map<String, Object> patch) {
+        Long userId = me.userId();
         ContestEntity contest = mustContest(contestId);
         ensureManage(userId, canManageAll, contest);
         ContextProblemEntity ref = mustContestProblem(contestId, problemId);
@@ -864,7 +852,11 @@ public class ContestService {
         }
         if (patch.containsKey("released")) ref.setReleased(bool(patch.get("released"), Boolean.TRUE.equals(ref.getReleased())));
         if (patch.containsKey("weight")) ref.setWeight(intOrDefault(patch.get("weight"), ref.getWeight() == null ? defaultWeight(contest) : ref.getWeight()));
-        contextProblemMapper.updateById(ref);
+        if (patch.containsKey("content")) {
+            problemWriter.getObject().updateContextContent(me, "contest", contestId, problemId,
+                    patch.get("content"), patch.containsKey("label") ? ref.getLabel() : null);
+        }
+        contextProblemMapper.updateMetadata(ref, patch);
         return toView(contestId, userId, canManageAll, true);
     }
 
@@ -879,7 +871,7 @@ public class ContestService {
                 && "context".equals(problem.getKind())
                 && "contest".equals(problem.getSourceContextType())
                 && contestId.equals(problem.getSourceContextId())) {
-            problemMapper.deleteById(problemId);
+            problemWriter.getObject().deleteWithTestcase(problemId);
         }
         return toView(contestId, userId, canManageAll, true);
     }
@@ -1114,13 +1106,6 @@ public class ContestService {
                 .eq(ContestRegistrationEntity::getVirtual, virtual));
     }
 
-    private int countOfficialParticipants(String contestId) {
-        Long count = contestRegistrationMapper.selectCount(Wrappers.lambdaQuery(ContestRegistrationEntity.class)
-                .eq(ContestRegistrationEntity::getContestId, contestId)
-                .eq(ContestRegistrationEntity::getVirtual, false));
-        return count == null ? 0 : count.intValue();
-    }
-
     public boolean isParticipant(Long userId, ContestEntity contest) {
         if (userId == null || contest == null) return false;
         if (Objects.equals(contest.getCreatorId(), userId)) return true;
@@ -1342,11 +1327,7 @@ public class ContestService {
             List<String> issues = new ArrayList<>();
             if (p == null) issues.add("题目不存在");
             else {
-                if (blank(p.getTitle())) issues.add("缺少标题");
-                if (blank(p.getStatement())) issues.add("缺少题面");
-                if (blank(p.getTestcaseId())) issues.add("未绑定测试数据");
-                if (p.getTimeLimitMs() == null || p.getTimeLimitMs() <= 0) issues.add("时间限制无效");
-                if (p.getMemoryLimitMb() == null || p.getMemoryLimitMb() <= 0) issues.add("内存限制无效");
+                issues.addAll(publicationIssues(p));
             }
             if (Boolean.TRUE.equals(ref.getReleased())) released += 1;
             Map<String, Object> row = new LinkedHashMap<>();
@@ -1394,6 +1375,9 @@ public class ContestService {
 
 
     private void ensureLabelAvailable(String contestId, String label, Integer ignoreProblemId) {
+        if (label == null || label.isBlank() || label.codePointCount(0, label.length()) > 16) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "题号长度应为 1 到 16 个字符");
+        }
         List<ContextProblemEntity> rows = contextProblemMapper.selectList(Wrappers.lambdaQuery(ContextProblemEntity.class)
                 .eq(ContextProblemEntity::getContextType, "contest")
                 .eq(ContextProblemEntity::getContextId, contestId)
@@ -1623,16 +1607,6 @@ public class ContestService {
         contestMapper.updateById(contest);
     }
 
-    private Integer allocateProblemId() {
-        // P1-9: 原 MAX(id)+1 并发下两个请求算出同一 id → 撞主键 500。
-        // 改 DB 序列 nextval（problems_id_seq 存在，GENERATED BY DEFAULT 显式插 id 兼容），并发唯一。
-        Integer next = jdbcTemplate.queryForObject(
-                "SELECT GREATEST(nextval('problems_id_seq'), 1001)",
-                Integer.class);
-        return next == null ? 1001 : next;
-    }
-
-
     
 
     private List<ContestEntity> filterVisibleContests(List<ContestEntity> entities, Long userId, boolean canManageAll) {
@@ -1766,11 +1740,21 @@ public class ContestService {
                 : contest.getEndAt();
         contest.setEndAt(parseTime(payload.get("endAt"), defaultEnd));
         // v2 移除 requireRegistration/registrationOpenAt/allowLateJoin (DB 列已 drop)
-        contest.setAllowVirtual(bool(payload, "allowVirtual", true));
-        contest.setRated(bool(payload, "rated", false));
+        if (creating || payload.containsKey("allowVirtual")) contest.setAllowVirtual(bool(payload, "allowVirtual", true));
+        if (creating || payload.containsKey("rated")) contest.setRated(bool(payload, "rated", false));
 
         if (payload.get("competitive") instanceof Map<?, ?> competitive) {
-            Map<String, Object> cfg = copyMap(competitive);
+            Map<String, Object> cfg = new LinkedHashMap<>();
+            if (!creating && contest.getCompetitiveConfig() != null) cfg.putAll(contest.getCompetitiveConfig());
+            for (var entry : copyMap(competitive).entrySet()) {
+                if (entry.getValue() instanceof Map<?, ?> patch && cfg.get(entry.getKey()) instanceof Map<?, ?> old) {
+                    var merged = new LinkedHashMap<>(copyMap(old));
+                    merged.putAll(copyMap(patch));
+                    cfg.put(entry.getKey(), merged);
+                } else if (!"freeze".equals(entry.getKey()) || entry.getValue() instanceof Map<?, ?>) {
+                    cfg.put(entry.getKey(), entry.getValue());
+                }
+            }
             // active 只能由封榜/解封接口修改；通用配置保存不得制造无 freeze_at 的封榜状态。
             if (cfg.get("freeze") instanceof Map<?, ?> freezeRaw) {
                 Map<String, Object> freeze = new LinkedHashMap<>();
@@ -1812,8 +1796,8 @@ public class ContestService {
         } else if (creating || contest.getCompetitiveConfig() == null) {
             contest.setCompetitiveConfig(defaultCompetitiveConfig());
         }
-        if (payload.containsKey("examMode")) {
-            boolean requestedExamMode = Boolean.parseBoolean(String.valueOf(payload.get("examMode")));
+        if (payload.containsKey("examMode") || Boolean.TRUE.equals(contest.getExamMode())) {
+            boolean requestedExamMode = bool(payload, "examMode", Boolean.TRUE.equals(contest.getExamMode()));
             boolean currentExamMode = Boolean.TRUE.equals(contest.getExamMode());
             if (!creating && requestedExamMode != currentExamMode && !"waiting".equals(ContestAccess.derivePhase(contest))) {
                 throw new ApiException(ErrorCode.CONFLICT, "考试模式仅可在比赛开始前调整");

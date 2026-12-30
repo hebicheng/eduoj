@@ -72,6 +72,11 @@ public class ProblemController {
                                           @PathVariable("id") String idRaw,
                                           @RequestBody Map<String, Object> body) {
         int id = ProblemIds.require(idRaw);
+        // A queued save must never follow a login change into another account.
+        if (body.containsKey("expectedUserId") && (me == null
+                || !String.valueOf(me.userId()).equals(body.get("expectedUserId")))) {
+            throw ApiException.forbidden("登录用户已变更，请重新打开题目");
+        }
         if (me != null) {
             String contextType = body.get("contextType") instanceof String s && !s.isBlank() ? s : "public";
             String contextId = body.get("contextId") instanceof String s ? s : null;

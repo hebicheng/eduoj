@@ -1,3 +1,4 @@
+import { AppLink } from '../../../shared/ui/AppLink';
 import { Award, MessageSquare, Pencil, Share2, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import type { Solution, User } from '../../../shared/types';
@@ -15,13 +16,15 @@ export function SolutionPanel(props: {
   isCreator: boolean;
   solution: Solution | null;
   loading: boolean;
+  failed: boolean;
+  onRetry: () => void;
   onSaveSolution: (contentMarkdown: string, language?: string) => Promise<void>;
   onDeleteSolution: () => Promise<void>;
   onInsertTemplate: () => void;
   onGoDiscussion: () => void;
   toast: ToastFn;
 }) {
-  const { problemHref, problemNo, user, isAdmin, isCreator, solution, loading, onSaveSolution, onDeleteSolution, onInsertTemplate, onGoDiscussion, toast } = props;
+  const { problemHref, problemNo, user, isAdmin, isCreator, solution, loading, failed, onRetry, onSaveSolution, onDeleteSolution, onInsertTemplate, onGoDiscussion, toast } = props;
   const canEdit = isAdmin || isCreator;
 
   const [editing, setEditing] = useState(false);
@@ -81,7 +84,9 @@ export function SolutionPanel(props: {
         <span className="official-chip"><Award width={12} height={12} />官方精选</span>
       </div>
 
-      {loading ? (
+      {failed ? (
+        <p role="alert">题解加载失败 <Button onClick={onRetry}>重试</Button></p>
+      ) : loading ? (
         <div className="lc-card solution-card"><p className="muted t-sm">加载中…</p></div>
       ) : solution && !editing ? (
         <article id={`solution-${solution.id}`} className="lc-card solution-card">
@@ -89,7 +94,7 @@ export function SolutionPanel(props: {
             <Avatar name={solution.authorName} avatarText={solution.authorAvatarText} avatarUrl={solution.authorAvatarUrl} size="sm" />
             <div>
               {profileHref(solution.authorId) ? (
-                <a className="lc-author-name" href={profileHref(solution.authorId)!}>{solution.authorName}</a>
+                <AppLink className="lc-author-name" href={profileHref(solution.authorId)!}>{solution.authorName}</AppLink>
               ) : <b>{solution.authorName}</b>}
               <small>{solution.language ? `参考语言: ${solution.language}` : '官方题解 · 复杂度分析'}</small>
             </div>

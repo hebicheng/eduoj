@@ -15,6 +15,7 @@ public interface UserStatsMapper {
             FROM submissions
             WHERE user_id = #{userId}
               AND COALESCE(rejudge_run_kind, 'submit') = 'submit'
+              AND contest_run_kind IS DISTINCT FROM 'admin_test'
             """)
     Integer countFormalSubmissions(@Param("userId") Long userId);
 
@@ -25,6 +26,7 @@ public interface UserStatsMapper {
               AND verdict = 'AC'
               AND judge_status = 'finished'
               AND COALESCE(rejudge_run_kind, 'submit') = 'submit'
+              AND contest_run_kind IS DISTINCT FROM 'admin_test'
             """)
     Integer countAcceptedFormalSubmissions(@Param("userId") Long userId);
 
@@ -33,6 +35,7 @@ public interface UserStatsMapper {
             FROM submissions
             WHERE user_id = #{userId}
               AND COALESCE(rejudge_run_kind, 'submit') = 'submit'
+              AND contest_run_kind IS DISTINCT FROM 'admin_test'
               AND submitted_at >= date_trunc('month', now())
             """)
     Integer countCurrentMonthFormalSubmissions(@Param("userId") Long userId);
@@ -42,8 +45,9 @@ public interface UserStatsMapper {
             FROM submissions
             WHERE user_id = #{userId}
               AND context_type = 'contest'
-              AND context_id IS NOT NULL
+              AND EXISTS (SELECT 1 FROM contests c WHERE c.id = submissions.context_id AND c.origin IS NULL)
               AND COALESCE(rejudge_run_kind, 'submit') = 'submit'
+              AND contest_run_kind IS DISTINCT FROM 'admin_test'
             """)
     Integer countJoinedContests(@Param("userId") Long userId);
 
@@ -54,6 +58,7 @@ public interface UserStatsMapper {
               AND context_type = 'public'
               AND judge_status = 'finished'
               AND COALESCE(rejudge_run_kind, 'submit') = 'submit'
+              AND contest_run_kind IS DISTINCT FROM 'admin_test'
             """)
     Integer countPublicTriedProblems(@Param("userId") Long userId);
 
@@ -65,6 +70,7 @@ public interface UserStatsMapper {
               AND judge_status = 'finished'
               AND verdict = 'AC'
               AND COALESCE(rejudge_run_kind, 'submit') = 'submit'
+              AND contest_run_kind IS DISTINCT FROM 'admin_test'
             """)
     Integer countPublicSolvedProblems(@Param("userId") Long userId);
 
@@ -80,6 +86,7 @@ public interface UserStatsMapper {
                   AND judge_status = 'finished'
                   AND verdict = 'AC'
                   AND COALESCE(rejudge_run_kind, 'submit') = 'submit'
+                  AND contest_run_kind IS DISTINCT FROM 'admin_test'
             ) solved ON solved.problem_id = p.id
             GROUP BY p.difficulty
             """)
@@ -91,6 +98,7 @@ public interface UserStatsMapper {
             FROM submissions
             WHERE user_id = #{userId}
               AND COALESCE(rejudge_run_kind, 'submit') = 'submit'
+              AND contest_run_kind IS DISTINCT FROM 'admin_test'
             GROUP BY DATE(submitted_at)
             ORDER BY DATE(submitted_at) ASC
             """)
@@ -100,7 +108,8 @@ public interface UserStatsMapper {
             WITH public_problems AS (
                 SELECT id, tag_ids
                 FROM problems
-                WHERE visibility = 'public'
+                WHERE kind = 'asset'
+                  AND (asset_scope = 'public' OR (asset_scope IS NULL AND visibility = 'public'))
                   AND status = 'published'
             ),
             solved AS (
@@ -110,6 +119,7 @@ public interface UserStatsMapper {
                   AND judge_status = 'finished'
                   AND verdict = 'AC'
                   AND COALESCE(rejudge_run_kind, 'submit') = 'submit'
+                  AND contest_run_kind IS DISTINCT FROM 'admin_test'
             ),
             tag_links AS (
                 SELECT p.id   AS "problem_id",
@@ -146,6 +156,7 @@ public interface UserStatsMapper {
             WHERE user_id = #{userId}
               AND context_type = 'public'
               AND COALESCE(rejudge_run_kind, 'submit') = 'submit'
+              AND contest_run_kind IS DISTINCT FROM 'admin_test'
             """)
     Integer countPublicSubmissions(@Param("userId") Long userId);
 
@@ -157,6 +168,7 @@ public interface UserStatsMapper {
               AND verdict = 'AC'
               AND judge_status = 'finished'
               AND COALESCE(rejudge_run_kind, 'submit') = 'submit'
+              AND contest_run_kind IS DISTINCT FROM 'admin_test'
             """)
     Integer countPublicAcceptedSubmissions(@Param("userId") Long userId);
 
@@ -166,6 +178,7 @@ public interface UserStatsMapper {
             WHERE user_id = #{userId}
               AND context_type = 'public'
               AND COALESCE(rejudge_run_kind, 'submit') = 'submit'
+              AND contest_run_kind IS DISTINCT FROM 'admin_test'
               AND submitted_at >= date_trunc('month', now())
             """)
     Integer countCurrentMonthPublicSubmissions(@Param("userId") Long userId);
@@ -174,7 +187,8 @@ public interface UserStatsMapper {
             WITH public_problems AS (
                 SELECT id, tag_ids
                 FROM problems
-                WHERE visibility = 'public'
+                WHERE kind = 'asset'
+                  AND (asset_scope = 'public' OR (asset_scope IS NULL AND visibility = 'public'))
                   AND status = 'published'
             ),
             solved AS (
@@ -185,6 +199,7 @@ public interface UserStatsMapper {
                   AND judge_status = 'finished'
                   AND verdict = 'AC'
                   AND COALESCE(rejudge_run_kind, 'submit') = 'submit'
+                  AND contest_run_kind IS DISTINCT FROM 'admin_test'
             ),
             tag_links AS (
                 SELECT p.id   AS "problem_id",
