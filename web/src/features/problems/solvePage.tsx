@@ -1,5 +1,6 @@
 import { useSubmissionDetail } from '../../shared/hooks/useSubmissionDetail';
 import { Skeleton } from '../../shared/ui/Skeleton';
+import { PageLoading } from '../../shared/ui/PageLoading';
 import { AppLink } from '../../shared/ui/AppLink';
 /**
  * ProblemSolvePage —— 单题解答入口（组装层）。
@@ -918,7 +919,7 @@ export function ProblemSolvePage({
       </div>
     );
   }
-  if (!problem) return <Skeleton layout="solve" label="正在加载题目" />;
+  if (!problem) return <PageLoading label="正在加载题目" />;
 
   // ── 函数题语言过滤 ──
   const isFunction = problem.type === 'function';

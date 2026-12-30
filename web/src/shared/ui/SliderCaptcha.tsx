@@ -34,16 +34,20 @@ const SCRIPTS = [
 const CSS_HREFS = [appBase + '/captcha/css/verify.css', appBase + '/captcha/css/captcha-theme.css'];
 
 function loadLink(href: string): Promise<void> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const key = 'capcss-' + CSS_HREFS.indexOf(href);
-    if (document.querySelector(`link[data-captcha-css="${key}"]`)) return resolve();
+    const existing = document.querySelector<HTMLLinkElement>('[data-captcha-css="' + key + '"]');
+    // Chromium 收到 403 后仍可能保留一个空样式表。两份样式均为同源。
+    if (existing?.sheet?.cssRules.length) return resolve();
     const el = document.createElement('link');
     el.rel = 'stylesheet';
     el.href = href;
     el.dataset.captchaCss = key;
-    el.onload = () => resolve();
-    el.onerror = () => resolve(); // 样式缺失不阻断功能
-    document.head.appendChild(el);
+    el.onload = () => el.sheet?.cssRules.length ? resolve() : reject(new Error('验证码样式为空: ' + href));
+    el.onerror = () => reject(new Error('加载滑动验证码样式失败: ' + href));
+    // 首屏样式请求失败时原位替换，保持主题覆盖顺序。
+    if (existing) existing.replaceWith(el);
+    else document.head.appendChild(el);
   });
 }
 
@@ -54,7 +58,10 @@ function loadScript(src: string): Promise<void> {
     el.src = src;
     el.dataset.captchaSrc = src;
     el.onload = () => resolve();
-    el.onerror = () => reject(new Error('加载滑动验证码脚本失败: ' + src));
+    el.onerror = () => {
+      el.remove();
+      reject(new Error('加载滑动验证码脚本失败: ' + src));
+    };
     document.head.appendChild(el);
   });
 }
@@ -62,12 +69,13 @@ function loadScript(src: string): Promise<void> {
 let bundlePromise: Promise<void> | null = null;
 function ensureBundle(): Promise<void> {
   if (!bundlePromise) {
-    bundlePromise = CSS_HREFS.reduce(
-      (p, href) => p.then(() => loadLink(href)),
-      Promise.resolve(),
-    ).then(() =>
-      SCRIPTS.reduce((p, src) => p.then(() => loadScript(src)), Promise.resolve()),
-    );
+    bundlePromise = (async () => {
+      for (const href of CSS_HREFS) await loadLink(href);
+      for (const src of SCRIPTS) await loadScript(src);
+    })().catch(error => {
+      bundlePromise = null;
+      throw error;
+    });
   }
   return bundlePromise;
 }
@@ -91,6 +99,8 @@ export function SliderCaptcha({ onSuccess, resetKey, className }: SliderCaptchaP
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const [open, setOpen] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [verified, setVerified] = useState(false);
 
   // resetKey 变化时作废已验证状态并关闭弹框
@@ -103,7 +113,9 @@ export function SliderCaptcha({ onSuccess, resetKey, className }: SliderCaptchaP
   // 弹框打开后懒初始化库（此时容器已有真实宽度，resetSize 才能算对尺寸）
   useEffect(() => {
     if (!open) return;
+    setFailed(false);
     let cancelled = false;
+    const fail = () => { if (!cancelled) setFailed(true); };
     ensureBundle()
       .then(() => {
         if (cancelled || !libRef.current) return;
@@ -113,9 +125,9 @@ export function SliderCaptcha({ onSuccess, resetKey, className }: SliderCaptchaP
             (sel: HTMLElement): { slideVerify?: (o: unknown) => void };
           };
         }).jQuery;
-        if (!jq || typeof jq !== 'function' || !jq.fn || !jq.fn.slideVerify) return;
+        if (typeof jq !== 'function' || !jq.fn?.slideVerify) return fail();
         const el = jq(libRef.current);
-        if (!el.slideVerify) return;
+        if (!el.slideVerify) return fail();
         // 清空旧 DOM，避免重复初始化叠加
         libRef.current.innerHTML = '';
         el.slideVerify({
@@ -129,7 +141,9 @@ export function SliderCaptcha({ onSuccess, resetKey, className }: SliderCaptchaP
                       //   任何额外的 margin-top/padding 都会破坏对齐。间距只能由 vSpace 控制。
           barSize: { width: '310px', height: '40px' }, // 缩小滑动条（不动 blockSize，避免与后端拼图错位）
           beforeCheck: () => !verifiedRef.current,
+          onLoadError: fail,
           success: (params: { captchaVerification: string }) => {
+            if (cancelled) return;
             verifiedRef.current = true;
             setVerified(true);
             onSuccessRef.current(params.captchaVerification);
@@ -139,13 +153,11 @@ export function SliderCaptcha({ onSuccess, resetKey, className }: SliderCaptchaP
           },
         });
       })
-      .catch(() => {
-        /* 资源加载失败静默：弹框内不渲染，由调用方决定提示 */
-      });
+      .catch(fail);
     return () => {
       cancelled = true;
     };
-  }, [open]);
+  }, [open, attempt]);
 
   return (
     <>
@@ -196,7 +208,13 @@ export function SliderCaptcha({ onSuccess, resetKey, className }: SliderCaptchaP
             </div>
             <div className="cap-body">
               {/* 库以 fixed 模式把拼图+滑块渲染进此容器 */}
-              <div ref={libRef} className="cap-lib" />
+              {failed && (
+                <div role="alert" className="flex col gap-12">
+                  <span>验证码加载失败，请检查网络后重试。</span>
+                  <button type="button" className="btn btn-primary" onClick={() => setAttempt(n => n + 1)}>重新加载</button>
+                </div>
+              )}
+              <div key={attempt} ref={libRef} className="cap-lib" hidden={failed} />
             </div>
           </div>
         </div>

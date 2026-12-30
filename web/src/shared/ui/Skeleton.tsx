@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 import './Skeleton.css';
 
-export type SkeletonLayout = 'page' | 'table' | 'list' | 'cards' | 'detail' | 'form' | 'code' | 'text' | 'solve' | 'dashboard' | 'metrics' | 'submission';
+export type SkeletonLayout = 'table' | 'list' | 'cards' | 'detail' | 'form' | 'code' | 'text' | 'dashboard' | 'metrics' | 'submission';
 
 export function SkeletonBar({ width = '100%', height }: Pick<CSSProperties, 'width' | 'height'>) {
   return <span className="sk-bar" aria-hidden="true" style={{ width, height }} />;
@@ -42,8 +42,6 @@ function Shape({ layout, rows }: { layout: SkeletonLayout; rows?: number }) {
       ))}</div>;
     case 'code': return <Lines code rows={rows ?? 7} />;
     case 'text': return <Lines rows={rows ?? 3} />;
-    case 'solve':
-      return <div className="sk-solve"><div><Shape layout="detail" /></div><Shape layout="code" rows={14} /></div>;
     case 'metrics':
       return <div className="sk-metrics">{repeat(4).map(i => <SkeletonBar key={i} height={72} />)}</div>;
     case 'submission':
@@ -56,9 +54,6 @@ function Shape({ layout, rows }: { layout: SkeletonLayout; rows?: number }) {
     case 'detail':
       return <><SkeletonBar height={26} width="55%" /><SkeletonBar width="35%" />
         <SkeletonBar height={44} /><Lines rows={rows ?? 5} /><SkeletonBar height={84} /></>;
-    case 'page':
-      return <><SkeletonBar height={26} width="32%" /><SkeletonBar width="48%" />
-        <div className="sk-card"><Shape layout="table" rows={rows} /></div></>;
   }
 }
 

@@ -1,9 +1,9 @@
-.skeleton, .sk-solve > div:first-child {
+.skeleton {
+  width: 100%; padding: 16px; pointer-events: none;
   display: grid; gap: 16px; align-content: start; min-width: 0;
   grid-template-columns: minmax(0, 1fr);
 }
-.skeleton { width: 100%; padding: 16px; pointer-events: none; }
-.skeleton-page, .skeleton-dashboard, .skeleton-form, .skeleton-detail { padding: clamp(16px, 3vw, 30px); }
+.skeleton-dashboard, .skeleton-form, .skeleton-detail { padding: clamp(16px, 3vw, 30px); }
 .skeleton-cards, .skeleton-text, .skeleton-table { padding: 0; }
 .sk-bar {
   display: inline-block; height: 12px; max-width: 100%; border-radius: 6px; vertical-align: middle;
@@ -29,7 +29,7 @@
 .sk-card { border: 1px solid var(--border); border-radius: 14px; overflow: hidden; background: var(--panel); }
 .sk-card > .sk-bar { border-radius: 0; }
 .sk-card .sk-lines { padding: 18px; }
-.sk-metrics, .sk-solve, .sk-cards { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sk-metrics, .sk-cards { display: grid; gap: 16px; }
 .sk-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .sk-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 258px), 1fr)); }
 @media (max-width: 680px) {
@@ -37,8 +37,6 @@
   .sk-list .sk-row { grid-template-columns: 32px 1fr 16%; }
   .sk-row > :nth-child(n+4) { display: none; }
   .sk-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .sk-solve { grid-template-columns: minmax(0, 1fr); }
-  .sk-solve > .sk-code { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sk-bar, .brand-skeleton, .sub-skel-cell { animation: none !important; }

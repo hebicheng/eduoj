@@ -10,6 +10,10 @@ flock -n 9 || { echo 'Another deployment is running' >&2; exit 1; }
 if docker compose version >/dev/null 2>&1; then compose=(docker compose); else compose=(docker-compose); fi
 cd deploy/new
 run=$base/runtime
+if [[ ${1:-0} == web && ( ! -e $run/ready || -e ../../SEED ) ]]; then
+  echo 'Web-only deployment requires an initialized site and no seed' >&2
+  exit 2
+fi
 if [[ ! -d $run ]]; then
   # Refuse to regenerate credentials over an existing volume.
   if docker volume inspect eduojnew_pg >/dev/null 2>&1; then echo 'Existing DB needs original runtime directory' >&2; exit 1; fi
@@ -47,6 +51,38 @@ container_exec() {
 }
 sql() { container_exec db psql -X -qAt -v ON_ERROR_STOP=1 -U eduoj -d eduoj "$@"; }
 dc config -q
+check_web() {
+  local url=http://127.0.0.1:18190/new asset type expected
+  curl -fsS "$url/login" | grep -q '/new/assets/' || return 1
+  for asset in favicon.svg captcha/css/{verify,captcha-theme}.css captcha/js/{jquery.min,crypto-js,ase,verify}.js; do
+    case $asset in
+      *.css) expected='^text/css$' ;;
+      *.js) expected='^(application|text)/javascript$' ;;
+      *.svg) expected='^image/svg[+]xml$' ;;
+    esac
+    type=$(curl -fsS --max-time 5 -o /dev/null -w '%{http_code} %{content_type}' "$url/$asset") || { echo "Failed to fetch $asset" >&2; return 1; }
+    type=${type%%;*}
+    if [[ $type != '200 '* || ! ${type#200 } =~ $expected ]]; then
+      echo "Unexpected response for $asset: $type" >&2; return 1
+    fi
+  done
+}
+publish_web() {
+  local attempt
+  dc up -d --no-deps web
+  for attempt in {1..8}; do
+    if curl -fs --max-time 3 -o /dev/null http://127.0.0.1:18190/new/login; then break; fi
+    sleep 1
+  done
+  check_web
+}
+if [[ ${1:-0} == web ]]; then
+  dc build web
+  publish_web
+  ln -sfn "$release" "$base/current"
+  dc ps web
+  exit 0
+fi
 if [[ -s ../../SEED ]]; then
   digest=$(cat ../../SEED)
   [[ $digest =~ ^[0-9a-f]{64}$ ]] || exit 2
@@ -90,9 +126,8 @@ SQL
   touch runtime/ready
 fi
 sql </dev/null -c 'select count(*),count(testcase_id) from problems; select count(*),sum(case_count) from problem_testcase;'
-dc up -d --no-deps web
+publish_web
 wait_for curl -fsS http://127.0.0.1:18190/new/api/system/public
-curl -fsS http://127.0.0.1:18190/new/problems | grep -q '/new/assets/'
 ln -sfn "$release" "$base/current"
 if [[ ${1:-0} == 1 ]]; then bash edge.sh; fi
 dc ps

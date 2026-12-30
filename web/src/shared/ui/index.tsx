@@ -1,4 +1,5 @@
 import { Skeleton } from './Skeleton';
+import { PageLoading } from './PageLoading';
 import { AppLink } from './AppLink';
 import {
   AlertTriangle,
@@ -41,11 +42,11 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react';
+import type { ButtonHTMLAttributes, MouseEvent, ReactNode } from 'react';
 import type { Capability, NavItem, Role, Toast, User } from '../types';
 import { hasCapability } from '../auth';
-import { navigate } from '../lib/router';
+import { currentAppRoute, navigate } from '../lib/router';
 import { fitBrandFontSize, splitBrand } from '../lib/siteBrand';
 import { useSiteInfo } from '../lib/useSiteInfo';
 import { displayName } from '../lib/userIdentity';
@@ -393,7 +394,11 @@ const activitySuperNav: NavItem[] = [
   { label: '报名管理', path: '/super/activities', icon: CalendarCheck, capability: 'activity.manage.own' },
 ];
 
-function NavGroup({ label, items, user, route, allowAnonymous = false, roles }: { label: string; items: NavItem[]; user: User; route: string; allowAnonymous?: boolean; roles?: Role[] }) {
+type MenuClick = (event: MouseEvent<HTMLAnchorElement>, path: string) => void;
+
+function NavGroup({ label, items, user, route, allowAnonymous = false, roles, onNavigate }: {
+  label: string; items: NavItem[]; user: User; route: string; allowAnonymous?: boolean; roles?: Role[]; onNavigate: MenuClick;
+}) {
   // 角色门槛：组内项先按"用户是否持任一指定角色"过滤（如「出题管理」仅 admin/super），再按能力过滤。
   const visible = items.filter((item) =>
     (allowAnonymous || hasCapability(user, item.capability)) &&
@@ -414,7 +419,8 @@ function NavGroup({ label, items, user, route, allowAnonymous = false, roles }: 
         const Icon = item.icon;
         const active = item.path === longestMatch;
         return (
-          <AppLink key={item.path} className={`nav-item ${active ? 'active' : ''}`} href={item.path}>
+          <AppLink key={item.path} className={`nav-item ${active ? 'active' : ''}`} href={item.path}
+            onClick={event => onNavigate(event, item.path)}>
             <Icon />
             {item.label}
             {item.badge ? <span className="tag-num">{item.badge}</span> : null}
@@ -468,6 +474,26 @@ export function AppShell({
   const [annDetail, setAnnDetail] = useState<AnnouncementListItem | null>(null);
   // 移动端侧栏抽屉开关
   const [navOpen, setNavOpen] = useState(false);
+  const [switching, startSwitch] = useTransition();
+  const menuTarget = useRef<string | null>(null);
+  const navigateMenu: MenuClick = (event, path) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    startSwitch(() => {
+      navigate(path);
+      if (currentAppRoute() === path) menuTarget.current = path;
+    });
+  };
+  // 旧页面仍可见时保持滚动位置，目标页面挂载后再回到顶部。
+  useLayoutEffect(() => {
+    if (menuTarget.current === route) window.scrollTo(0, 0);
+    menuTarget.current = null;
+  }, [route]);
+  const navProps = {
+    onNavigate: navigateMenu,
+    user: shellUser,
+    route: (switching ? currentAppRoute() : route).split('?')[0],
+  };
   // 站点公开信息：菜单栏站名 / Logo（useSiteInfo 从系统设置读取；保存后经事件即时刷新）
   const siteInfo = useSiteInfo();
   // 移动端抽屉打开时锁定 body 滚动
@@ -592,15 +618,7 @@ export function AppShell({
     <div className={`app${fullscreen ? ' app-fullscreen' : ''}${navOpen ? ' nav-open' : ''}`}>
       {fullscreen ? null : (
         <aside className="sidebar" onClick={() => setNavOpen(false)}>
-          <AppLink
-            className="brand"
-            href="/"
-            onClick={(e) => {
-              e.preventDefault();
-              setNavOpen(false);
-              navigate('/');
-            }}
-          >
+          <AppLink className="brand" href="/" onClick={event => navigateMenu(event, '/')}>
             <span className="mark">{siteInfo?.logoUrl ? <img src={siteInfo.logoUrl} alt="logo" /> : <Braces />}</span>
             {siteInfo === undefined ? <span className="brand-skeleton" aria-hidden /> : (
               <span className="name" ref={brandNameRef} style={{ fontSize: brandSize }}>
@@ -609,11 +627,11 @@ export function AppShell({
             )}
           </AppLink>
           <div className="nav-scroll">
-            <NavGroup label="学习" items={user ? studentNav : anonymousStudentNav} user={shellUser} route={route} allowAnonymous={!user} />
-            {user ? <NavGroup label="活动管理" items={activitySuperNav} user={shellUser} route={route} roles={['admin', 'super']} /> : null}
-            {user ? <NavGroup label="教师" items={teacherNav} user={shellUser} route={route} /> : null}
-            {user ? <NavGroup label="出题管理" items={adminNav} user={shellUser} route={route} roles={['admin', 'super']} /> : null}
-            {user ? <NavGroup label="超级管理员" items={superNav} user={shellUser} route={route} /> : null}
+            <NavGroup {...navProps} label="学习" items={user ? studentNav : anonymousStudentNav} allowAnonymous={!user} />
+            {user ? <NavGroup {...navProps} label="活动管理" items={activitySuperNav} roles={['admin', 'super']} /> : null}
+            {user ? <NavGroup {...navProps} label="教师" items={teacherNav} /> : null}
+            {user ? <NavGroup {...navProps} label="出题管理" items={adminNav} roles={['admin', 'super']} /> : null}
+            {user ? <NavGroup {...navProps} label="超级管理员" items={superNav} /> : null}
           </div>
           <div className="foot">
             <div className="user-mini">
@@ -646,7 +664,10 @@ export function AppShell({
             )}
           </header>
         )}
-        <main className={fullscreen ? 'content content-full' : 'content narrow'}>{children}</main>
+        {switching && <PageLoading bar />}
+        <main className={fullscreen ? 'content content-full' : 'content narrow'} inert={switching} aria-busy={switching}>
+          {children}
+        </main>
       </div>
       <div className="nav-scrim" onClick={() => setNavOpen(false)} aria-hidden="true" />
       <Drawer

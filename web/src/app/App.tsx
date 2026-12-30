@@ -1,4 +1,4 @@
-import { Skeleton } from '../shared/ui/Skeleton';
+import { PageLoading } from '../shared/ui/PageLoading';
 import { appHref } from '../shared/lib/basePath';
 import { AppLink } from '../shared/ui/AppLink';
 import {
@@ -28,7 +28,7 @@ import type { Capability, PublicSiteInfo, Role, Toast, User } from '../shared/ty
 import { parseProblemEditorRoute } from '../features/problems/editorRoutes';
 
 const StudentDashboard = lazyPanel(() => import('../features/dashboard').then(m => m.StudentDashboard));
-const ProblemSolvePage = lazyPanel(() => import('../features/problems/solvePage').then(m => m.ProblemSolvePage), <Skeleton layout="solve" />);
+const ProblemSolvePage = lazyPanel(() => import('../features/problems/solvePage').then(m => m.ProblemSolvePage));
 const TeacherProblemsPage = lazyPanel(() => import('../features/problems/teacherProblemsPage').then(m => m.TeacherProblemsPage));
 const AdminProblemsPage = lazyPanel(() => import('../features/problems/adminProblemsPage').then(m => m.AdminProblemsPage));
 const SuperProblemsPage = lazyPanel(() => import('../features/problems/superProblemsPage').then(m => m.SuperProblemsPage));
@@ -179,7 +179,7 @@ export function App() {
     return () => window.removeEventListener('auth:expired', onAuthExpired);
   }, []);
 
-  if (!authChecked) return <Skeleton layout="page" />;
+  if (!authChecked) return <PageLoading />;
 
   // 维护模式：所有页面（含登录页）非超管一律显示维护公告；超管登录后可在系统设置关闭
   if (site?.maintenance && (!currentUser || !(currentUser.roles ?? []).includes('super'))) {
@@ -306,7 +306,7 @@ export function App() {
         </>
       );
     }
-    return <Skeleton layout="page" />;
+    return <PageLoading label="正在前往登录页" />;
   }
 
   // 2. 课程相关页面(课程详情、作业详情、考试详情)

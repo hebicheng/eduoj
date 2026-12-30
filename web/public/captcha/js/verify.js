@@ -52,14 +52,15 @@
             type: "post",
             contentType: "application/json;charset=UTF-8",
             url: baseUrl + "/captcha/get",
+            timeout: 15000,
             data: JSON.stringify(data),
             cache: false,
             crossDomain: true == !(document.all),
             success: function (res) {
                 resolve(res)
             },
-            fail: function (err) {
-                reject(err)
+            error: function (err) {
+                if (reject) reject(err)
             }
         })
     }
@@ -482,11 +483,13 @@
                 clientUid: localStorage.getItem('slider'),
                 ts: Date.now()
             }, this.options.baseUrl, function (res) {
-                if (res.repCode == "0000") {
+                if (res && res.repCode == "0000" && res.repData && res.repData.originalImageBase64 && res.repData.jigsawImageBase64) {
                     _this.$element.find(".backImg")[0].src = 'data:image/png;base64,' + res.repData.originalImageBase64
                     _this.$element.find(".bock-backImg")[0].src = 'data:image/png;base64,' + res.repData.jigsawImageBase64
                     _this.secretKey = res.repData.secretKey
                     _this.backToken = res.repData.token
+                } else if (_this.options.onLoadError) {
+                    _this.options.onLoadError();
                 } else {
                     _this.$element.find(".backImg")[0].src = 'images/default.jpg'
                     _this.$element.find(".bock-backImg")[0].src = ''
@@ -497,7 +500,7 @@
                         _this.htmlDoms.tips.animate({"bottom": "-35px"});
                     }, 1000);
                 }
-            });
+            }, this.options.onLoadError);
             this.htmlDoms.sub_block.css('left', "0px");
         },
     };

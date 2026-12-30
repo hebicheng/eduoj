@@ -1,0 +1,46 @@
+/* 入口 HTML 先于应用样式加载，保留与站点主题一致的默认值。 */
+.page-loading {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 22px;
+  background: var(--bg, #f6f7f9);
+  pointer-events: none;
+}
+
+.page-loading::before {
+  content: '';
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: url('/favicon.svg') center / contain no-repeat;
+  box-shadow: 0 6px 18px rgba(75, 79, 214, .16);
+}
+
+.page-loading::after {
+  content: '';
+  width: 112px;
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--brand, #5a5fe0), #9296ff)
+    center / 38% 100% no-repeat var(--brand-soft-2, #e3e6fd);
+}
+
+/* 站内切换保持导航可用，进度条不占用内容区布局。 */
+.page-loading-bar {
+  inset: 0 0 auto;
+  z-index: 31;
+  display: block;
+  background: none;
+}
+.page-loading-bar::before { display: none; }
+.page-loading-bar::after { display: block; width: 100%; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .page-loading { animation: page-appear 120ms 140ms backwards; }
+  .page-loading::after { animation: page-progress 1.15s ease-in-out infinite alternate; }
+}
+@keyframes page-appear { from { opacity: 0; } }
+@keyframes page-progress { from { background-position: left; } to { background-position: right; } }

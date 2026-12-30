@@ -87,7 +87,7 @@ api = {
     "/api/languages": [],
     "/api/notifications/unread-count": {"count": 0},
 }
-for k in ["courses", "contests", "notifications", "practices", "practice-collections"]:
+for k in ["activities", "courses", "contests", "notifications", "practices", "practice-collections"]:
     api["/api/" + k] = {"items": [], "total": 0, "counts": {}, "unreadCount": 0}
 api["/api/users"]["roleCounts"]["all"] = 1
 api["/api/submissions/summary"] = {
@@ -182,6 +182,117 @@ class Reliability(unittest.TestCase):
     def screenshot(self, name):
         if folder := os.getenv("OJ_SCREENSHOTS"):
             self.p.screenshot(path=Path(folder) / (name + ".png"), animations="disabled")
+
+    def test_captcha_retries_failed_styles_script_and_image(self):
+        p = self.p
+        # Fail the head stylesheet and its first replacement.
+        p.route("**/captcha/css/verify.css", lambda r: r.fulfill(status=403), times=2)
+        p.route("**/captcha/js/verify.js", lambda r: r.fulfill(status=403), times=1)
+        pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        data = {"originalImageBase64": pixel, "jigsawImageBase64": pixel}
+        p.route("**/api/captcha/get", lambda r: r.fulfill(json={"repCode": "0000", "repData": data}))
+        p.route("**/api/captcha/get", lambda r: r.fulfill(status=503), times=1)
+        self.visit("/login", login=False)
+        p.locator(".cap-trigger").click()
+        for target in ["**/captcha/js/verify.js", "**/api/captcha/get", "**/api/captcha/get"]:
+            p.locator(".cap-modal [role=alert]").wait_for()
+            with p.expect_request(target):
+                p.get_by_role("button", name="重新加载").click()
+        p.wait_for_function("document.querySelector('.cap-lib .backImg')?.naturalWidth > 0")
+        self.assertFalse(p.locator(".cap-modal [role=alert]").is_visible())
+        self.assertEqual(p.locator(".cap-lib .verify-move-block").count(), 1)
+        self.assertEqual(p.locator(".cap-trigger.is-success").count(), 0)
+
+    def test_boot_and_session_wait_without_table(self):
+        p = self.p
+        p.set_viewport_size({"width": 1440, "height": 720})
+        p.add_init_script("localStorage.setItem('eduoj_token','test-only')")
+        scripts, session = [], []
+        p.route("**/assets/index-*.js", lambda r: scripts.append(r), times=1)
+        p.route("**/api/auth/me", lambda r: session.append(r))
+        with p.expect_request("**/assets/index-*.js"):
+            p.goto("https://oj.test/", wait_until="commit")
+        wait = p.get_by_role("status", name="正在加载页面")
+        wait.wait_for()
+        self.assertEqual(p.locator(".skeleton, .sidebar").count(), 0)
+        self.assertEqual(wait.bounding_box()["height"], 720)
+        self.screenshot("startup")
+        with p.expect_request("**/api/auth/me"):
+            route(scripts.pop())
+        p.set_viewport_size({"width": 390, "height": 844})
+        p.emulate_media(reduced_motion="reduce")
+        wait.wait_for()
+        self.assertEqual(wait.evaluate(
+            "e => getComputedStyle(e, '::after').animationName"), "none")
+        self.assertEqual(p.locator(".skeleton, .sidebar").count(), 0)
+        self.assertTrue(p.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        self.screenshot("session-mobile")
+        session.pop().fulfill(json={"data": None})
+        p.locator(".pset").wait_for()
+        self.assertEqual(p.locator(".page-loading").count(), 0)
+
+    def test_route_wait_keeps_navigation(self):
+        p = self.p
+        self.visit("/problems", login=False)
+        pending = []
+        p.route("**/assets/*.js", lambda r: pending.append(r), times=1)
+        with p.expect_request("**/assets/*.js"):
+            p.locator(".sidebar").get_by_text("活动报名", exact=True).click()
+        wait = p.locator(".page-loading-bar")
+        wait.wait_for()
+        self.assertLessEqual(wait.bounding_box()["height"], 4)
+        self.assertTrue(p.locator(".topbar").is_visible())
+        self.assertEqual(p.locator(".nav-item.active").inner_text(), "活动报名")
+        self.assertTrue(p.locator(".pset").is_visible())
+        self.assertTrue(p.locator("main").evaluate("el => el.inert"))
+        self.assertEqual(p.locator(".skeleton").count(), 0)
+        p.locator(".sidebar").get_by_text("题库", exact=True).click(trial=True)
+        self.screenshot("route-loading")
+        route(pending.pop())
+        p.get_by_role("heading", name="活动报名").wait_for()
+        self.assertFalse(wait.is_visible())
+        self.assertFalse(p.locator("main").evaluate("el => el.inert"))
+
+    def test_menu_respects_unsaved_edits(self):
+        p = self.p
+        practice = {"id": "42", "title": "原练习", "visibility": "public", "problems": []}
+        p.route("**/api/practices/42", lambda r: r.fulfill(json={"data": practice}))
+        self.visit("/admin/practices/42/edit")
+        title = p.get_by_label("练习名称", exact=True)
+        title.fill("尚未保存的练习")
+        p.locator(".sidebar").get_by_text("题库", exact=True).click()
+        p.get_by_text("有未保存的修改", exact=True).wait_for()
+        p.get_by_role("button", name="取消", exact=True).click()
+        self.assertEqual(urlparse(p.url).path, "/admin/practices/42/edit")
+        self.assertEqual(title.input_value(), "尚未保存的练习")
+        self.assertFalse(p.locator("main").evaluate("el => el.inert"))
+
+    def test_mobile_menu_latest_click_wins(self):
+        p = self.p
+        p.set_viewport_size({"width": 390, "height": 844})
+        self.visit("/problems")
+        pending = []
+        p.route("**/assets/*.js", lambda r: pending.append(r), times=1)
+
+        def choose(name):
+            p.get_by_role("button", name="打开导航菜单").click()
+            p.locator(".sidebar").get_by_text(name, exact=True).click()
+            p.locator(".app.nav-open").wait_for(state="detached")
+
+        with p.expect_request("**/assets/*.js"):
+            choose("活动报名")
+        p.locator(".page-loading-bar").wait_for()
+        self.assertTrue(p.locator(".pset").is_visible())
+        choose("提交中心")
+        p.get_by_role("heading", name="提交中心", exact=True).wait_for()
+        p.locator(".sub-tr").first.wait_for()
+        route(pending.pop())
+        p.wait_for_load_state("networkidle")
+        self.assertEqual(urlparse(p.url).path, "/submissions")
+        self.assertEqual(p.locator(".nav-item.active").inner_text(), "提交中心")
+        self.assertEqual(p.locator(".page-loading").count(), 0)
+        self.assertEqual(calls.count(("GET", "/api/auth/me")), 1)
+        self.assertNotIn(("GET", "/api/activities"), calls)
 
     def test_skeleton_then_error_retry_and_empty(self):
         p = self.p
@@ -354,13 +465,18 @@ class Reliability(unittest.TestCase):
     def test_statement_before_editor(self):
         p = self.p
         pending = []
+        statement = []
         draft = {"language": "python3", "code": "print(12345)"}
         data = dict(solve, myDraft=draft, policy={"canSubmit": True, "usedSubmissions": 0})
-        p.route("**/api/problems/1001/solve*", lambda r: r.fulfill(json={"data": data}))
+        p.route("**/api/problems/1001/solve*", lambda r: statement.append(r))
         p.route("**/assets/monaco-*.js", lambda r: pending.append(r))
         p.add_init_script("localStorage.setItem('eduoj_token','test-only')")
-        with p.expect_request("**/assets/monaco-*.js"):
+        with p.expect_request("**/api/problems/1001/solve*"):
             p.goto("https://oj.test/problems/1001", wait_until="domcontentloaded")
+        p.get_by_role("status", name="正在加载题目").wait_for()
+        self.assertEqual(p.locator(".skeleton").count(), 0)
+        with p.expect_request("**/assets/monaco-*.js"):
+            statement.pop().fulfill(json={"data": data})
         loading = p.locator(".editor [role=status]", has_text="正在加载代码编辑器")
         loading.wait_for()
         p.locator(".desc", has_text="请计算它们的和").wait_for()

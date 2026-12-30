@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
 host=${OJ_HOST:-oj}
-ref= seed= stage=0 edge=0 update=0 export_bank=0
+ref= seed= stage=0 edge=0 update=0 export_bank=0 web_only=0
 while (($#)); do
   case $1 in
     --help|-h)
@@ -13,6 +13,7 @@ Run from the local repository with SSH access to oj.
   scripts/deploy-new.sh                       Build current source (including worktree changes)
   scripts/deploy-new.sh --update              Fetch and deploy origin/main without checkout
   scripts/deploy-new.sh --ref COMMIT          Build the selected local Git revision
+  scripts/deploy-new.sh --web-only --ref HEAD Build and replace only the existing /new/ web service
   scripts/deploy-new.sh --from-ss --edge      Initial deployment with a read-only bank export
   scripts/deploy-new.sh --seed DIR --edge     Initial deployment with a previously verified export
   --stage uploads and verifies only. --edge installs the /new/ host route after smoke tests.
@@ -25,10 +26,14 @@ HELP
     --ref) ref=$2; shift 2 ;;
     --seed) seed=$2; shift 2 ;;
     --stage) stage=1; shift ;;
+    --web-only) web_only=1; shift ;;
     --edge) edge=1; shift ;;
     *) echo 'See scripts/deploy-new.sh --help' >&2; exit 2 ;;
   esac
 done
+if ((web_only)); then
+  [[ -z $seed && $export_bank == 0 && $edge == 0 ]] || { echo '--web-only cannot import data or change edge routes' >&2; exit 2; }
+fi
 [[ $host =~ ^[a-zA-Z0-9_][a-zA-Z0-9@._-]*$ ]] || exit 2
 if ((update)); then
   [[ -z $ref && -z $seed && $export_bank == 0 ]] || exit 2
@@ -77,6 +82,10 @@ if mirror:
 for p in ('deploy/new/remote.sh','web/src/shared/ui/AppLink.tsx','server/eduoj-app/pom.xml','judger/Dockerfile'):
     if not (root/p).is_file(): sys.exit('Incomplete release: '+p)
 PY
+if ((web_only)); then
+  grep -q 'publish_web()' "$work/src/deploy/new/remote.sh" || { echo 'Revision does not support --web-only' >&2; exit 2; }
+  edge=web
+fi
 release=$(date -u +%Y%m%dT%H%M%SZ)-${rev:0:12}-$$
 remote=oj-new/releases/$release
 printf '%s %s\n' "$rev" "${ref:-worktree}" >"$work/src/REVISION"
