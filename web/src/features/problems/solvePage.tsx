@@ -1,6 +1,5 @@
 import { useSubmissionDetail } from '../../shared/hooks/useSubmissionDetail';
 import { Skeleton } from '../../shared/ui/Skeleton';
-import { PageLoading } from '../../shared/ui/PageLoading';
 import { AppLink } from '../../shared/ui/AppLink';
 /**
  * ProblemSolvePage —— 单题解答入口（组装层）。
@@ -919,7 +918,31 @@ export function ProblemSolvePage({
       </div>
     );
   }
-  if (!problem) return <PageLoading label="正在加载题目" />;
+  if (!problem) {
+    // 比赛也可能启用考试模式。策略返回前不提供离场、切题或作答操作。
+    const pendingExam = solveMode === 'exam' || solveMode === 'contest';
+    return (
+      <div className="problem-layout">
+        {pendingExam ? (
+          <nav className="pnav"><span className="pname">正在加载题目…</span></nav>
+        ) : (
+          <ProblemNavBar user={user} problem={null} problemNo="" solveMode={solveMode}
+            contextId={contextId} courseId={courseId} solved={false} envelope={null} />
+        )}
+        <div className="stage" style={{ ['--left-pane' as string]: leftWidth + '%' }}>
+          <section className="pane left">
+            <div className="ptabs"><span className="ptab active"><FileText />题目描述</span></div>
+            <Skeleton layout="detail" label="正在加载题目" />
+          </section>
+          <div aria-hidden="true" />
+          <div className="pane">
+            <div className="ed-top"><Code2 size={16} />作答区</div>
+            <Skeleton layout="code" rows={12} label="正在加载作答区" />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // ── 函数题语言过滤 ──
   const isFunction = problem.type === 'function';

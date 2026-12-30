@@ -231,6 +231,224 @@ class Reliability(unittest.TestCase):
         p.locator(".pset").wait_for()
         self.assertEqual(p.locator(".page-loading").count(), 0)
 
+    def watch_navigation(self):
+        # Detect even a brief appearance of the full-screen fallback after boot.
+        self.p.evaluate("""() => {
+            window.fullPageWaits = 0;
+            new MutationObserver(records => {
+                for (const r of records) for (const node of r.addedNodes) {
+                    if (node.matches?.('.page-loading:not(.page-loading-bar)')) window.fullPageWaits++;
+                }
+            }).observe(document.body, {childList:true, subtree:true});
+        }""")
+
+    def assert_no_reload(self):
+        self.assertEqual(self.p.evaluate("window.fullPageWaits"), 0)
+        self.assertEqual(self.p.locator(".page-loading").count(), 0)
+
+    def test_all_sidebar_pages_keep_shell_with_slow_apis(self):
+        p = self.p
+        self.visit("/problems")
+        self.watch_navigation()
+        pending = []
+        p.route("**/api/**", lambda r: pending.append(r))
+        links = p.locator(".sidebar a.nav-item")
+        paths = links.evaluate_all("els => els.map(e => e.getAttribute('href'))")
+        self.assertIn("/super/system", paths)
+        for path in paths + ["/problems"]:
+            with self.subTest(path=path):
+                p.locator(f'.sidebar a.nav-item[href="{path}"]').click()
+                p.wait_for_function("""path =>
+                    location.pathname === path && !document.querySelector('.page-loading') &&
+                    document.querySelector('main')?.inert === false &&
+                    document.querySelector('.nav-item.active')?.getAttribute('href') === path
+                """, arg=path)
+                self.assert_no_reload()
+                main = p.locator("main")
+                self.assertTrue(main.is_visible())
+                self.assertNotIn("页面出错了", main.inner_text())
+                self.assertTrue(main.evaluate("el => !!(el.innerText.trim() || el.querySelector('.skeleton'))"))
+
+    def test_problem_link_history_and_slow_statement(self):
+        p = self.p
+        self.visit("/problems?type=program")
+        self.watch_navigation()
+        modules, statements = [], []
+        p.route("**/assets/solvePage-*.js", lambda r: modules.append(r))
+        p.route("**/api/problems/1001/solve*", lambda r: statements.append(r))
+        link = p.locator(".problem-table a.title").first
+        with p.expect_request("**/assets/solvePage-*.js"):
+            link.click()
+        p.locator(".page-loading-bar").wait_for()
+        self.assertTrue(p.locator(".pset").is_visible())
+        p.go_back()
+        p.locator(".page-loading-bar").wait_for(state="detached")
+        self.assertEqual(urlparse(p.url).query, "type=program")
+        p.go_forward()
+        p.locator(".page-loading-bar").wait_for()
+        self.assertTrue(p.locator(".pset").is_visible())
+        with p.expect_request("**/api/problems/1001/solve*"):
+            route(modules.pop())
+        p.locator(".pnav").wait_for()
+        p.locator(".stage .skeleton-detail").wait_for()
+        self.assert_no_reload()
+        self.screenshot("solve-pending")
+        statements.pop().fulfill(json={"data": dict(solve, problem=dict(problem, type="blank"))})
+        p.locator(".blank-answer-editor").wait_for()
+        p.go_back()
+        link.wait_for()
+        self.assertEqual(urlparse(p.url).query, "type=program")
+        self.assertEqual(calls.count(("GET", "/api/auth/me")), 1)
+        self.assert_no_reload()
+
+    def test_mobile_submission_link_and_return(self):
+        p = self.p
+        p.set_viewport_size({"width": 390, "height": 844})
+        self.visit("/submissions")
+        self.watch_navigation()
+        pending = []
+        p.route("**/api/problems/1001/solve*", lambda r: pending.append(r))
+        with p.expect_request("**/api/problems/1001/solve*"):
+            p.locator(".sub-tr a.title").first.click()
+        p.locator(".pnav").wait_for()
+        self.assertEqual(p.locator('[role="dialog"]').count(), 0)
+        self.assertTrue(p.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        self.screenshot("solve-pending-mobile")
+        p.get_by_title("题目列表", exact=True).click()
+        p.locator(".pset").wait_for()
+        route(pending.pop())
+        p.wait_for_load_state("networkidle")
+        self.assertEqual(urlparse(p.url).path, "/problems")
+        self.assertEqual(calls.count(("GET", "/api/auth/me")), 1)
+        self.assert_no_reload()
+
+    def test_search_course_homework_and_problem_context(self):
+        from urllib.parse import parse_qs
+        p = self.p
+        course = {"id": "401", "name": "算法课", "myRole": "student", "status": "active"}
+        homework = {"id": "402", "title": "图论作业", "type": "homework", "status": "published"}
+        search = {key: [] for key in ("problems", "contests", "practices", "collections",
+                                      "users", "announcements", "tags")}
+        search["courses"] = [course]
+        for path, data in {
+            "search?*": search, "courses/401": course,
+            "courses/401/assignments": [homework], "assignments/402": homework,
+            "assignments/402/problems": [{"label": "A", "problemId": "1001", "title": "图论题"}],
+            "assignments/402/standings": {"rows": [], "problemStats": []},
+        }.items():
+            p.route("**/api/" + path, lambda r, *, value=data: r.fulfill(json={"data": value}))
+        self.visit("/problems")
+        self.watch_navigation()
+        field = p.locator(".gsearch input")
+        field.fill("算法课")
+        p.locator(".gsearch-drop").wait_for()
+        modules = []
+        p.route("**/assets/*.js", lambda r: modules.append(r), times=1)
+        with p.expect_request("**/assets/*.js"):
+            field.press("Enter")
+        p.locator(".page-loading-bar").wait_for()
+        self.assertTrue(p.locator(".pset").is_visible())
+        route(modules.pop())
+        p.get_by_role("link", name="图论作业").click()
+        solve_url = "**/api/problems/1001/solve*"
+        pending = []
+        p.route(solve_url, lambda r: pending.append(r))
+        with p.expect_request(solve_url) as req:
+            p.get_by_role("link", name="去解题").click()
+        self.assertEqual(urlparse(p.url).path, "/courses/401/homework/402/problems/1001")
+        self.assertEqual(parse_qs(urlparse(req.value.url).query),
+                         {"contextType": ["homework"], "contextId": ["402"]})
+        p.locator(".stage .skeleton-detail").wait_for()
+        pending.pop().fulfill(status=403, json={"error": {"message": "无权查看"}})
+        p.get_by_text("无权查看", exact=False).first.wait_for()
+        p.locator("main a[href='/courses/401/homework/402']").click()
+        p.locator(".homework-hero").wait_for()
+        self.assertEqual(calls.count(("GET", "/api/auth/me")), 1)
+        self.assert_no_reload()
+
+    def test_contest_card_loading_and_missing_return(self):
+        p = self.p
+        contest = {"id": "57", "title": "周末赛", "format": "ACM", "status": "ended",
+                   "startAt": "2026-06-01T00:00:00Z", "endAt": "2026-06-01T03:00:00Z"}
+        p.route("**/api/contests?*", lambda r: r.fulfill(json={"data": {"items": [contest], "total": 1}}))
+        self.visit("/contests", login=False)
+        self.watch_navigation()
+        pending = []
+        p.route("**/api/contests/57", lambda r: pending.append(r))
+        link = p.locator(".cc-title a").first
+        with p.expect_request("**/api/contests/57"):
+            link.click()
+        p.locator(".skeleton-detail").wait_for()
+        self.assertTrue(p.locator(".sidebar").is_visible())
+        self.assertEqual(len(pending), 1)
+        pending.pop().fulfill(status=404, json={"error": {"code": "NOT_FOUND", "message": "比赛不存在"}})
+        p.get_by_role("link", name="返回比赛列表").click()
+        link.wait_for()
+        self.assert_no_reload()
+
+    def test_contest_initial_request_and_phase_changes(self):
+        p = self.p
+        requests = []
+        contest = {"id": "58", "title": "阶段切换", "format": "ACM", "access": {"canViewContent": False},
+                   "startAt": "2026-06-01T01:00:00Z", "endAt": "2026-06-01T03:00:00Z"}
+        p.add_init_script("Date.now = () => Date.parse('2026-06-01T00:00:00Z')")
+
+        def reply(r):
+            requests.append(r.request.url)
+            phase = ["waiting", "running", "ended"][min(len(requests) - 1, 2)]
+            r.fulfill(json={"data": dict(contest, status=phase)})
+
+        endpoint = "**/api/contests/58"
+        p.route(endpoint, reply)
+        self.visit("/contests/58", login=False)
+        p.get_by_role("heading", name="阶段切换").wait_for()
+        self.assertEqual(len(requests), 1)
+        for hour in ["02", "04"]:
+            with p.expect_request(endpoint):
+                p.evaluate(f"Date.now = () => Date.parse('2026-06-01T{hour}:00:00Z')")
+        p.locator(".contest-head .cd", has_text="已结束").wait_for()
+        self.assertEqual(len(requests), 3)
+        self.assertNotIn(("GET", "/api/contests/58/problems"), calls)
+
+    def test_activity_empty_action_and_back_link(self):
+        p = self.p
+        self.visit("/super/activities")
+        self.watch_navigation()
+        p.get_by_role("button", name="新建活动").click()
+        p.get_by_role("heading", name="新建活动").wait_for()
+        p.get_by_role("link", name="返回列表").click()
+        p.get_by_role("heading", name="活动管理").wait_for()
+        self.assertEqual(calls.count(("GET", "/api/auth/me")), 1)
+        self.assert_no_reload()
+
+    def test_auth_links_keep_content_and_native_modifiers(self):
+        p = self.p
+        self.visit("/problems", login=False)
+        self.watch_navigation()
+        login = p.locator('.topbar a[href="/login"]')
+        # Observe the event after React, cancelling native browser behavior in this test only.
+        self.assertFalse(login.evaluate("""el => {
+            let blocked;
+            window.addEventListener('click', e => { blocked = e.defaultPrevented; e.preventDefault() }, {once:true});
+            el.dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true, ctrlKey:true}));
+            return blocked;
+        }"""))
+        login.click()
+        forgot = p.get_by_role("link", name="忘记密码？")
+        forgot.wait_for()
+        pending = []
+        p.route("**/assets/*.js", lambda r: pending.append(r), times=1)
+        with p.expect_request("**/assets/*.js"):
+            forgot.click()
+        p.locator(".page-loading-bar").wait_for()
+        self.assertTrue(p.locator(".cap-trigger").is_visible())
+        route(pending.pop())
+        p.get_by_role("link", name="返回登录").click()
+        p.locator(".cap-trigger").wait_for()
+        p.locator(".skip-login").click()
+        p.locator(".pset").wait_for()
+        self.assert_no_reload()
+
     def test_route_wait_keeps_navigation(self):
         p = self.p
         self.visit("/problems", login=False)
@@ -474,7 +692,9 @@ class Reliability(unittest.TestCase):
         with p.expect_request("**/api/problems/1001/solve*"):
             p.goto("https://oj.test/problems/1001", wait_until="domcontentloaded")
         p.get_by_role("status", name="正在加载题目").wait_for()
-        self.assertEqual(p.locator(".skeleton").count(), 0)
+        self.assertTrue(p.locator(".pnav").is_visible())
+        self.assertTrue(p.locator(".stage .skeleton-detail").is_visible())
+        self.assertEqual(p.locator(".page-loading:not(.page-loading-bar)").count(), 0)
         with p.expect_request("**/assets/monaco-*.js"):
             statement.pop().fulfill(json={"data": data})
         loading = p.locator(".editor [role=status]", has_text="正在加载代码编辑器")

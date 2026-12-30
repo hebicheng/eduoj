@@ -78,3 +78,27 @@ export function profileHref(userId: string | number | null | undefined): string 
   const raw = String(userId).trim();
   return /^\d+$/.test(raw) ? `/profile?userId=${raw}` : null;
 }
+
+export function isKnownRoute(route: string) {
+  if (route === '/' || route === '/login' || route.startsWith('/verify-email')) return true;
+  if (route.startsWith('/forgot-password') || route.startsWith('/reset-password')
+    || route.startsWith('/register') || route.startsWith('/activate')) return true;
+  if (route.startsWith('/problems')) return true;
+  if (route.startsWith('/contests') || route.startsWith('/contest/')) return true;
+  if (route.startsWith('/practices') || route.startsWith('/practice/')) return true;
+  if (route.startsWith('/collections')) return true;
+  if (route.startsWith('/courses') || route.startsWith('/course')) return true;
+  if (route.startsWith('/homework') || route.startsWith('/homeworks')) return true;
+  if (route.startsWith('/exam') || route.startsWith('/exams')) return true;
+  if (route.startsWith('/ranking')) return true;
+  if (route.startsWith('/submissions')) return true;
+  if (route.startsWith('/profile')) return true;
+  if (route.split('?')[0] === '/feedback') return true;
+  if (route.startsWith('/favorites')) return true;
+  if (route.startsWith('/notifications')) return true;
+  if (route.startsWith('/activities')) return true;
+  if (route.startsWith('/teacher')) return true;
+  if (route.startsWith('/admin')) return true;
+  if (route.startsWith('/super')) return true;
+  return false;
+}

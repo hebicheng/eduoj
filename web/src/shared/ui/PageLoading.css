@@ -39,7 +39,7 @@
 .page-loading-bar::after { display: block; width: 100%; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .page-loading { animation: page-appear 120ms 140ms backwards; }
+  .page-loading-bar { animation: page-appear 120ms 140ms backwards; }
   .page-loading::after { animation: page-progress 1.15s ease-in-out infinite alternate; }
 }
 @keyframes page-appear { from { opacity: 0; } }

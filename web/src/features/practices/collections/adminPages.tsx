@@ -508,7 +508,7 @@ function CollectionItemsEditor({
                         </div>
                       </td>
                       <td>
-                        <AppLink className="link-strong" style={{ cursor: 'pointer' }} onClick={(e) => { e.preventDefault(); navigate(`/practices/${p.id}`); }}>{p.title}</AppLink>
+                        <AppLink className="link-strong" style={{ cursor: 'pointer' }} href={`/practices/${p.id}`}>{p.title}</AppLink>
                         {p.tagline ? <div className="muted t-xs">{p.tagline}</div> : null}
                       </td>
                       <td>{p.problemCount ?? 0}</td>

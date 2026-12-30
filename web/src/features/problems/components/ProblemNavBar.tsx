@@ -60,18 +60,18 @@ export function ProblemNavBar(props: {
         {!examMode ? <AppLink href={listHref} className="btn btn-icon btn-sm btn-ghost" title="题目列表"><List /></AppLink> : null}
         <button className="btn btn-icon btn-sm btn-ghost" title="下一题" disabled={!nextId} onClick={() => { if (nextId) navigate(problemHref(solveMode, nextId, contextId, courseId)); }}><ChevronRight /></button>
       </div>
-      <span className="pname">{problemNo}. {problem?.title ?? ''}</span>
+      <span className="pname">{problem ? problemNo + '. ' + problem.title : '正在加载题目…'}</span>
       {/* 题库题收藏（仅题库场景 public；比赛/作业引用题不显示，避免非公开题收藏后跳转 404） */}
       {problem && !examMode && solveMode === 'public'
         ? <FavoriteButton type="problem" targetId={String(problem.idInt ?? problem.id)} favorited={problem.favorited} toast={toast} />
         : null}
       {typeof envelope?.context?.score === 'number' ? <Badge tone="info">{envelope.context.score} 分</Badge> : null}
-      <ProblemContextStatusBadge
+      {problem && <ProblemContextStatusBadge
         solved={solved}
         tried={tried}
         submitted={submitted}
         hasHiddenSubmission={hasHiddenSubmission}
-      />
+      />}
       <div className="sp" />
       {topContext ? (
         <>

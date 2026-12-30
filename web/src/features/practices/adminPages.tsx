@@ -120,7 +120,7 @@ export function PracticeAdminPage({ user, toast, superMode = false }: { user: Us
                 return (
                   <tr key={item.id}>
                     <td>
-                      <AppLink href={`${superMode ? '/super' : '/admin'}/practices/${item.id}/edit`} className="link-strong" style={{ cursor: 'pointer' }} onClick={(e) => { e.preventDefault(); navigate(`${superMode ? '/super' : '/admin'}/practices/${item.id}/edit`); }}>
+                      <AppLink href={`${superMode ? '/super' : '/admin'}/practices/${item.id}/edit`} className="link-strong" style={{ cursor: 'pointer' }}>
                         {item.title}
                       </AppLink>
                       {item.tagline ? <div className="muted t-xs">{item.tagline}</div> : null}

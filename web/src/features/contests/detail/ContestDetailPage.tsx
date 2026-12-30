@@ -324,7 +324,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
       if (tabRef.current === 'standing') loadStandings();
       if (tabRef.current === 'submissions') refreshSubmissions();
     };
-    refreshVisibleData();
+    // 首次加载由 getContest 和 access 变化的 effect 负责，轮询不重复发起首屏请求。
     const pollTimer = window.setInterval(() => {
       if (document.visibilityState === 'hidden') return;
       refreshVisibleData();
@@ -406,18 +406,19 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
 
   // 倒计时跨越开始/结束边界时，立即从后端重取权威 access，不能等待下一轮轮询。
   useEffect(() => {
-    if (phaseRef.current === status) return;
-    const previousPhase = phaseRef.current;
+    // 首次用服务端阶段作基准，跳过尚无数据时占位的 waiting。
+    if (!contest) return;
+    const previousPhase = phaseRef.current ?? contest.status;
     phaseRef.current = status;
+    if (previousPhase === status) return;
     void refreshContest().then(() => {
-      if (previousPhase === null) return;
       if (tabRef.current === 'problems') refreshContestProblems();
       if (tabRef.current === 'standing') loadStandings();
       if (tabRef.current === 'submissions') refreshSubmissions();
       if (tabRef.current === 'announcements') refreshAnnouncements();
       if (tabRef.current === 'clarifications') refreshClarifications();
     });
-  }, [loadStandings, refreshAnnouncements, refreshClarifications, refreshContest, refreshContestProblems, refreshSubmissions, status]);
+  }, [contest, loadStandings, refreshAnnouncements, refreshClarifications, refreshContest, refreshContestProblems, refreshSubmissions, status]);
 
   if (notFound) {
     return <ResourceNotFound title="比赛不存在" detail="比赛可能已被删除，或链接不正确。" backHref="/contests" backLabel="返回比赛列表" />;
@@ -694,7 +695,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
                     <div className="exam-proctor-name">
                       {profileHref(String(row.userId)) ? (
                         <AppLink className="exam-proctor-user" href={profileHref(String(row.userId))!}
-                          onClick={(event) => { event.preventDefault(); event.stopPropagation(); navigate(profileHref(String(row.userId))!); }}>{name}</AppLink>
+                          onClick={event => event.stopPropagation()}>{name}</AppLink>
                       ) : <b>{name}</b>}
                       <span>{identity || String(candidate.username || `ID ${row.userId}`)}</span>
                     </div>

@@ -1,5 +1,6 @@
 import { Skeleton } from './Skeleton';
-import { PageLoading } from './PageLoading';
+import { ErrorBoundary } from './ErrorBoundary';
+import { PendingRoute } from './PendingRoute';
 import { AppLink } from './AppLink';
 import {
   AlertTriangle,
@@ -42,11 +43,11 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react';
-import type { ButtonHTMLAttributes, MouseEvent, ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useContext } from 'react';
+import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import type { Capability, NavItem, Role, Toast, User } from '../types';
 import { hasCapability } from '../auth';
-import { currentAppRoute, navigate } from '../lib/router';
+import { navigate } from '../lib/router';
 import { fitBrandFontSize, splitBrand } from '../lib/siteBrand';
 import { useSiteInfo } from '../lib/useSiteInfo';
 import { displayName } from '../lib/userIdentity';
@@ -113,7 +114,7 @@ export const RichText = lazyPanel(() => import('./RichText').then(m => m.RichTex
 export const MarkdownToolbarEditor = lazyPanel(() => import('./MarkdownToolbarEditor').then(m => m.MarkdownToolbarEditor), <Skeleton layout="form" />);
 export const CodeEditor = lazyPanel(() => import('./CodeEditor').then(m => m.CodeEditor), <Skeleton layout="code" />);
 export { Tag, TagLabel } from './Tag';
-export { ErrorBoundary } from './ErrorBoundary';
+export { ErrorBoundary };
 export { Pagination, paginationItems } from './Pagination';
 export { SearchBox, type SearchOption } from './SearchBox';
 export { useSearchKeywordState } from './useSearchKeywordState';
@@ -394,10 +395,8 @@ const activitySuperNav: NavItem[] = [
   { label: '报名管理', path: '/super/activities', icon: CalendarCheck, capability: 'activity.manage.own' },
 ];
 
-type MenuClick = (event: MouseEvent<HTMLAnchorElement>, path: string) => void;
-
-function NavGroup({ label, items, user, route, allowAnonymous = false, roles, onNavigate }: {
-  label: string; items: NavItem[]; user: User; route: string; allowAnonymous?: boolean; roles?: Role[]; onNavigate: MenuClick;
+function NavGroup({ label, items, user, route, allowAnonymous = false, roles }: {
+  label: string; items: NavItem[]; user: User; route: string; allowAnonymous?: boolean; roles?: Role[];
 }) {
   // 角色门槛：组内项先按"用户是否持任一指定角色"过滤（如「出题管理」仅 admin/super），再按能力过滤。
   const visible = items.filter((item) =>
@@ -419,8 +418,7 @@ function NavGroup({ label, items, user, route, allowAnonymous = false, roles, on
         const Icon = item.icon;
         const active = item.path === longestMatch;
         return (
-          <AppLink key={item.path} className={`nav-item ${active ? 'active' : ''}`} href={item.path}
-            onClick={event => onNavigate(event, item.path)}>
+          <AppLink key={item.path} className={`nav-item ${active ? 'active' : ''}`} href={item.path}>
             <Icon />
             {item.label}
             {item.badge ? <span className="tag-num">{item.badge}</span> : null}
@@ -474,26 +472,9 @@ export function AppShell({
   const [annDetail, setAnnDetail] = useState<AnnouncementListItem | null>(null);
   // 移动端侧栏抽屉开关
   const [navOpen, setNavOpen] = useState(false);
-  const [switching, startSwitch] = useTransition();
-  const menuTarget = useRef<string | null>(null);
-  const navigateMenu: MenuClick = (event, path) => {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    startSwitch(() => {
-      navigate(path);
-      if (currentAppRoute() === path) menuTarget.current = path;
-    });
-  };
-  // 旧页面仍可见时保持滚动位置，目标页面挂载后再回到顶部。
-  useLayoutEffect(() => {
-    if (menuTarget.current === route) window.scrollTo(0, 0);
-    menuTarget.current = null;
-  }, [route]);
-  const navProps = {
-    onNavigate: navigateMenu,
-    user: shellUser,
-    route: (switching ? currentAppRoute() : route).split('?')[0],
-  };
+  const pendingRoute = useContext(PendingRoute);
+  const switching = pendingRoute !== null;
+  const navProps = { user: shellUser, route: (pendingRoute ?? route).split('?')[0] };
   // 站点公开信息：菜单栏站名 / Logo（useSiteInfo 从系统设置读取；保存后经事件即时刷新）
   const siteInfo = useSiteInfo();
   // 移动端抽屉打开时锁定 body 滚动
@@ -618,7 +599,7 @@ export function AppShell({
     <div className={`app${fullscreen ? ' app-fullscreen' : ''}${navOpen ? ' nav-open' : ''}`}>
       {fullscreen ? null : (
         <aside className="sidebar" onClick={() => setNavOpen(false)}>
-          <AppLink className="brand" href="/" onClick={event => navigateMenu(event, '/')}>
+          <AppLink className="brand" href="/">
             <span className="mark">{siteInfo?.logoUrl ? <img src={siteInfo.logoUrl} alt="logo" /> : <Braces />}</span>
             {siteInfo === undefined ? <span className="brand-skeleton" aria-hidden /> : (
               <span className="name" ref={brandNameRef} style={{ fontSize: brandSize }}>
@@ -664,9 +645,9 @@ export function AppShell({
             )}
           </header>
         )}
-        {switching && <PageLoading bar />}
         <main className={fullscreen ? 'content content-full' : 'content narrow'} inert={switching} aria-busy={switching}>
-          {children}
+          {/* 仅在路径变化时重建业务内容，同页筛选、分页和切换标签不重建。 */}
+          <ErrorBoundary key={route.split('?')[0]}>{children}</ErrorBoundary>
         </main>
       </div>
       <div className="nav-scrim" onClick={() => setNavOpen(false)} aria-hidden="true" />

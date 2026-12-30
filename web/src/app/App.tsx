@@ -1,5 +1,6 @@
 import { PageLoading } from '../shared/ui/PageLoading';
 import { appHref } from '../shared/lib/basePath';
+import { PendingRoute } from '../shared/ui/PendingRoute';
 import { AppLink } from '../shared/ui/AppLink';
 import {
   ArrowLeft,
@@ -11,7 +12,7 @@ import {
   Shield,
   User as UserIcon,
 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react';
 import { ApiError, api } from '../shared/api';
 import { session } from '../shared/auth';
 import { AppShell, Button, RichText, SliderCaptcha, Toasts } from '../shared/ui';
@@ -20,7 +21,7 @@ import { lazyPanel } from '../shared/ui/lazyPanel';
 import { ProblemsPage } from '../features/problems/listPage';
 import { setLanguageCatalog } from '../features/problems/utils/languageCatalog';
 import { hasCapability } from '../shared/auth';
-import { currentAppRoute, hasPendingLeave, navigate, notifyRouteBlocked } from '../shared/lib/router';
+import { currentAppRoute, hasPendingLeave, isKnownRoute, navigate, notifyRouteBlocked } from '../shared/lib/router';
 import { fitBrandFontSize, splitBrand } from '../shared/lib/siteBrand';
 import { useSiteInfo } from '../shared/lib/useSiteInfo';
 import { displayName } from '../shared/lib/userIdentity';
@@ -83,28 +84,58 @@ type PageMeta = { title: string; crumb: string; capability?: Capability };
 const AUTH_REDIRECT_KEY = 'auth_redirect_after_login';
 
 export function App() {
-  const [route, setRoute] = useState(currentAppRoute());
+  const [route, setRoute] = useState(currentAppRoute);
+  const [switching, startSwitch] = useTransition();
+  const lastRoute = useRef(route);
+  const scrollTarget = useRef<string | null>(null);
+
+  useEffect(() => {
+    let historyTimer: number | undefined;
+    const onRouteChange = (event: PopStateEvent) => {
+      window.clearTimeout(historyTimer);
+      const next = currentAppRoute();
+      const changesPage = next.split('?')[0] !== lastRoute.current.split('?')[0];
+      if (changesPage && hasPendingLeave()) {
+        history.pushState({}, '', appHref(lastRoute.current));
+        notifyRouteBlocked(next);
+        return;
+      }
+      // 浏览器历史跳转保留原滚动位置，站内跨页跳转等新页面挂载再回顶。
+      scrollTarget.current = changesPage && !event.isTrusted ? next : null;
+      lastRoute.current = next;
+      const commit = () => startSwitch(() => setRoute(next));
+      // React 会在浏览器原生 popstate 内同步提交过渡，慢网时会闪回全屏 fallback。
+      // 下一任务再渲染，后续导航可取消尚未执行的历史跳转。
+      if (event.isTrusted) historyTimer = window.setTimeout(commit, 0);
+      else commit();
+    };
+    window.addEventListener('popstate', onRouteChange);
+    return () => {
+      window.clearTimeout(historyTimer);
+      window.removeEventListener('popstate', onRouteChange);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (scrollTarget.current === route) window.scrollTo(0, 0);
+    scrollTarget.current = null;
+  }, [route]);
+
+  // 查询参数同步（筛选、分页等）不锁定当前输入框。
+  const pending = switching && route.split('?')[0] !== currentAppRoute().split('?')[0];
+  return (
+    <PendingRoute.Provider value={pending ? currentAppRoute() : null}>
+      <RoutedApp route={route} />
+      {pending && <PageLoading bar />}
+    </PendingRoute.Provider>
+  );
+}
+
+// 进度更新只通知页面外壳，避免旧页面用目标网址的查询参数重新加载。
+const RoutedApp = memo(function RoutedApp({ route }: { route: string }) {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
-
-  const prevRouteRef = useRef(currentAppRoute());
-  useEffect(() => {
-    const onRouteChange = () => {
-      const next = currentAppRoute();
-      if (hasPendingLeave()) {
-        // 浏览器前进/后退且当前编辑页有未保存修改：回滚 URL 并触发全局确认
-        const target = next;
-        history.pushState({}, '', appHref(prevRouteRef.current));
-        notifyRouteBlocked(target);
-        return;
-      }
-      prevRouteRef.current = next;
-      setRoute(next);
-    };
-    window.addEventListener('popstate', onRouteChange);
-    return () => window.removeEventListener('popstate', onRouteChange);
-  }, []);
 
   // 用本地 token 换取登录态（GET /api/auth/me），刷新页面后不需要重新登录
   useEffect(() => {
@@ -144,7 +175,7 @@ export function App() {
     if (!authChecked || currentUser
         || route.startsWith('/login')
         || route.startsWith('/forgot-password') || route.startsWith('/reset-password')
-        || route.startsWith('/register') || route.startsWith('/activate')
+        || route.startsWith('/register') || route.startsWith('/activate') || route.startsWith('/verify-email')
         || !isKnownRoute(route) || canAccessAnonymously(route)) return;
     navigate('/login', { replace: true });
   }, [authChecked, currentUser, route]);
@@ -186,9 +217,10 @@ export function App() {
     return <MaintenancePage site={site} />;
   }
 
-  if (route.startsWith('/login')) {
-    return <><LoginPage onLogin={setCurrentUser} toast={toast} site={site} /><Toasts toasts={toasts} onClose={(id) => setToasts((items) => items.filter((item) => item.id !== id))} /></>;
-  }
+  const loginPage = (
+    <><LoginPage onLogin={setCurrentUser} toast={toast} site={site} /><Toasts toasts={toasts} onClose={(id) => setToasts((items) => items.filter((item) => item.id !== id))} /></>
+  );
+  if (route.startsWith('/login')) return loginPage;
 
   // 忘记密码 / 重置密码 / 注册 / 激活：匿名独立页（token 来自邮件链接 query）
   if (route.startsWith('/forgot-password')) {
@@ -280,9 +312,9 @@ export function App() {
             : route.startsWith('/courses/browse')
               ? <CourseBrowsePage user={GUEST_USER} toast={toast} />
               : route.startsWith('/profile')
-              ? <ProfilePage user={GUEST_USER} toast={toast} />
+              ? <ProfilePage key={route} user={GUEST_USER} toast={toast} />
               : route.startsWith('/activities/')
-                ? <ActivityDetailPage user={null} activityId={route.split('/')[2] ?? ''} toast={toast} />
+                ? <ActivityDetailPage user={null} activityId={route.split('?')[0].split('/')[2] ?? ''} toast={toast} />
                 : route.startsWith('/activities')
                   ? <ActivitiesPage user={null} toast={toast} />
                   : route.startsWith('/contests') && !route.startsWith('/contests/')
@@ -306,7 +338,7 @@ export function App() {
         </>
       );
     }
-    return <PageLoading label="正在前往登录页" />;
+    return loginPage;
   }
 
   // 2. 课程相关页面(课程详情、作业详情、考试详情)
@@ -369,7 +401,7 @@ export function App() {
       <Toasts toasts={toasts} onClose={(id) => setToasts((items) => items.filter((item) => item.id !== id))} />
     </>
   );
-}
+});
 
 const GUEST_USER: User = {
   id: '__guest__',
@@ -410,30 +442,6 @@ function anonymousPageMeta(route: string): PageMeta {
   if (route.startsWith('/activities')) return { title: '活动报名', crumb: '学习' };
   if (route.startsWith('/profile')) return { title: '个人主页', crumb: '个人' };
   return { title: 'EduOJ', crumb: '学习' };
-}
-
-function isKnownRoute(route: string) {
-  if (route === '/' || route === '/login') return true;
-  if (route.startsWith('/forgot-password') || route.startsWith('/reset-password')
-    || route.startsWith('/register') || route.startsWith('/activate')) return true;
-  if (route.startsWith('/problems')) return true;
-  if (route.startsWith('/contests') || route.startsWith('/contest/')) return true;
-  if (route.startsWith('/practices') || route.startsWith('/practice/')) return true;
-  if (route.startsWith('/collections')) return true;
-  if (route.startsWith('/courses') || route.startsWith('/course')) return true;
-  if (route.startsWith('/homework') || route.startsWith('/homeworks')) return true;
-  if (route.startsWith('/exam') || route.startsWith('/exams')) return true;
-  if (route.startsWith('/ranking')) return true;
-  if (route.startsWith('/submissions')) return true;
-  if (route.startsWith('/profile')) return true;
-  if (route.split('?')[0] === '/feedback') return true;
-  if (route.startsWith('/favorites')) return true;
-  if (route.startsWith('/notifications')) return true;
-  if (route.startsWith('/activities')) return true;
-  if (route.startsWith('/teacher')) return true;
-  if (route.startsWith('/admin')) return true;
-  if (route.startsWith('/super')) return true;
-  return false;
 }
 
 /**
@@ -594,7 +602,7 @@ function renderPage(route: string, user: User, toast: (type: Toast['type'], mess
     || path.startsWith('/exam') || path.startsWith('/exams')) {
     return <HomeworkExamRedirect />;
   }
-  if (path.startsWith('/profile')) return <ProfilePage user={user} toast={toast} onUserChanged={onUserChanged} />;
+  if (path.startsWith('/profile')) return <ProfilePage key={route} user={user} toast={toast} onUserChanged={onUserChanged} />;
   if (path.startsWith('/favorites')) return <FavoritesPage user={user} toast={toast} />;
   if (path.startsWith('/notifications')) return <NotificationsPage user={user} toast={toast} />;
   if (path.startsWith('/teacher/courses/') && path.includes('/assignments/')) {
@@ -727,7 +735,6 @@ function LoginPage({ onLogin, toast, site }: {
           <AppLink
             className="brand"
             href="/"
-            onClick={(e) => { e.preventDefault(); navigate('/'); }}
           >
             <span className="mark">{site?.logoUrl ? <img src={site.logoUrl} alt="logo" /> : <Braces />}</span>
             {site === undefined ? <span className="brand-skeleton" aria-hidden /> : (
@@ -742,7 +749,7 @@ function LoginPage({ onLogin, toast, site }: {
         <section className="login-form">
           <div className="login-title">
             <h2>登录</h2>
-            <AppLink className="skip-login" href="/problems" onClick={(e) => { e.preventDefault(); navigate('/problems'); }}>暂不登录 ›</AppLink>
+            <AppLink className="skip-login" href="/problems">暂不登录 ›</AppLink>
           </div>
           <div className="field">
             <label>账号</label>
@@ -778,11 +785,11 @@ function LoginPage({ onLogin, toast, site }: {
           <Button className="btn-primary btn-lg btn-block" disabled={loading} icon={<LogIn />} onClick={login}>{loading ? '登录中' : '登录'}</Button>
           <Button className="btn-ghost btn-lg btn-block mt-12" icon={<Shield />} onClick={() => toast('info','SSO 接入开发中,请使用账号密码登录')}>使用校园统一身份认证登录</Button>
           <div className="login-foot">
-            <AppLink href="/forgot-password" onClick={(e) => { e.preventDefault(); navigate('/forgot-password'); }}>忘记密码？</AppLink>
+            <AppLink href="/forgot-password">忘记密码？</AppLink>
             {site?.openRegister ? (
               <>
                 <span className="dot">·</span>
-                <AppLink href="/register" onClick={(e) => { e.preventDefault(); navigate('/register'); }}>注册账号</AppLink>
+                <AppLink href="/register">注册账号</AppLink>
               </>
             ) : null}
           </div>

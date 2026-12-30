@@ -294,7 +294,7 @@ export function ManageProblems({ config, user, toast }: Props) {
                       {problem.kind === 'context' && problem.sourceTitle ? (
                         <AppLink className="card-meta-item" style={{ color: 'var(--brand)' }}
                           href={contextSourceHref(problem)}
-                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); navigate(contextSourceHref(problem)); }}>
+                          onClick={e => e.stopPropagation()}>
                           <FolderOpen size={13} />{problem.sourceCourseId ? '课程' : problem.sourceContextType === 'practice' ? '练习' : '比赛'} · {problem.sourceTitle}
                         </AppLink>
                       ) : null}

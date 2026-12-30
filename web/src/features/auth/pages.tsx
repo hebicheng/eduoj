@@ -21,7 +21,6 @@ function AuthShell({ children }: { children: React.ReactNode }) {
           <AppLink
             className="brand"
             href="/"
-            onClick={(e) => { e.preventDefault(); navigate('/'); }}
           >
             <span className="mark">{siteInfo?.logoUrl ? <img src={siteInfo.logoUrl} alt="logo" /> : <Braces />}</span>
             {siteInfo === undefined ? <span className="brand-skeleton" aria-hidden /> : (

@@ -1,6 +1,6 @@
 import { useListRequest } from '../../shared/hooks/useListRequest';
 import { ListPlaceholder } from '../../shared/components/ListPlaceholder';
-import { appHref } from '../../shared/lib/basePath';
+import { navigate } from '../../shared/lib/router';
 import { AppLink } from '../../shared/ui/AppLink';
 import { CalendarCheck, Globe, Lock, Plus, SearchX, Users, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -108,7 +108,7 @@ export function ActivityManagePage({ user, toast }: { user: User | null; toast: 
             {request.failed || (request.loading && !items.length) ? (
               <tr><td colSpan={7}><ListPlaceholder request={request} layout="table" /></td></tr>
             ) : items.length === 0 ? (
-              <tr><td colSpan={7}><div className="py-24"><EmptyNoActivity onNew={() => { location.href = appHref('/super/activities/new'); }} querying={!!keyword} /></div></td></tr>
+              <tr><td colSpan={7}><div className="py-24"><EmptyNoActivity onNew={() => navigate('/super/activities/new')} querying={!!keyword} /></div></td></tr>
             ) : items.map((a) => (
               <ActivityRow
                 key={a.id}
