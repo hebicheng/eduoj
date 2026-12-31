@@ -527,7 +527,7 @@ function pageMeta(route: string): PageMeta {
   if (path.startsWith('/courses/')) return { title: '课程详情', crumb: '学习', capability: 'course.read.joined' };
   if (path.startsWith('/ranking')) return { title: '排行榜', crumb: '学习' };
   if (path.startsWith('/submissions')) return { title: '提交中心', crumb: '学习' };
-  if (path.startsWith('/profile')) return { title: '个人主页', crumb: '学习', capability: 'profile.read.own' };
+  if (path.startsWith('/profile')) return { title: '个人主页', crumb: '个人', capability: 'profile.read.own' };
   if (path.startsWith('/favorites')) return { title: '我的收藏', crumb: '学习' };
   if (path.startsWith('/notifications')) return { title: '通知中心', crumb: '学习' };
 
@@ -602,7 +602,12 @@ function renderPage(route: string, user: User, toast: (type: Toast['type'], mess
     || path.startsWith('/exam') || path.startsWith('/exams')) {
     return <HomeworkExamRedirect />;
   }
-  if (path.startsWith('/profile')) return <ProfilePage key={route} user={user} toast={toast} onUserChanged={onUserChanged} />;
+  if (path.startsWith('/profile')) {
+    // 账号菜单直接打开编辑弹窗时，保留个人主页和已经加载的统计。
+    const params = new URLSearchParams(route.split('?')[1]);
+    return <ProfilePage key={params.get('userId') ?? user.id} user={user} toast={toast}
+      editRequested={params.get('edit') === '1'} onUserChanged={onUserChanged} />;
+  }
   if (path.startsWith('/favorites')) return <FavoritesPage user={user} toast={toast} />;
   if (path.startsWith('/notifications')) return <NotificationsPage user={user} toast={toast} />;
   if (path.startsWith('/teacher/courses/') && path.includes('/assignments/')) {

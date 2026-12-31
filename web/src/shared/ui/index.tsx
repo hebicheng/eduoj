@@ -27,7 +27,6 @@ import {
   LayoutDashboard,
   ListChecks,
   Lock,
-  LogOut,
   Megaphone,
   MessageSquarePlus,
   Menu,
@@ -50,11 +49,10 @@ import { hasCapability } from '../auth';
 import { navigate } from '../lib/router';
 import { fitBrandFontSize, splitBrand } from '../lib/siteBrand';
 import { useSiteInfo } from '../lib/useSiteInfo';
-import { displayName } from '../lib/userIdentity';
+import { AccountMenu } from './AccountMenu';
 import { api, type AppNotification } from '../api';
 import { AnnouncementDetailModal, type AnnouncementListItem } from '../components/AnnouncementList';
 import { lazyPanel } from './lazyPanel';
-import { Avatar } from './Avatar';
 import { GlobalSearch } from '../components/GlobalSearch';
 
 export function Badge({ children, tone = 'gray', tip }: { children: ReactNode; tone?: string; tip?: string }) {
@@ -118,6 +116,7 @@ export { ErrorBoundary };
 export { Pagination, paginationItems } from './Pagination';
 export { SearchBox, type SearchOption } from './SearchBox';
 export { useSearchKeywordState } from './useSearchKeywordState';
+export { roleName } from '../lib/userIdentity';
 export { Avatar } from './Avatar';
 export { useUpload } from './useUpload';
 export { TagInput } from './TagInput';
@@ -365,7 +364,6 @@ const studentNav: NavItem[] = [
   { label: '排行榜', path: '/ranking', icon: BarChart3 },
   { label: '活动报名', path: '/activities', icon: CalendarDays, capability: 'activity.list.public' },
   { label: '我的收藏', path: '/favorites', icon: Bookmark },
-  { label: '个人主页', path: '/profile', icon: UserRound, capability: 'profile.read.own' },
   { label: '问题反馈', path: '/feedback', icon: MessageSquarePlus },
 ];
 
@@ -614,17 +612,6 @@ export function AppShell({
             {user ? <NavGroup {...navProps} label="出题管理" items={adminNav} roles={['admin', 'super']} /> : null}
             {user ? <NavGroup {...navProps} label="超级管理员" items={superNav} /> : null}
           </div>
-          <div className="foot">
-            <div className="user-mini">
-              <Avatar size="sm" name={shellUser.realName || shellUser.username} avatarText={shellUser.avatarText} avatarUrl={shellUser.avatarUrl} />
-              <span className="meta"><b>{displayName(shellUser)}</b>{user ? <small>{shellUser.className || shellUser.department || siteInfo?.siteName?.trim() || 'EduOJ'} · {roleName(shellUser.role)}</small> : null}</span>
-            </div>
-            {user ? (
-              <button className="logout" onClick={onLogout}><LogOut />退出登录</button>
-            ) : (
-              <AppLink className="logout" href="/login"><LogOut />登录</AppLink>
-            )}
-          </div>
         </aside>
       )}
       <div className="main">
@@ -634,12 +621,16 @@ export function AppShell({
             <div className="crumb"><span>{crumb}</span><ChevronRight /><span>{title}</span></div>
             <div className="sp" />
             <GlobalSearch user={user} />
-            {user && user.role !== 'user' ? <RoleBadge role={user.role} /> : null}
             {user ? (
-              <button className="btn btn-icon btn-ghost bell-wrap" onClick={() => setNotifOpen(true)}>
-                <Bell />
-                {unreadCount > 0 ? <span className="bell-dot">{unreadCount}</span> : null}
-              </button>
+              <>
+                <button type="button" className="btn btn-icon btn-ghost bell-wrap"
+                  aria-label={unreadCount ? `通知中心，${unreadCount} 条未读` : '通知中心'}
+                  onClick={() => setNotifOpen(true)}>
+                  <Bell />
+                  {unreadCount > 0 ? <span className="bell-dot">{unreadCount > 99 ? '99+' : unreadCount}</span> : null}
+                </button>
+                <AccountMenu key={user.id} user={user} route={pendingRoute ?? route} onLogout={onLogout} />
+              </>
             ) : (
               <AppLink className="btn btn-ghost" href="/login">登录</AppLink>
             )}
@@ -761,10 +752,6 @@ export function AppShell({
       />
     </div>
   );
-}
-
-export function roleName(role: Role) {
-  return ({ user: '学生', teacher: '教师', admin: '管理员', super: '超级管理员' } as Record<Role, string>)[role];
 }
 
 export function diffName(diff: string) {

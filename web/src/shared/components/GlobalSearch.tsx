@@ -92,18 +92,22 @@ export function GlobalSearch({ user }: { user: User | null }) {
     if (!debounced) { setData(null); setOpen(false); return; }
     setLoading(true);
     api.globalSearch(debounced, 5)
-      .then((r) => { setData(r); setOpen(true); setActive(0); })
+      .then((r) => { setData(r); setOpen(document.activeElement === inputRef.current); setActive(0); })
       .catch(() => { setData(null); setOpen(false); })
       .finally(() => setLoading(false));
   }, [debounced]);
 
-  // 点击外部关闭
+  // 点击外部或键盘焦点离开时关闭，避免和账号菜单叠在一起。
   useEffect(() => {
-    const onDown = (e: MouseEvent) => {
+    const onDown = (e: Event) => {
       if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false);
     };
     document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
+    document.addEventListener('focusin', onDown);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('focusin', onDown);
+    };
   }, []);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -132,7 +136,8 @@ export function GlobalSearch({ user }: { user: User | null }) {
         <Search />
         <input
           ref={inputRef}
-          placeholder="搜索题目、比赛、练习、合集、课程、用户、公告…"
+          aria-label="全站搜索"
+          placeholder="搜索题目、比赛、课程等…"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onFocus={() => { if (debounced && rows.length) setOpen(true); }}

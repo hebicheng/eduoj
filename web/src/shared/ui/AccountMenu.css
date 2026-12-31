@@ -1,0 +1,123 @@
+.topbar .crumb { min-width: 0; }
+.topbar .crumb > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.topbar .crumb > span:first-child { flex: none; }
+.topbar .bell-wrap { flex: none; }
+.account-menu {
+  position: relative;
+  flex: none;
+  padding-left: 14px;
+}
+.account-menu::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  height: 24px;
+  border-left: 1px solid var(--border);
+  transform: translateY(-50%);
+}
+.account-trigger {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 44px;
+  padding: 0 8px 0 5px;
+  margin: 0 -7px 0 -5px;
+  border-radius: 11px;
+  text-align: left;
+}
+.account-trigger:hover, .account-trigger[aria-expanded=true] { background: var(--panel-1); }
+.account-trigger > svg { width: 15px; height: 15px; color: var(--ink-2); }
+.account-trigger[aria-expanded=true] > svg { transform: rotate(180deg); }
+.account-label { display: grid; gap: 2px; line-height: 1.25; }
+.account-label strong, .account-name strong, .account-handle, .account-affiliation {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.account-label strong { max-width: 112px; font-size: 13px; font-weight: 650; }
+.account-label small { color: var(--ink-2); font-size: 11px; }
+.account-menu :is(button, a):focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.account-panel {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: -6px;
+  z-index: 110;
+  width: min(304px, 100vw - 24px);
+  max-height: calc(100vh - var(--tb-h) - 20px);
+  max-height: calc(100dvh - var(--tb-h) - 20px - env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--panel);
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  box-shadow: 0 14px 40px rgba(20, 26, 55, .14), 0 2px 8px rgba(20, 26, 55, .05);
+}
+.account-summary {
+  padding: 18px 16px 14px;
+  background: linear-gradient(155deg, #f0f1ff 0%, #f7f8ff 42%, #fff 82%);
+  border-bottom: 1px solid var(--line);
+}
+.account-identity { display: flex; align-items: center; gap: 13px; }
+.account-identity > div { min-width: 0; }
+.account-identity .avatar { outline: 2px solid white; }
+.account-name { display: flex; align-items: center; gap: 8px; }
+.account-name strong { font-size: 16px; font-weight: 700; }
+.account-name span {
+  flex: none;
+  color: var(--brand-ink);
+  background: var(--brand-soft-2);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 5px;
+}
+.account-handle, .account-affiliation { font-size: 12px; color: var(--ink-2); }
+.account-affiliation { margin-top: 2px; }
+.account-stats {
+  margin-top: 16px;
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  font-variant-numeric: tabular-nums;
+}
+.account-stats > div { display: flex; flex-direction: column-reverse; align-items: center; position: relative; }
+.account-stats > div + div::before {
+  content: '';
+  position: absolute;
+  inset: 9px auto 9px 0;
+  border-left: 1px solid var(--border);
+}
+.account-stats dt { font-size: 12px; color: var(--ink-2); }
+.account-stats dd { font-size: 18px; font-weight: 700; height: 27px; display: grid; place-items: center; }
+.account-stats-error { display: flex; gap: 8px; align-items: center; justify-content: center; margin-top: 16px; height: 45px; font-size: 13px; color: var(--ink-2); }
+.account-stats-error button { color: var(--brand-ink); padding: 6px; }
+.account-links, .account-exit { padding: 7px; }
+.account-exit { border-top: 1px solid var(--line); }
+.account-links a, .account-exit button {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  padding: 0 12px;
+  min-height: 40px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+  border-radius: 9px;
+}
+.account-links svg, .account-exit svg { color: var(--ink-2); width: 17px; height: 17px; }
+.account-links a:hover { color: var(--brand-ink); background: var(--brand-soft); }
+.account-links a:hover svg { color: inherit; }
+.account-exit button { color: var(--ink-2); }
+.account-exit button:hover { color: var(--wa-ink); background: var(--wa-soft); }
+.account-exit button:hover svg { color: inherit; }
+@media (max-width: 1050px) {
+  .account-label { display: none; }
+}
+@media (max-width: 760px) {
+  .account-menu { padding-left: 0; }
+  .account-menu::before, .account-trigger > svg { display: none; }
+  .account-trigger { width: 44px; justify-content: center; margin: 0 -5px 0 0; padding: 0; border-radius: 50%; }
+  .account-panel { right: -2px; }
+  .account-links a, .account-exit button { min-height: 44px; }
+}

@@ -246,6 +246,64 @@ class Reliability(unittest.TestCase):
         self.assertEqual(self.p.evaluate("window.fullPageWaits"), 0)
         self.assertEqual(self.p.locator(".page-loading").count(), 0)
 
+    def test_account_menu_stats_and_profile_shortcuts(self):
+        p = self.p
+        pending = []
+        p.route("**/api/users/me/stats", lambda r: pending.append(r), times=1)
+        self.visit("/problems")
+        self.watch_navigation()
+        self.assertFalse(pending)
+        trigger = p.get_by_role("button", name="账号菜单")
+        panel = p.get_by_role("region", name="我的账号")
+        trigger.focus()
+        with p.expect_request("**/api/users/me/stats"):
+            trigger.press("Enter")
+        panel.locator(".sk-bar").first.wait_for()
+        self.assertTrue(panel.get_by_text("个人主页").is_visible())
+        pending.pop().fulfill(json={"data": {"solvedCount": 0, "totalSubmissions": 27, "rating": 1510}})
+        panel.get_by_text("1510").wait_for()
+        self.assertEqual(panel.locator("dd").all_text_contents(), ["0", "27", "1510"])
+        panel.get_by_text("个人主页").focus()
+        p.keyboard.press("Escape")
+        panel.wait_for(state="detached")
+        self.assertTrue(trigger.evaluate("el => el === document.activeElement"))
+        trigger.click()
+        panel.get_by_text("编辑资料").click()
+        dialog = p.get_by_role("dialog", name="编辑资料")
+        dialog.wait_for()
+        p.wait_for_load_state("networkidle")
+        before = calls.count(("GET", "/api/users/me/stats"))
+        dialog.get_by_role("button", name="关闭", exact=True).click()
+        p.wait_for_url("**/profile")
+        p.wait_for_load_state("networkidle")
+        self.assertEqual(calls.count(("GET", "/api/users/me/stats")), before)
+        self.assert_no_reload()
+
+    def test_account_menu_mobile_retry_and_logout(self):
+        p = self.p
+        p.set_viewport_size({"width": 320, "height": 480})
+        p.route("**/api/auth/me", lambda r: r.fulfill(json={"data": dict(
+            user, realName="很长的姓名" * 6, username="longname" * 8, role="user", roles=["user"])}))
+        self.visit("/problems")
+        trigger = p.get_by_role("button", name="账号菜单")
+        panel = p.get_by_role("region", name="我的账号")
+        bad.add("/api/users/me/stats")
+        trigger.click()
+        panel.get_by_text("重试").wait_for()
+        self.assertTrue(panel.evaluate("""el => el.scrollWidth === el.clientWidth &&
+            el.getBoundingClientRect().right <= innerWidth && el.getBoundingClientRect().left >= 0"""))
+        bad.remove("/api/users/me/stats")
+        p.route("**/api/users/me/stats", lambda r: r.fulfill(json={"data": {"solvedCount": 17}}))
+        panel.get_by_text("重试").click()
+        panel.get_by_text("17", exact=True).wait_for()
+        p.locator(".topbar .crumb").click()
+        panel.wait_for(state="detached")
+        trigger.click()
+        with p.expect_request("**/api/auth/logout"):
+            panel.get_by_text("退出登录").click()
+        p.wait_for_url("**/login")
+        self.assertEqual(p.locator(".account-menu").count(), 0)
+
     def test_all_sidebar_pages_keep_shell_with_slow_apis(self):
         p = self.p
         self.visit("/problems")

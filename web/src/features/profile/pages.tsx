@@ -36,7 +36,7 @@ import type { Problem, RatingRecord, Role, Submission, User, UserActivityPoint, 
 
 Chart.register(...registerables);
 
-export function ProfilePage({ user, toast, onUserChanged }: { user: User; toast: (type: 'success' | 'error' | 'info', message: string) => void; onUserChanged?: (u: User) => void }) {
+export function ProfilePage({ user, toast, onUserChanged, editRequested }: { user: User; editRequested?: boolean; toast: (type: 'success' | 'error' | 'info', message: string) => void; onUserChanged?: (u: User) => void }) {
   // 查看他人：?userId= 且不同于自己 → 他人公开资料模式（无编辑/私密数据）
   const targetId = (() => {
     const t = new URLSearchParams(window.location.search).get('userId');
@@ -91,7 +91,12 @@ export function ProfilePage({ user, toast, onUserChanged }: { user: User; toast:
     });
     return Array.from(map.values());
   }, [subs]);
+  const editFromMenu = isSelf && editRequested === true;
   const [editOpen, setEditOpen] = useState(false);
+  const closeEditor = () => {
+    setEditOpen(false);
+    if (editFromMenu) navigate('/profile', { replace: true });
+  };
   const [saving, setSaving] = useState(false);
   const [profile, setProfile] = useState({
     realName: user.realName,
@@ -201,7 +206,7 @@ export function ProfilePage({ user, toast, onUserChanged }: { user: User; toast:
 
       // 3. 无邮箱修改：保存完成即关闭
       setSavedProfile(structuredClone(profile));
-      setEditOpen(false);
+      closeEditor();
       if (nonEmailChanged) toast('success', '资料已保存');
     } catch (e) {
       toast('error', e instanceof Error && e.message ? e.message : '保存失败，请重试');
@@ -474,10 +479,10 @@ export function ProfilePage({ user, toast, onUserChanged }: { user: User; toast:
 
       <Modal
         title="编辑资料"
-        open={editOpen}
+        open={editOpen || editFromMenu}
         onClose={() => {
           if (editDirty) { setEditLeaveOpen(true); return; }
-          setEditOpen(false);
+          closeEditor();
         }}
         footer={
           <Button className="btn-primary" disabled={saving || !profileDirty} onClick={saveProfile}>
@@ -542,7 +547,12 @@ export function ProfilePage({ user, toast, onUserChanged }: { user: User; toast:
         confirmText="放弃修改并关闭"
         danger
         onCancel={() => setEditLeaveOpen(false)}
-        onConfirm={() => { setEditLeaveOpen(false); setEditOpen(false); }}
+        onConfirm={() => {
+          setEditLeaveOpen(false);
+          setProfile(savedProfile);
+          setPwd({ old: '', next: '', confirm: '' });
+          closeEditor();
+        }}
       />
     </div>
   );
