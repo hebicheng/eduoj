@@ -14,9 +14,8 @@
   content: '';
   width: 52px;
   height: 52px;
-  border-radius: 14px;
-  background: url('/favicon.svg') center / contain no-repeat;
-  box-shadow: 0 6px 18px rgba(75, 79, 214, .16);
+  background: url('/favicon.svg?v=fold') center / contain no-repeat;
+  filter: drop-shadow(0 5px 9px rgba(75, 79, 214, .16));
 }
 
 .page-loading::after {

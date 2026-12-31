@@ -10,7 +10,6 @@ import {
   BadgeCheck,
   BarChart3,
   Bell,
-  Braces,
   Building2,
   Check,
   CheckCircle2,

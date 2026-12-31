@@ -1,3 +1,8 @@
+import { appHref } from './basePath';
+
+/** 与 index.html / PageLoading.css 共用同一张图，保留子路径前缀。 */
+export const DEFAULT_SITE_MARK = appHref('/favicon.svg?v=fold');
+
 /** 估算站名文本宽度（单位 em）：ASCII 按 0.62em，CJK 按 1em */
 export function estimateTextWidth(name: string, fontSize: number): number {
   let units = 0;

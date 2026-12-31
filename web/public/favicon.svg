@@ -1,5 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="8" fill="#4f46e5"/>
-  <path d="M11 9l-6 7 6 7" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M21 9l6 7-6 7" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="indigo" x1=".12" y1="0" x2=".78" y2="1">
+      <stop stop-color="#7779ff"/>
+      <stop offset=".53" stop-color="#5658eb"/>
+      <stop offset="1" stop-color="#393ec6"/>
+    </linearGradient>
+    <linearGradient id="back" x1=".18" y1=".28" x2=".81" y2="1">
+      <stop stop-color="#8e9def"/>
+      <stop offset=".39" stop-color="#c8d4ff"/>
+      <stop offset="1" stop-color="#f9fbff"/>
+    </linearGradient>
+    <linearGradient id="face" x1=".04" y1=".93" x2=".53" y2=".38">
+      <stop stop-color="#e2eaff"/>
+      <stop offset=".35" stop-color="#fafbff"/>
+      <stop offset="1" stop-color="white"/>
+    </linearGradient>
+    <g id="bracket">
+      <path d="M13 43L38.4 65Q41.5 67.8 41.5 71.2V78.4Q41.5 82.5 38.1 79.8L13.8 58.6Q5.3 51.4 13 43" fill="url(#back)"/>
+      <path d="M13.8 41.4L38.1 20.2Q41.5 17.5 41.5 21.6V28.8Q41.5 32.2 38.4 35L18.8 52.1Q13.8 56.4 11.5 56.1Q5.75 48.8 13.8 41.4Z" fill="url(#face)"/>
+    </g>
+  </defs>
+  <path fill="url(#indigo)" d="M50 0C69 0 79 0 86 4.2Q95.8 10 98.3 21C100 28 100 38 100 50C100 69 100 79 95.8 86Q90 95.8 79 98.3C72 100 62 100 50 100C31 100 21 100 14 95.8Q4.2 90 1.7 79C0 72 0 62 0 50C0 31 0 21 4.2 14Q10 4.2 21 1.7C28 0 38 0 50 0Z"/>
+  <use href="#bracket"/>
+  <use href="#bracket" transform="rotate(180 50 50)"/>
 </svg>

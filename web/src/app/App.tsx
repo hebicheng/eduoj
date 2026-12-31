@@ -4,7 +4,6 @@ import { PendingRoute } from '../shared/ui/PendingRoute';
 import { AppLink } from '../shared/ui/AppLink';
 import {
   ArrowLeft,
-  Braces,
   Eye,
   EyeOff,
   Lock,
@@ -22,7 +21,8 @@ import { ProblemsPage } from '../features/problems/listPage';
 import { setLanguageCatalog } from '../features/problems/utils/languageCatalog';
 import { hasCapability } from '../shared/auth';
 import { currentAppRoute, hasPendingLeave, isKnownRoute, navigate, notifyRouteBlocked } from '../shared/lib/router';
-import { fitBrandFontSize, splitBrand } from '../shared/lib/siteBrand';
+import { DEFAULT_SITE_MARK } from '../shared/lib/siteBrand';
+import { SiteBrand, SiteMark } from '../shared/ui/SiteBrand';
 import { useSiteInfo } from '../shared/lib/useSiteInfo';
 import { displayName } from '../shared/lib/userIdentity';
 import type { Capability, PublicSiteInfo, Role, Toast, User } from '../shared/types';
@@ -157,7 +157,7 @@ const RoutedApp = memo(function RoutedApp({ route }: { route: string }) {
   // 网站图标：随配置立即生效（未配置回退默认 /favicon.svg）
   useEffect(() => {
     const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-    if (link) link.href = site?.faviconUrl?.trim() || appHref('/favicon.svg');
+    if (link) link.href = site?.faviconUrl?.trim() || DEFAULT_SITE_MARK;
   }, [site?.faviconUrl]);
 
   // 浏览器标签名：随站点名称配置即时生效（未配置回退默认 EduOJ）
@@ -682,16 +682,6 @@ function LoginPage({ onLogin, toast, site }: {
   const [captchaVerification, setCaptchaVerification] = useState('');
   const [captchaReset, setCaptchaReset] = useState(0);
   const [remember, setRemember] = useState(false);
-  const brandName = site?.siteName?.trim() || 'EduOJ';
-  const brandParts = splitBrand(brandName);
-  const brandNameRef = useRef<HTMLSpanElement>(null);
-  const [brandSize, setBrandSize] = useState(17);
-  // 按登录页品牌区实际可用宽度计算站名字号（中文 1em / ASCII 0.62em），保证完整显示
-  useLayoutEffect(() => {
-    const brand = brandNameRef.current?.closest('.brand') as HTMLElement | null;
-    if (!brand) return;
-    setBrandSize(fitBrandFontSize(brandName, Math.max(200, brand.clientWidth - 30 - 10 - 2)));
-  }, [brandName]);
 
   /** 按用户主角色跳转对应工作台(05 §2.1:角色由账号决定,不由前端选择)。对齐 renderPage() 路由。 */
   function redirectForRole(role: Role) {
@@ -737,17 +727,7 @@ function LoginPage({ onLogin, toast, site }: {
     <div className="login-page">
       <div className="login-card">
         <section className="login-intro">
-          <AppLink
-            className="brand"
-            href="/"
-          >
-            <span className="mark">{site?.logoUrl ? <img src={site.logoUrl} alt="logo" /> : <Braces />}</span>
-            {site === undefined ? <span className="brand-skeleton" aria-hidden /> : (
-              <span className="name" ref={brandNameRef} style={{ fontSize: brandSize }}>
-                {brandParts.accent ? <><span>{brandParts.prefix}</span><span>{brandParts.accent}</span></> : brandParts.prefix}
-              </span>
-            )}
-          </AppLink>
+          <SiteBrand site={site} />
           <h1>{site?.subtitle?.trim() || '在线评测与教学一体化平台'}</h1>
           <p>从公开刷题、课程作业、比赛训练到教学统计，统一账号和统一权限边界。</p>
         </section>
@@ -815,7 +795,7 @@ function MaintenancePage({ site }: { site: PublicSiteInfo }) {
   return (
     <div className="login-page">
       <div className="maintenance-card">
-        <span className="mark">{site.logoUrl ? <img src={site.logoUrl} alt="logo" /> : <Braces />}</span>
+        <SiteMark logoUrl={site.logoUrl} size={52} />
         <h2>{site.siteName || '系统维护中'}</h2>
         <RichText text={site.maintenanceNotice?.trim() || '平台正在进行维护升级，请稍后再试。'} />
         <small className="muted">如有紧急问题，请联系平台管理员。</small>
@@ -832,7 +812,7 @@ function CardLike({ children }: { children: React.ReactNode }) {
 function HomeworkExamRedirect() {
   return (
     <CardLike>
-      <Braces style={{ width: 44, height: 44, color: 'var(--brand)' }} />
+      <SiteMark size={44} />
       <h2>请从课程进入</h2>
       <p>作业与考试在课程内进行，提交记录暂不支持直接跳回题目页。请先进入对应课程查看作业/考试。</p>
       <div style={{ display: 'flex', gap: 12 }}>

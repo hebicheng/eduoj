@@ -183,6 +183,43 @@ class Reliability(unittest.TestCase):
         if folder := os.getenv("OJ_SCREENSHOTS"):
             self.p.screenshot(path=Path(folder) / (name + ".png"), animations="disabled")
 
+    def test_default_site_brand(self):
+        p = self.p
+        site = {"siteName": "SICNU OJ", "logoUrl": "", "faviconUrl": "", "openRegister": True}
+        p.route("**/api/system/public", lambda r: r.fulfill(json={"data": site}))
+        for path in ["/problems", "/login", "/register", "/forgot-password"]:
+            with self.subTest(path=path):
+                self.visit(path, login=False)
+                home = p.get_by_role("link", name="SICNU OJ", exact=True)
+                home.locator(".site-wordmark").wait_for()
+                mark = home.locator(".site-mark")
+                self.assertTrue(mark.evaluate("img => img.naturalWidth > 0"))
+                self.assertEqual(mark.get_attribute("src"), p.locator('link[rel=icon]').get_attribute("href"))
+                self.assertEqual(mark.bounding_box()["width"], 30)
+                self.assertEqual(home.get_attribute("href"), "/")
+        site["maintenance"] = True
+        self.visit("/login", login=False)
+        mark = p.locator(".maintenance-card .site-mark")
+        self.assertEqual(mark.bounding_box()["width"], 52)
+        self.assertEqual(mark.get_attribute("src"), p.locator('link[rel=icon]').get_attribute("href"))
+
+    def test_site_brand_custom_settings(self):
+        p = self.p
+        site = {"siteName": "自定义站点 OJ", "logoUrl": "/logo.svg", "faviconUrl": "/tab.png"}
+        p.route("**/api/system/public", lambda r: r.fulfill(json={"data": site}))
+        p.route("**/logo.svg", lambda r: r.fulfill(path=dist / "favicon.svg"))
+        self.visit("/problems", login=False)
+        brand = p.locator("a.brand")
+        self.assertEqual(brand.locator(".name").text_content(), site["siteName"])
+        self.assertEqual(brand.locator(".site-mark").get_attribute("src"), "/logo.svg")
+        self.assertEqual(p.locator('link[rel=icon]').get_attribute("href"), "/tab.png")
+        p.route("**/missing.svg", lambda r: r.fulfill(status=404))
+        site.update(siteName="SICNU OJ", logoUrl="/missing.svg", faviconUrl="")
+        p.evaluate("window.dispatchEvent(new Event('eduoj:site-changed'))")
+        brand.locator(".site-wordmark").wait_for()
+        brand.locator('.site-mark[src^="/favicon.svg"]').wait_for()
+        self.assertTrue(p.locator('link[rel=icon]').get_attribute("href").startswith("/favicon.svg"))
+
     def test_captcha_retries_failed_styles_script_and_image(self):
         p = self.p
         # Fail the head stylesheet and its first replacement.
@@ -214,6 +251,8 @@ class Reliability(unittest.TestCase):
             p.goto("https://oj.test/", wait_until="commit")
         wait = p.get_by_role("status", name="正在加载页面")
         wait.wait_for()
+        self.assertIn(p.locator('link[rel=icon]').get_attribute("href"),
+                      wait.evaluate("e => getComputedStyle(e, '::before').backgroundImage"))
         self.assertEqual(p.locator(".skeleton, .sidebar").count(), 0)
         self.assertEqual(wait.bounding_box()["height"], 720)
         self.screenshot("startup")
@@ -229,7 +268,10 @@ class Reliability(unittest.TestCase):
         self.screenshot("session-mobile")
         session.pop().fulfill(json={"data": None})
         p.locator(".pset").wait_for()
-        self.assertEqual(p.locator(".page-loading").count(), 0)
+        # 游客从首页转到题库时允许顶部进度条短暂显示，整页占位必须已卸载。
+        self.assertEqual(p.locator(".page-loading:not(.page-loading-bar)").count(), 0)
+        p.wait_for_url("**/problems")
+        p.locator(".page-loading").wait_for(state="detached")
 
     def watch_navigation(self):
         # Detect even a brief appearance of the full-screen fallback after boot.

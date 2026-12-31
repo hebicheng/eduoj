@@ -11,7 +11,6 @@ import {
   BookOpen,
   CalendarCheck,
   CalendarDays,
-  Braces,
   Building2,
   CheckCheck,
   CheckCircle2,
@@ -48,7 +47,7 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import type { Capability, NavItem, Role, Toast, User } from '../types';
 import { hasCapability } from '../auth';
 import { navigate } from '../lib/router';
-import { fitBrandFontSize, splitBrand } from '../lib/siteBrand';
+import { SiteBrand } from './SiteBrand';
 import { useSiteInfo } from '../lib/useSiteInfo';
 import { AccountMenu } from './AccountMenu';
 import { api, type AppNotification } from '../api';
@@ -483,17 +482,6 @@ export function AppShell({
     document.body.style.overflow = 'hidden';
     return () => { document.body.style.overflow = ''; };
   }, [navOpen]);
-  const brandName = siteInfo?.siteName?.trim() || 'EduOJ';
-  const brandParts = splitBrand(brandName);
-  const brandNameRef = useRef<HTMLSpanElement>(null);
-  const [brandSize, setBrandSize] = useState(17);
-  // 按菜单栏实际可用宽度计算站名字号（中文 1em / ASCII 0.62em 估算），保证完整显示
-  useLayoutEffect(() => {
-    const brand = brandNameRef.current?.closest('.brand') as HTMLElement | null;
-    if (!brand) return;
-    const available = brand.clientWidth - 36 - 30 - 10 - 2; // padding(18×2) - mark(30) - gap(10) - 余量
-    setBrandSize(fitBrandFontSize(brandName, Math.max(120, available)));
-  }, [brandName]);
 
   const refreshUnread = () => {
     const version = notifRequest.current;
@@ -605,14 +593,7 @@ export function AppShell({
     <div className={`app${fullscreen ? ' app-fullscreen' : ''}${navOpen ? ' nav-open' : ''}`}>
       {fullscreen ? null : (
         <aside className="sidebar" onClick={() => setNavOpen(false)}>
-          <AppLink className="brand" href="/">
-            <span className="mark">{siteInfo?.logoUrl ? <img src={siteInfo.logoUrl} alt="logo" /> : <Braces />}</span>
-            {siteInfo === undefined ? <span className="brand-skeleton" aria-hidden /> : (
-              <span className="name" ref={brandNameRef} style={{ fontSize: brandSize }}>
-                {brandParts.accent ? <><span>{brandParts.prefix}</span><span>{brandParts.accent}</span></> : <span className="plain">{brandParts.prefix}</span>}
-              </span>
-            )}
-          </AppLink>
+          <SiteBrand site={siteInfo} />
           <div className="nav-scroll">
             <NavGroup {...navProps} label="学习" items={user ? studentNav : anonymousStudentNav} allowAnonymous={!user} />
             {user ? <NavGroup {...navProps} label="活动管理" items={activitySuperNav} roles={['admin', 'super']} /> : null}

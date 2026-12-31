@@ -162,8 +162,8 @@
 
 .login-page{min-height:100vh;display:grid;place-items:center;background:radial-gradient(circle at 10% 10%,#eef0fe 0,#f6f7f9 42%,#fff 100%);padding:24px}
 .login-card{width:min(980px,100%);display:grid;grid-template-columns:1fr 420px;background:#fff;border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow-lg);overflow:hidden}
-.login-intro{padding:44px;background:linear-gradient(145deg,#5a5fe0,#3f43c9);color:#fff}
-.login-intro .brand{border:0;color:#fff;padding:0;height:auto;margin-bottom:60px;cursor:pointer;user-select:none;display:inline-flex;align-items:center;gap:12px;text-decoration:none}
+.login-intro{min-width:0;padding:44px;background:linear-gradient(145deg,#5a5fe0,#3f43c9);color:#fff}
+.login-intro .brand{border:0;color:#fff;padding:0;height:auto;margin-bottom:60px;cursor:pointer;user-select:none;display:inline-flex;align-items:center;max-width:100%;text-decoration:none}
 .login-intro p{opacity:.86;margin-top:10px}
 .login-form{padding:34px}
 .login-form h2{margin:0 0 18px;font-size:19px}
@@ -2385,28 +2385,24 @@ body.has-modal .contest-manage-table .row-actions .btn:active{
 .login-remember:hover .login-remember-text{color:var(--ink-2)}
 
 /* ═══ 站点品牌（配置 logo/siteName 生效） ═══ */
-.brand .mark img,.login-intro .brand .mark img{width:100%;height:100%;object-fit:contain;border-radius:9px;display:block;background:#fff}
+.site-mark{display:block;flex:none;object-fit:contain}
+.site-mark.custom{background:#fff;border-radius:28%}
+a.brand{color:#181d34}
+.brand .site-wordmark{width:94px;height:auto;display:block}
+.login-intro .brand{--wordmark-accent:#fff}
+.login-intro .site-mark{border-radius:28%;box-shadow:0 0 0 1px #ffffff66,0 2px 5px #22257833}
 /* 品牌名加载中占位（skeleton）：避免"先显示默认名，再闪成配置站名" */
 .brand-skeleton{display:inline-block;width:72px;height:16px;border-radius:5px;background:linear-gradient(90deg,#eef0f3 25%,#e2e5ea 50%,#eef0f3 75%);background-size:200% 100%;animation:brand-shimmer 1.2s ease-in-out infinite;flex:none}
 @keyframes brand-shimmer{to{background-position:-200% 0}}
-/* 站名与 logo 垂直居中 + 超长单行省略：收紧行高、2px 视觉重心补偿（glyph 顶部在 line-height:1 容器内偏上，下移补偿），nowrap+ellipsis 兜底 */
-.brand .name{line-height:1;display:inline-flex;align-items:center;transform:translateY(2px);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 自定义站名按实际可用宽度缩放，保留 OJ 后缀的配色。 */
+.brand .name{display:flex;align-items:center;flex:1 1 auto;min-width:0;white-space:pre;font-weight:750;line-height:1.2}
 .brand .name>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.brand .mark{flex:none}
-/* 菜单栏 "OJ" 品牌色：用品牌渐变深端色（更饱和），浅色背景上更清晰 */
-.brand .name span{color:#4b4fd6}
-/* 菜单栏非 EduOJ 站名：柔和灰蓝（--ink-2），避免纯黑生硬 */
-.brand .name .plain{color:var(--ink-2)}
-/* 登录页深蓝背景：站名全白（含 Edu/OJ 高亮片段），避免品牌紫在深蓝底上对比度不足 */
-.login-intro .brand .name{color:#fff}
-.login-intro .brand .name span{color:#fff}
+.brand .name .brand-accent{flex:none;color:var(--wordmark-accent,#494de0)}
 /* 登录页底部备案 / 版权（不突出） */
 .login-meta{position:fixed;bottom:16px;left:0;right:0;display:flex;justify-content:center;gap:18px;font-size:11.5px;color:var(--ink-3);opacity:.72;text-align:center;pointer-events:none}
 /* 维护模式页 */
 .maintenance-card{width:min(420px,100%);background:#fff;border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow-lg);padding:40px 34px;text-align:center;display:grid;gap:12px;justify-items:center}
-.maintenance-card .mark{width:52px;height:52px;border-radius:14px;background:linear-gradient(140deg,#6d72ff,#4b4fd6);display:grid;place-items:center;color:#fff;margin-bottom:6px;overflow:hidden}
-.maintenance-card .mark svg{width:26px;height:26px}
-.maintenance-card .mark img{width:100%;height:100%;object-fit:contain}
+.maintenance-card .site-mark{margin-bottom:6px}
 .maintenance-card h2{font-size:20px}
 .maintenance-card p{color:var(--ink-2);line-height:1.7}
 .maintenance-card .rich-text{max-width:340px;text-align:left;font-size:13.5px;color:var(--ink-2);line-height:1.7}

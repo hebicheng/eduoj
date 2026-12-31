@@ -1,11 +1,11 @@
 import { Skeleton } from '../../shared/ui/Skeleton';
 import { AppLink } from '../../shared/ui/AppLink';
-import { ArrowLeft, Braces, CheckCircle2, Eye, EyeOff, KeyRound, Loader2, Lock, Mail, ShieldAlert, User, UserPlus } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Eye, EyeOff, KeyRound, Loader2, Lock, Mail, ShieldAlert, User, UserPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api';
 import { Button, SliderCaptcha } from '../../shared/ui';
 import { navigate } from '../../shared/lib/router';
-import { splitBrand } from '../../shared/lib/siteBrand';
+import { SiteBrand } from '../../shared/ui/SiteBrand';
 import { useSiteInfo } from '../../shared/lib/useSiteInfo';
 import { passwordMatches, passwordStrengthHint, usePasswordStrength } from '../../shared/lib/passwordPolicy';
 
@@ -13,20 +13,11 @@ type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
 
 function AuthShell({ children }: { children: React.ReactNode }) {
   const siteInfo = useSiteInfo();
-  const brandParts = splitBrand(siteInfo?.siteName?.trim() || 'EduOJ');
   return (
     <div className="login-page">
       <div className="login-card">
         <section className="login-intro">
-          <AppLink
-            className="brand"
-            href="/"
-          >
-            <span className="mark">{siteInfo?.logoUrl ? <img src={siteInfo.logoUrl} alt="logo" /> : <Braces />}</span>
-            {siteInfo === undefined ? <span className="brand-skeleton" aria-hidden /> : (
-              <span className="name">{brandParts.accent ? <><span>{brandParts.prefix}</span><span>{brandParts.accent}</span></> : brandParts.prefix}</span>
-            )}
-          </AppLink>
+          <SiteBrand site={siteInfo} />
           <h1>{siteInfo?.subtitle?.trim() || '在线评测与教学一体化平台'}</h1>
           <p>从公开刷题、课程作业、比赛训练到教学统计，统一账号和统一权限边界。</p>
         </section>
