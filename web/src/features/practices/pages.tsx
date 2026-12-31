@@ -1,3 +1,4 @@
+import { RequestFailure } from '../../shared/components/RequestFailure';
 import { Skeleton, SkeletonBar } from '../../shared/ui/Skeleton';
 import { useListRequest } from '../../shared/hooks/useListRequest';
 import { ListPlaceholder } from '../../shared/components/ListPlaceholder';
@@ -11,7 +12,6 @@ import { FavoriteButton } from '../../shared/components/FavoriteButton';
 import { ModeTabs, type PracticeMode } from '../../shared/components/ModeTabs';
 import { problemHref } from '../problems/utils/routing';
 import { formatContestPeriod } from '../contests/utils/contest';
-import { ResourceNotFound } from '../../shared/components/ResourceNotFound';
 import { PracticeAnnouncementsTab } from './components/PracticeAnnouncementsTab';
 import { PracticeClarificationsTab } from './components/PracticeClarificationsTab';
 import { PracticeStandingsTab } from './components/PracticeStandingsTab';
@@ -249,7 +249,7 @@ export function PracticeListPage({ user, toast }: { user: User | null; toast: To
 /** 练习详情（docs/23 §6.3）：Hero 进度 + Tab（题目/排行榜/提交记录/公告/讨论）。 */
 export function PracticeDetailPage({ user, toast, practiceId }: { user: User | null; toast: ToastFn; practiceId: string }) {
   const [practice, setPractice] = useState<Practice | null>(null);
-  const [notFound, setNotFound] = useState(false);
+  const detail = useListRequest(true);
   const [tab, setTab] = useState<DetailTab>(detailTabFromLocation);
   const [announcements, setAnnouncements] = useState<ContestAnnouncement[]>([]);
   const [clarifications, setClarifications] = useState<ContestClarification[]>([]);
@@ -288,15 +288,13 @@ export function PracticeDetailPage({ user, toast, practiceId }: { user: User | n
   };
 
   const loadPractice = () => {
-    api.getPractice(practiceId)
-      .then((p) => {
-        setPractice(p);
-        if (loggedIn) {
-          refreshAnnouncements();
-          if (p.clarificationEnabled) refreshClarifications();
-        }
-      })
-      .catch(() => setNotFound(true));
+    detail.run(() => api.getPractice(practiceId), p => {
+      setPractice(p);
+      if (loggedIn) {
+        refreshAnnouncements();
+        if (p.clarificationEnabled) refreshClarifications();
+      }
+    });
   };
 
   const handleEnter = (problemId?: string) => {
@@ -339,8 +337,9 @@ export function PracticeDetailPage({ user, toast, practiceId }: { user: User | n
 
   // 对齐比赛 ContestDetailPage：20s 轮询刷新进度/榜单/提交记录/公告/答疑（轮询失败不触发 404）
   useEffect(() => {
+    if (detail.failed) return;
     const timer = window.setInterval(() => {
-      api.getPractice(practiceId).then(setPractice).catch(() => undefined);
+      detail.run(() => api.getPractice(practiceId), setPractice);
       if (tab === 'announcements') refreshAnnouncements();
       if (tab === 'clarifications') refreshClarifications();
       if (tab === 'standing' && loggedIn) {
@@ -352,7 +351,7 @@ export function PracticeDetailPage({ user, toast, practiceId }: { user: User | n
     }, 20000);
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [practiceId, tab, loggedIn, submissionPage, submissionScope, submissionFilter]);
+  }, [practiceId, tab, loggedIn, submissionPage, submissionScope, submissionFilter, detail.failed]);
 
   useEffect(() => {
     if (tab !== 'standing' || !loggedIn || !practice) return;
@@ -379,8 +378,8 @@ export function PracticeDetailPage({ user, toast, practiceId }: { user: User | n
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [practice, tab, canManage, loggedIn]);
 
-  if (notFound) return <ResourceNotFound title="练习不存在" detail="练习可能已被删除，或链接不正确。" backHref="/practices" backLabel="返回练习列表" />;
-  if (!practice) return <Skeleton layout="detail" label="正在加载" />;
+  if (detail.failed) return <RequestFailure resource="练习" error={detail.error} retry={loadPractice} backHref="/practices" backLabel="返回练习列表" />;
+  if (detail.loading || !practice) return <Skeleton layout="detail" label="正在加载" />;
 
   const statusMeta = practiceStatusMeta(practice.status);
   const firstProblem = practice.problems?.[0];
@@ -400,8 +399,8 @@ export function PracticeDetailPage({ user, toast, practiceId }: { user: User | n
       <button className={`tab ${tab === 'problems' ? 'active' : ''}`} onClick={() => activateTab('problems')}><ListChecks />题目</button>
       {showLeaderboard ? <button className={`tab ${tab === 'standing' ? 'active' : ''}`} onClick={() => activateTab('standing')}><TrendingUp />进度</button> : null}
       {showSubmissions ? <button className={`tab ${tab === 'submissions' ? 'active' : ''}`} onClick={() => activateTab('submissions')}><History />提交记录</button> : null}
-      <button className={`tab ${tab === 'announcements' ? 'active' : ''}`} onClick={() => activateTab('announcements')}><Megaphone />公告{announcements.length ? ` · ${announcements.length}` : ''}</button>
-      {practice.clarificationEnabled && loggedIn ? <button className={`tab ${tab === 'clarifications' ? 'active' : ''}`} onClick={() => activateTab('clarifications')}><MessageSquareText />答疑{clarifications.length ? ` · ${clarifications.length}` : ''}</button> : null}
+      <button className={`tab ${tab === 'announcements' ? 'active' : ''}`} onClick={() => activateTab('announcements')}><Megaphone />公告{!announcementsRequest.failed && announcements.length ? ` · ${announcements.length}` : ''}</button>
+      {practice.clarificationEnabled && loggedIn ? <button className={`tab ${tab === 'clarifications' ? 'active' : ''}`} onClick={() => activateTab('clarifications')}><MessageSquareText />答疑{!clarificationsRequest.failed && clarifications.length ? ` · ${clarifications.length}` : ''}</button> : null}
     </div>
   );
 
@@ -487,14 +486,14 @@ export function PracticeDetailPage({ user, toast, practiceId }: { user: User | n
 
       {tab === 'standing' ? (
         anonymous ? <EmptyState title="登录后查看进度" detail="练习进度需要登录后查看。" icon={<TrendingUp />} />
-          : showLeaderboard && (standingsRequest.failed || standingsRequest.loading) ? <ListPlaceholder request={standingsRequest} layout="table" />
+          : showLeaderboard && (standingsRequest.failed || standingsRequest.loading) ? <ListPlaceholder resource="练习进度" request={standingsRequest} layout="table" />
           : showLeaderboard ? <PracticeStandingsTab standing={standing ?? { practiceId, rows: [], labels: [] }} showMine={Boolean(user && user.id !== '__guest__')} />
             : <EmptyState title="进度未开启" detail="管理员关闭了本练习的进度展示。" icon={<TrendingUp />} />
       ) : null}
 
       {tab === 'submissions' ? (
         anonymous ? <EmptyState title="登录后查看提交记录" detail="练习提交记录需要登录后查看。" icon={<History />} />
-          : showSubmissions && (submissionsRequest.failed || (submissionsRequest.loading && !submissionRows.length)) ? <ListPlaceholder request={submissionsRequest} layout="table" />
+          : showSubmissions && (submissionsRequest.failed || (submissionsRequest.loading && !submissionRows.length)) ? <ListPlaceholder resource="提交记录" request={submissionsRequest} layout="table" />
           : showSubmissions ? (
             <PracticeSubmissionsTab
               practiceId={practice.id}
@@ -513,12 +512,12 @@ export function PracticeDetailPage({ user, toast, practiceId }: { user: User | n
       ) : null}
 
       {tab === 'announcements' ? (
-        loggedIn && (announcementsRequest.loading || announcementsRequest.failed) ? <ListPlaceholder request={announcementsRequest} layout="list" /> :
+        loggedIn && (announcementsRequest.loading || announcementsRequest.failed) ? <ListPlaceholder resource="公告" request={announcementsRequest} layout="list" /> :
         <PracticeAnnouncementsTab practice={practice} announcements={announcements} user={user ?? GUEST_USER} toast={toast} onChange={setAnnouncements} />
       ) : null}
 
       {tab === 'clarifications' ? (
-        loggedIn && practice.clarificationEnabled && (clarificationsRequest.loading || clarificationsRequest.failed) ? <ListPlaceholder request={clarificationsRequest} layout="list" /> :
+        loggedIn && practice.clarificationEnabled && (clarificationsRequest.loading || clarificationsRequest.failed) ? <ListPlaceholder resource="答疑" request={clarificationsRequest} layout="list" /> :
         loggedIn ? (
           <div style={{ marginTop: '16px' }}>
             <PracticeClarificationsTab

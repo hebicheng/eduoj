@@ -1,3 +1,5 @@
+import { RequestFailure } from '../../../../shared/components/RequestFailure';
+import { useListRequest } from '../../../../shared/hooks/useListRequest';
 import { Skeleton } from '../../../../shared/ui/Skeleton';
 import { FilePlus2, ListPlus, Pencil, Plus, SearchX, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -62,7 +64,7 @@ export function AssignmentProblemsEditor({
   const [page, setPage] = useState(1);
   const [items, setItems] = useState<Problem[]>([]);
   const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
+  const library = useListRequest();
   const [workingId, setWorkingId] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<AssignmentProblem | null>(null);
 
@@ -83,7 +85,6 @@ export function AssignmentProblemsEditor({
 
   useEffect(() => {
     if (!libraryOpen) return;
-    setLoading(true);
     const base = { pageNo: page, pageSize: PAGE_SIZE };
     const modeQuery = modeFilter === 'all' ? {} : { practiceMode: modeFilter as 'acm' | 'oi' };
     const query = libraryTab === 'public'
@@ -91,10 +92,10 @@ export function AssignmentProblemsEditor({
       // 个人题库：当前用户所有域的题（teacher/admin 并集，不按 manageScope 过滤）——
       // 教师域建的题也应能在课程作业/考试中导入
       : { ...base, ...modeQuery, owner: 'mine' as const, assetScope: 'personal' as const };
-    api.listProblemsPage(query)
-      .then((res) => { setItems(res.data ?? []); setTotal(res.page?.total ?? res.data.length); })
-      .catch(() => { toast('error', '题库加载失败'); setItems([]); setTotal(0); })
-      .finally(() => setLoading(false));
+    library.run(() => api.listProblemsPage(query), res => {
+      setItems(res.data ?? []);
+      setTotal(res.page?.total ?? res.data.length);
+    });
   }, [libraryOpen, libraryTab, modeFilter, page]);
 
   const importAsset = async (problem: Problem) => {
@@ -245,7 +246,7 @@ export function AssignmentProblemsEditor({
               <div className="sp" />
               <span className="muted t-sm">共 {total} 道题</span>
             </div>
-            {loading ? (
+            {library.failed ? <RequestFailure resource="题库" error={library.error} retry={library.retry} /> : library.loading ? (
               <Skeleton layout="list" label="正在加载可导入题目" />
             ) : items.length > 0 ? (
               <div className="contest-bank-list contest-library-list mt-16">

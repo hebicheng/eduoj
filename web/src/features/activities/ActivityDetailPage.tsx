@@ -1,3 +1,5 @@
+import { useListRequest } from '../../shared/hooks/useListRequest';
+import { RequestFailure } from '../../shared/components/RequestFailure';
 import { Skeleton } from '../../shared/ui/Skeleton';
 import {
   CalendarDays,
@@ -11,9 +13,8 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { ApiError, api, isNotFoundError } from '../../shared/api';
+import { ApiError, api } from '../../shared/api';
 import { Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, RichText, Select } from '../../shared/ui';
-import { ResourceNotFound } from '../../shared/components/ResourceNotFound';
 import { navigate } from '../../shared/lib/router';
 import type { Activity, ActivityFormField, ActivityRegStatus, User } from '../../shared/types';
 import {
@@ -35,41 +36,13 @@ const REG_STATUS_META: Record<ActivityRegStatus, { tone: string; label: string }
 
 export function ActivityDetailPage({ activityId, user, toast }: { activityId: string; user: User | null; toast: ToastFn }) {
   const [activity, setActivity] = useState<Activity | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [attempt, setAttempt] = useState(0);
-  const [notFound, setNotFound] = useState(false);
-
+  const detail = useListRequest();
   useEffect(() => {
-    setLoading(true);
-    setNotFound(false);
-    api.getActivity(activityId)
-      .then(setActivity)
-      .catch((e) => {
-        // 资源不存在(404)或未发布(403 FORBIDDEN)统一走 ResourceNotFound，与项目其他详情页一致
-        if (isNotFoundError(e) || (e instanceof ApiError && e.status === 403)) {
-          setNotFound(true);
-        } else {
-          toast('error', e instanceof ApiError ? e.message : '加载失败，请稍后重试');
-        }
-      })
-      .finally(() => setLoading(false));
-  }, [activityId, attempt]);
+    detail.run(() => api.getActivity(activityId), setActivity);
+  }, [activityId, detail.run]);
 
-  if (loading) {
-    return <Skeleton layout="detail" />;
-  }
-  if (!activity && !notFound) return <EmptyState title="活动加载失败" tone="warn"
-    action={<Button onClick={() => setAttempt(n => n + 1)}>重试</Button>} />;
-  if (notFound || !activity) {
-    return (
-      <ResourceNotFound
-        title="活动不存在或未发布"
-        detail="该活动可能已被删除，或尚未发布。请检查链接是否正确。"
-        backHref="/activities"
-        backLabel="返回活动列表"
-      />
-    );
-  }
+  if (detail.failed) return <RequestFailure resource="活动" error={detail.error} retry={detail.retry} backHref="/activities" backLabel="返回活动列表" />;
+  if (!activity || detail.loading) return <Skeleton layout="detail" />;
 
   return (
     <div>
@@ -106,9 +79,7 @@ export function ActivityDetailPage({ activityId, user, toast }: { activityId: st
           )}
         </Card>
 
-        <RegistrationPanel activity={activity} user={user} toast={toast} onChanged={() => {
-          api.getActivity(activityId).then(setActivity).catch(() => {});
-        }} />
+        <RegistrationPanel activity={activity} user={user} toast={toast} onChanged={detail.retry} />
       </div>
     </div>
   );

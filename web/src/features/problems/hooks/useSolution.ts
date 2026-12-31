@@ -6,7 +6,7 @@ import { useRemoteData } from '../../../shared/hooks/useRemoteData';
 export function useSolution(problemId: string, contextType?: string, contextId?: string, enabled = true) {
   const fetchData = useCallback(() => api.getSolution(problemId, contextType, contextId),
     [problemId, contextType, contextId]);
-  const { data: solution, update: setSolution, loading, failed, refresh: load } =
+  const { data: solution, update: setSolution, loading, failed, error, refresh: load } =
     useRemoteData(fetchData, null, Boolean(problemId && enabled));
 
   const save = useCallback(async (contentMarkdown: string, language?: string) => {
@@ -21,5 +21,5 @@ export function useSolution(problemId: string, contextType?: string, contextId?:
     setSolution(null);
   }, [problemId, setSolution]);
 
-  return { solution, setSolution, loading, failed, load, save, remove };
+  return { solution, setSolution, loading, failed, error, load, save, remove };
 }

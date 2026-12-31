@@ -1,3 +1,4 @@
+import { actionError } from '../api/http';
 import { Skeleton } from '../ui/Skeleton';
 import { BookOpen, FolderKanban, Loader2, Megaphone, Search, Tag as TagIcon, Target, Trophy, UserRound } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -57,6 +58,7 @@ export function GlobalSearch({ user }: { user: User | null }) {
   const [debounced, setDebounced] = useState('');
   const [data, setData] = useState<GlobalSearchResult | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -89,12 +91,21 @@ export function GlobalSearch({ user }: { user: User | null }) {
 
   // 请求
   useEffect(() => {
-    if (!debounced) { setData(null); setOpen(false); return; }
+    let active = true;
+    setError('');
+    setData(null);
+    if (!debounced) { setOpen(false); setLoading(false); return; }
     setLoading(true);
     api.globalSearch(debounced, 5)
-      .then((r) => { setData(r); setOpen(document.activeElement === inputRef.current); setActive(0); })
-      .catch(() => { setData(null); setOpen(false); })
-      .finally(() => setLoading(false));
+      .then(result => { if (active) setData(result); })
+      .catch(error => { if (active) setError(actionError(error, '搜索失败，请稍后重试')); })
+      .finally(() => {
+        if (!active) return;
+        setLoading(false);
+        setOpen(document.activeElement === inputRef.current);
+        setActive(0);
+      });
+    return () => { active = false; };
   }, [debounced]);
 
   // 点击外部或键盘焦点离开时关闭，避免和账号菜单叠在一起。
@@ -140,7 +151,7 @@ export function GlobalSearch({ user }: { user: User | null }) {
           placeholder="搜索题目、比赛、课程等…"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          onFocus={() => { if (debounced && rows.length) setOpen(true); }}
+          onFocus={() => { if (debounced && (rows.length || error)) setOpen(true); }}
           onKeyDown={onKeyDown}
         />
         {loading ? <Loader2 size={14} className="spin" /> : <span className="kbd">↵</span>}
@@ -148,7 +159,7 @@ export function GlobalSearch({ user }: { user: User | null }) {
 
       {open && debounced ? (
         <div className="gsearch-drop">
-          {loading && !data ? (
+          {error ? <div role="alert" className="gsearch-status">{error}</div> : loading && !data ? (
             <Skeleton rows={3} label="正在搜索" />
           ) : !total ? (
             <div className="gsearch-status">未找到与「{debounced}」相关的结果</div>

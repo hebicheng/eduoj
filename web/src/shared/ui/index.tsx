@@ -1,3 +1,4 @@
+import { actionError, isUnavailable } from '../api/http';
 import { Skeleton } from './Skeleton';
 import { ErrorBoundary } from './ErrorBoundary';
 import { PendingRoute } from './PendingRoute';
@@ -463,6 +464,7 @@ export function AppShell({
   const [unreadCount, setUnreadCount] = useState(0);
   const [notifExpanded, setNotifExpanded] = useState<Set<number>>(new Set());
   const [notifLoading, setNotifLoading] = useState(false);
+  const [notifDenied, setNotifDenied] = useState(false);
   const [notifError, setNotifError] = useState('');
   const notifRequest = useRef(0);
   const notifPending = useRef(new Set<number>());
@@ -503,6 +505,7 @@ export function AppShell({
     if (!user) return;
     const version = ++notifRequest.current;
     setNotifLoading(true);
+    setNotifDenied(false);
     setNotifError('');
     api.listNotifications({ filter: 'unread', pageNo: 1, pageSize: 15 })
       .then((res) => {
@@ -510,7 +513,12 @@ export function AppShell({
         setNotifications(res.items);
         setUnreadCount(res.unreadCount);
       })
-      .catch(() => { if (version === notifRequest.current) setNotifError('通知加载失败'); })
+      .catch(error => {
+        if (version !== notifRequest.current) return;
+        setNotifDenied(isUnavailable(error));
+        if (isUnavailable(error)) setNotifications([]);
+        setNotifError(actionError(error, '通知加载失败'));
+      })
       .finally(() => { if (version === notifRequest.current) setNotifLoading(false); });
   };
   useEffect(() => {
@@ -534,7 +542,7 @@ export function AppShell({
     setAllPending(true);
     api.markAllNotificationsRead()
       .then(() => window.dispatchEvent(new Event('oj:notifications-read')))
-      .catch(() => setNotifError('标记已读失败，请重试'))
+      .catch(error => setNotifError(actionError(error, '标记已读失败，请重试')))
       .finally(() => setAllPending(false));
   };
   const markNotificationRead = (id: number) => {
@@ -543,7 +551,7 @@ export function AppShell({
       notifPending.current.add(id);
       api.markNotificationRead(id)
         .then(() => window.dispatchEvent(new Event('oj:notifications-read')))
-        .catch(() => setNotifError('标记已读失败，请重试'))
+        .catch(error => setNotifError(actionError(error, '标记已读失败，请重试')))
         .finally(() => notifPending.current.delete(id));
     }
     // 公告类通知：点击拉取公告详情（原标题/作者/来源名），复用公告详情弹窗
@@ -569,7 +577,7 @@ export function AppShell({
             targetId: d.targetId != null ? String(d.targetId) : null,
           });
         })
-        .catch(() => setNotifError('公告暂时无法打开，请检查课程或比赛状态后重试'));
+        .catch(error => setNotifError(actionError(error, '公告暂时无法打开，请检查课程或比赛状态后重试')));
       return;
     }
     if (item?.link) navigate(item.link);
@@ -666,7 +674,7 @@ export function AppShell({
         }
       >
         <div className="notif-list">
-          {notifError && <p role="alert">{notifError} <Button onClick={loadNotifications}>刷新</Button></p>}
+          {notifError && <p role="alert">{notifError} {!notifDenied && <Button onClick={loadNotifications}>刷新</Button>}</p>}
           {notifLoading && !notifications.length ? (
             <Skeleton rows={3} label="正在加载通知" />
           ) : !notifications.length && notifError ? null : !notifications.length ? (

@@ -1,3 +1,5 @@
+import { RequestFailure } from '../../../../shared/components/RequestFailure';
+import { useListRequest } from '../../../../shared/hooks/useListRequest';
 import { Skeleton } from '../../../../shared/ui/Skeleton';
 import { AppLink } from '../../../../shared/ui/AppLink';
 import { Check, PartyPopper, SearchX, Undo2 } from 'lucide-react';
@@ -19,22 +21,15 @@ export function BalloonsTab({ contest, problems, toast }: {
   toast: ToastFn;
 }) {
   const [balloons, setBalloons] = useState<ContestBalloon[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { run, loading, failed, error, retry } = useListRequest(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'done'>('all');
   const [problemFilter, setProblemFilter] = useState('all');
   const [page, setPage] = useState(1);
 
-  const load = useCallback(async () => {
-    try {
-      const data = await api.listContestBalloons(contest.id);
-      setBalloons(data ?? []);
-    } catch (e) {
-      toast('error', e instanceof Error ? e.message : '加载发气球列表失败');
-    } finally {
-      setLoading(false);
-    }
-  }, [contest.id, toast]);
+  const load = useCallback(() => {
+    run(() => api.listContestBalloons(contest.id), data => setBalloons(data ?? []));
+  }, [contest.id, run]);
 
   useEffect(() => {
     void load();
@@ -79,6 +74,7 @@ export function BalloonsTab({ contest, problems, toast }: {
     }
   };
 
+  if (failed) return <RequestFailure resource="发气球列表" error={error} retry={retry} />;
   const problemOptions = problems.map((p) => ({ value: p.label, label: p.label }));
 
   return (

@@ -1,5 +1,4 @@
-import { http, BASE_URL } from './http';
-import { getToken } from '../auth/token';
+import { http } from './http';
 import type { AckView, AuditLog, AuditLogPage, Comment, Contest, ContestListItem, ContestPersistPayload, Course, CourseAnnouncement, CourseStats, Discussion, Homework, JudgeNodesData, LanguageOption, Practice, PracticeCollection, PracticeCollectionListItem, PracticeListItem, PracticeProgress, PracticeProblemItem, PracticeStanding, Problem, ProblemBankProgress, ProblemListMeta, ProblemSolveEnvelope, PublicSiteInfo, Role, RunResult, Solution, Submission, SubmissionSummary, SystemConfigGroup, SystemData, Testcase, TestcaseEntry, User, UserActivityPoint, ImportResult, UserImportItem, UserListResult, UserRecentProblem, UserRecommendedProblem, UserStats, UserSubmissionActivity, UserTopicMastery, Assignment, AssignmentProblem, CourseMember } from '../types';
 import { normalizeProblemIdLike } from '../lib/problemIdentity';
 
@@ -252,18 +251,7 @@ export const api = {
   deleteTestcase: (id: string) => http.delete<boolean>(`/api/testcases/${id}`),
   /** 下载测试样例包（全部 .in/.out + mate.json）并触发浏览器保存 */
   downloadTestcase: async (id: string) => {
-    const res = await fetch(`${BASE_URL}/api/testcases/${id}/download`, {
-      headers: { Authorization: `Bearer ${getToken()}` },
-    });
-    if (!res.ok) {
-      let message = `HTTP ${res.status}`;
-      try {
-        const body = await res.json();
-        message = body?.message ?? body?.data?.message ?? message;
-      } catch { /* 非 JSON 错误体，保留状态码信息 */ }
-      throw new Error(message);
-    }
-    const blob = await res.blob();
+    const blob = await http.download(`/api/testcases/${id}/download`);
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -348,7 +336,7 @@ export const api = {
   // v2 移除 getContestStandingsStreamToken / contestStandingsStreamUrl(榜单改为 30s 轮询,不再 SSE)
   getContestRollboard: (id: string) => http.get<import('../types').ContestRollboard>(`/api/contests/${id}/rollboard`),
   recomputeContestStandings: (id: string) => http.post<import('../types').ContestStandingBoard>(`/api/contests/${id}/standings/recompute`),
-  exportContestStandingsUrl: (id: string, includeVirtual = false) => `${BASE_URL}/api/contests/${id}/export?includeVirtual=${includeVirtual ? 'true' : 'false'}`,
+  exportContestStandings: (id: string, includeVirtual = false) => http.download(`/api/contests/${id}/export?includeVirtual=${includeVirtual}`),
   copyContest: (id: string) => http.post<Contest>(`/api/contests/${id}/copy`),
   listContestAudits: (id: string, query: { limit?: number } = {}) => http.get<import('../types').ContestAuditLog[]>(`/api/contests/${id}/audits`, query),
   listContestAnnouncements: (id: string) => http.get<import('../types').ContestAnnouncement[]>(`/api/contests/${id}/announcements`),

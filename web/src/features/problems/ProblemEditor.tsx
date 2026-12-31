@@ -1,3 +1,5 @@
+import { actionError } from '../../shared/api/http';
+import { RequestFailure } from '../../shared/components/RequestFailure';
 import { Skeleton } from '../../shared/ui/Skeleton';
 import {
   Check,
@@ -150,7 +152,7 @@ const ProblemEditorImpl = ({
   showBottomActions?: boolean;
   onSavingChange?: (saving: boolean) => void;
   onDirtyChange?: (dirty: boolean) => void;
-  /** 题目加载失败（404 等）上报父级，由页面渲染统一 404 视图 */
+  /** 题目加载失败（404 等）上报父级，由页面展示错误 */
   onLoadError?: (error: unknown) => void;
 }, ref: ForwardedRef<ProblemEditorHandle>) => {
   const emptyFormForCreate = (): EditForm => ({
@@ -172,8 +174,9 @@ const ProblemEditorImpl = ({
   const languages = useLanguageCatalog();
   const [form, setForm] = useState<EditForm>(() => emptyFormForCreate());
   // 已保存的表单快照：form 与之比较得到 dirty
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadError, setLoadError] = useState<Error | null>(null);
   const [savedForm, setSavedForm] = useState<EditForm | null>(null);
+  const [testcaseError, setTestcaseError] = useState('');
   const [testcase, setTestcase] = useState<Testcase | null>(null);
   /** 已保存的测试点条目基准（与当前 tcEntries 比较，驱动测试点相关 dirty） */
   const [tcSavedEntries, setTcSavedEntries] = useState<Partial<TestcaseEntry>[] | null>(null);
@@ -207,7 +210,8 @@ const ProblemEditorImpl = ({
     const loadId = ++generation.current;
     const request = ++testcaseRequest.current;
     setUploading(false);
-    setLoadFailed(false);
+    setLoadError(null);
+    setTestcaseError('');
     setSavedForm(null);
     setTestcase(null);
     setTcEntries([]);
@@ -276,8 +280,8 @@ const ProblemEditorImpl = ({
             setTestcase(tc);
             setTcEntries(tc.entries.map((e) => ({ ...e })));
             setTcSavedEntries(tc.entries.map((e) => ({ ...e })));
-          }).catch(() => {
-            if (request === testcaseRequest.current) toast('error', '测试点加载失败，请刷新后重试');
+          }).catch(error => {
+            if (request === testcaseRequest.current) setTestcaseError(actionError(error, '测试点加载失败，请刷新后重试'));
           });
         } else {
           setTestcase(null);
@@ -285,11 +289,10 @@ const ProblemEditorImpl = ({
           setTcSavedEntries(null);
         }
       }).catch((e) => {
-        // 题目不存在/无权限等：上报父级渲染统一 404 视图（此前未捕获 rejection）
+        // 题目不存在/无权限等：上报父级展示错误（此前未捕获 rejection）
         if (loadId !== generation.current) return;
-        setLoadFailed(true);
+        setLoadError(e);
         onLoadError?.(e);
-        toast('error', '题目或题单加载失败，请刷新后重试');
       });
     } else {
       const initial = emptyFormForCreate();
@@ -308,6 +311,7 @@ const ProblemEditorImpl = ({
       const tc = await api.uploadTestcase(file);
       if (request !== testcaseRequest.current) return;
       setForm((f) => ({ ...f, testcaseId: tc.id }));
+      setTestcaseError('');
       setTestcase(tc);
       setTcEntries(tc.entries.map((e) => ({ ...e })));
       setTcSavedEntries(tc.entries.map((e) => ({ ...e })));
@@ -442,7 +446,7 @@ const ProblemEditorImpl = ({
 
   useImperativeHandle(ref, () => ({ save }), [save]);
 
-  if (loadFailed) return <p role="alert">题目加载失败，请重新打开编辑器。</p>;
+  if (loadError) return <RequestFailure resource="题目" error={loadError} />;
   if (!savedForm) return <Skeleton layout="form" label="正在加载题目配置" />;
 
   return (
@@ -680,7 +684,8 @@ const ProblemEditorImpl = ({
             <b>测试数据包</b>
             {testcase
               ? <Badge tone="ac">已上传 · {testcase.caseCount} 个测试点 · {formatBytes(testcase.totalBytes)}</Badge>
-              : <Badge tone="gray">未上传</Badge>}
+              : testcaseError ? <span role="alert">{testcaseError}</span>
+              : <Badge tone="gray">{form.testcaseId ? '正在加载' : '未上传'}</Badge>}
           </div>
           <p className="muted mt-8">上传含成对 <code>.in</code> / <code>.out</code> 文件的 ZIP 包。</p>
           <div className="flex gap-8 mt-12">

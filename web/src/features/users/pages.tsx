@@ -1,3 +1,4 @@
+import { actionError } from '../../shared/api/http';
 import { useListRequest } from '../../shared/hooks/useListRequest';
 import { ListPlaceholder } from '../../shared/components/ListPlaceholder';
 import { AppLink } from '../../shared/ui/AppLink';
@@ -300,8 +301,8 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
       } else {
         toast('info', `导入完成：成功 ${res.success.length}，失败 ${res.failures.length}（见明细）`);
       }
-    } catch {
-      toast('error', '导入失败，请检查数据格式');
+    } catch (error) {
+      toast('error', actionError(error, '导入失败，请检查数据格式'));
     }
   };
 
@@ -331,8 +332,8 @@ export function SuperUsersPage({ user, toast }: { user: User; toast: ToastFn }) 
       if (!res.total) toast('info', '当前筛选范围没有可导出的用户');
       else if (res.items.length < res.total) setPartial(res);
       else saveCsv(res);
-    } catch {
-      toast('error', '导出失败，请刷新列表后重试');
+    } catch (error) {
+      toast('error', actionError(error, '导出失败，请刷新列表后重试'));
     } finally {
       setExporting(false);
     }
@@ -703,8 +704,8 @@ function EditForm({ target, currentUserId, toast, onChanged, onResetPassword, on
       toast('success', disabled ? '账号已禁用' : '账号已启用');
       setConfirmDisable(false);
       onChanged(updated);
-    } catch {
-      toast('error', '操作失败');
+    } catch (error) {
+      toast('error', actionError(error, '操作失败'));
     }
   };
 

@@ -1,3 +1,5 @@
+import { actionError } from '../../../shared/api/http';
+import { RequestFailure } from '../../../shared/components/RequestFailure';
 import { Skeleton } from '../../../shared/ui/Skeleton';
 import { AppLink } from '../../../shared/ui/AppLink';
 import { Heart, MessageSquare, MoreHorizontal, Pencil, Reply, Share2, Star, Trash2 } from 'lucide-react';
@@ -52,7 +54,7 @@ export function DiscussionCard({
   const [comments, setComments] = useState<Comment[]>([]);
   const [showComments, setShowComments] = useState(false);
   const [loadingComments, setLoadingComments] = useState(false);
-  const [commentsFailed, setCommentsFailed] = useState(false);
+  const [commentsError, setCommentsError] = useState<Error | null>(null);
   const [voting, setVoting] = useState(false);
   const [justVoted, setJustVoted] = useState(false);
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
@@ -69,10 +71,10 @@ export function DiscussionCard({
   const loadedRef = useRef(false);
   const loadComments = useCallback(() => {
     setLoadingComments(true);
-    setCommentsFailed(false);
+    setCommentsError(null);
     api.listComments('discussions', discussion.id)
       .then(setComments)
-      .catch(() => setCommentsFailed(true))
+      .catch(error => { setComments([]); setCommentsError(error); })
       .finally(() => setLoadingComments(false));
   }, [discussion.id]);
 
@@ -100,8 +102,8 @@ export function DiscussionCard({
       await onVote(discussion.id);
       setJustVoted(true);
       window.setTimeout(() => setJustVoted(false), 400);
-    } catch {
-      toast('error', '点赞操作失败，请重试');
+    } catch (error) {
+      toast('error', actionError(error, '点赞操作失败，请重试'));
     } finally {
       setVoting(false);
     }
@@ -122,7 +124,7 @@ export function DiscussionCard({
     try {
       await api.deleteDiscussion(discussion.id);
       onDeleted(discussion.id);
-    } catch { toast('error', '删除讨论失败，请重试'); }
+    } catch (error) { toast('error', actionError(error, '删除讨论失败，请重试')); }
   };
 
   // 保存内联编辑
@@ -232,8 +234,8 @@ export function DiscussionCard({
           {showComments && (
             <div className="comment-list">
               {loadingComments && <Skeleton layout="text" />}
-              {commentsFailed && <p role="alert">评论加载失败 <button onClick={loadComments}>重试</button></p>}
-              {comments.length === 0 && !loadingComments && !commentsFailed && <p className="muted t-sm comment-empty">暂无评论,来抢沙发!</p>}
+              {commentsError && <RequestFailure resource="评论" error={commentsError} retry={loadComments} />}
+              {comments.length === 0 && !loadingComments && !commentsError && <p className="muted t-sm comment-empty">暂无评论,来抢沙发!</p>}
               {[...comments].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()).map((c) => (
                 <FlatCommentItem
                   key={c.id}
@@ -250,7 +252,7 @@ export function DiscussionCard({
               ))}
             </div>
           )}
-          {replyingTo === 'discussion' && !loadingComments && !commentsFailed && (
+          {replyingTo === 'discussion' && !loadingComments && !commentsError && (
             <ReplyComposer
               replyToName={null}
               onCancel={() => { setReplyingTo(null); setShowComments(false); }}
@@ -348,7 +350,7 @@ function FlatCommentItem({
       await api.deleteComment(comment.id);
       onDeleted(comment.id);
       toast('success', '评论已删除');
-    } catch { toast('error', '删除评论失败，请重试'); }
+    } catch (error) { toast('error', actionError(error, '删除评论失败，请重试')); }
   };
 
   return (
@@ -410,7 +412,7 @@ function ReplyComposer({
     if (!text.trim() || posting) return;
     setPosting(true);
     try { await onSubmit(text); setText(''); }
-    catch { toast?.('error', '回复失败，请重试'); }
+    catch (error) { toast?.('error', actionError(error, '回复失败，请重试')); }
     finally { setPosting(false); }
   };
   return (

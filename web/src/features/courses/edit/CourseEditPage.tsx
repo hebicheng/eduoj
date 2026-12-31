@@ -1,3 +1,6 @@
+import { isUnavailable } from '../../../shared/api/http';
+import { useListRequest } from '../../../shared/hooks/useListRequest';
+import { RequestFailure } from '../../../shared/components/RequestFailure';
 import { Skeleton } from '../../../shared/ui/Skeleton';
 import { ArrowLeft, Info, Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -10,7 +13,6 @@ import { courseStatusMeta } from '../components/courseManageCells';
 import { AnnouncementManagePanel } from '../../../shared/components/AnnouncementManagePanel';
 import { CreateFirstCard } from '../../../shared/components/CreateFirstCard';
 import { FirstRunGuide } from '../../../shared/components/FirstRunGuide';
-import { ResourceNotFound } from '../../../shared/components/ResourceNotFound';
 import { AssignmentListPanel } from './components/AssignmentListPanel';
 import { BasicCourseForm } from './components/BasicCourseForm';
 import { CourseEditTabs } from './components/CourseEditTabs';
@@ -41,6 +43,8 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
   const [assignCounts, setAssignCounts] = useState<{ all: number; homework: number; exam: number }>({ all: 0, homework: 0, exam: 0 });
   const [members, setMembers] = useState<CourseMember[]>([]);
   const [announcements, setAnnouncements] = useState<CourseAnnouncement[]>([]);
+  const [loadError, setLoadError] = useState<Error | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   // 仅"刚创建跳转"的那一次会话显示配置引导；关闭后从 URL 移除 fresh 标记
@@ -65,25 +69,32 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
     setAssignCounts({ all: total, homework: c.homework ?? 0, exam: c.exam ?? 0 });
   };
 
+  const memberRequest = useListRequest();
+  const announcementRequest = useListRequest();
+  const assignmentRequest = useListRequest();
+  const loadMembers = () => memberRequest.run(() => api.listCourseMembers(courseId), setMembers);
+  const loadAnnouncements = () => announcementRequest.run(() => api.listCourseAnnouncements(courseId), setAnnouncements);
+  const loadAssignments = () => assignmentRequest.run(
+    () => api.listAssignmentsPage(courseId, { type: assignType, pageNo: assignPage, pageSize: assignPageSize }),
+    applyAssignmentPage,
+  );
   const reload = () => {
     if (isNew) return;
-    api.getCourse(courseId).then(setCourse).catch(() => {});
-    api.listCourseMembers(courseId).then(setMembers).catch(() => {});
-    api.listCourseAnnouncements(courseId).then(setAnnouncements).catch(() => {});
-    api.listAssignmentsPage(courseId, { type: assignType, pageNo: assignPage, pageSize: assignPageSize })
-      .then(applyAssignmentPage).catch(() => {});
+    api.getCourse(courseId).then(setCourse).catch(error => {
+      if (isUnavailable(error)) setLoadError(error);
+      else toast('error', '刷新失败，已保留编辑内容');
+    });
+    loadMembers();
+    loadAnnouncements();
+    loadAssignments();
   };
 
   useEffect(() => {
-    if (isNew) return;
-    api.listAssignmentsPage(courseId, { type: assignType, pageNo: assignPage, pageSize: assignPageSize })
-      .then(applyAssignmentPage)
-      .catch((e) => toast('error', `加载作业失败：${e instanceof Error ? e.message : String(e)}`));
-    // 不把 toast 放进依赖：避免其身份变化触发重复拉取（与比赛列表接法一致）
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (!isNew) loadAssignments();
   }, [courseId, isNew, assignType, assignPage, assignPageSize]);
 
   useEffect(() => {
+    setLoadError(null);
     setLoading(true);
     setTab(routeTab);
     Promise.resolve()
@@ -102,14 +113,14 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
           const loadedDraft = toDraft(loaded);
           setDraft(loadedDraft);
           setSavedDraft(structuredClone(loadedDraft));
-          api.listCourseMembers(courseId).then(setMembers).catch(() => {});
-          api.listCourseAnnouncements(courseId).then(setAnnouncements).catch(() => {});
+          loadMembers();
+          loadAnnouncements();
           return null;
         });
       })
-      .catch((e) => toast('error', `加载课程失败：${e instanceof Error ? e.message : String(e)}`))
+      .catch(setLoadError)
       .finally(() => setLoading(false));
-  }, [courseId, isNew]);
+  }, [courseId, isNew, loadAttempt]);
 
   const canSave = Boolean(draft?.name.trim());
   const canManage = superMode || course?.myRole === 'owner' || course?.myRole === 'teacher';
@@ -169,7 +180,8 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
   };
 
   if (loading) return <Skeleton layout="form" label="正在加载课程" />;
-  if (!draft) return <ResourceNotFound title="课程不存在" detail="课程可能已被删除，或链接不正确。" backHref={superMode ? '/super/courses' : '/teacher/courses'} backLabel="返回课程列表" />;
+  if (loadError || !draft) return <RequestFailure resource="课程" error={loadError} retry={() => setLoadAttempt(n => n + 1)}
+    backHref={superMode ? '/super/courses' : '/teacher/courses'} backLabel="返回课程列表" />;
 
   const status = courseStatusMeta(course?.status ?? 'draft');
   const backPath = superMode ? '/super/courses' : '/teacher/courses';
@@ -222,7 +234,7 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
       ) : null}
 
       {tab === 'assignments' ? (
-        isNew ? (
+        assignmentRequest.failed ? <RequestFailure resource="作业和考试" error={assignmentRequest.error} retry={assignmentRequest.retry} /> : isNew ? (
           <CreateFirstCard
             title="先创建课程，再配置作业考试"
             detail="新建课程还没有正式记录，保存基本信息后才可以创建作业与考试。"
@@ -257,7 +269,7 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
       ) : null}
 
       {tab === 'members' ? (
-        isNew ? (
+        memberRequest.failed ? <RequestFailure resource="课程成员" error={memberRequest.error} retry={memberRequest.retry} /> : isNew ? (
           <CreateFirstCard
             title="先创建课程，再管理成员"
             detail="新建课程还没有正式记录，保存基本信息后学生才能加入。"
@@ -272,7 +284,7 @@ export function CourseEditPage({ courseId, user, toast, superMode = false }: {
       ) : null}
 
       {tab === 'announcements' ? (
-        isNew ? (
+        announcementRequest.failed ? <RequestFailure resource="课程公告" error={announcementRequest.error} retry={announcementRequest.retry} /> : isNew ? (
           <CreateFirstCard
             title="先创建课程，再发布公告"
             detail="新建课程还没有正式记录，保存基本信息后才可以发布课程公告。"

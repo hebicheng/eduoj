@@ -1,3 +1,5 @@
+import { RequestFailure } from '../../../../shared/components/RequestFailure';
+import { useListRequest } from '../../../../shared/hooks/useListRequest';
 import { Skeleton } from '../../../../shared/ui/Skeleton';
 import { Check, Palette, Save, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -42,30 +44,22 @@ export function BalloonConfigTab({ contest, problems, toast, onSaved }: {
   const [colors, setColors] = useState<Record<string, string>>({});
   const [showOnBoard, setShowOnBoard] = useState<boolean>(true);
   const [saving, setSaving] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const request = useListRequest();
+  const loading = request.loading;
   // 已保存基准（接口拉取/保存成功后更新，驱动 dirty）
   const [saved, setSaved] = useState<{ colors: Record<string, string>; showOnBoard: boolean } | null>(null);
 
   const dirty = saved != null && (showOnBoard !== saved.showOnBoard || !colorsEqual(colors, saved.colors));
 
   useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    api.getContestBalloonConfig(contest.id)
-      .then((config) => {
-        if (cancelled) return;
-        setColors(config.colors ?? {});
-        setShowOnBoard(config.showOnBoard ?? true);
-        setSaved({ colors: config.colors ?? {}, showOnBoard: config.showOnBoard ?? true });
-      })
-      .catch(() => {
-        if (!cancelled) toast('error', '加载气球配置失败');
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => { cancelled = true; };
-  }, [contest.id, toast]);
+    request.run(() => api.getContestBalloonConfig(contest.id), config => {
+      setColors(config.colors ?? {});
+      setShowOnBoard(config.showOnBoard ?? true);
+      setSaved({ colors: config.colors ?? {}, showOnBoard: config.showOnBoard ?? true });
+    });
+  }, [contest.id, request.run]);
+
+  if (request.failed) return <RequestFailure resource="气球配置" error={request.error} retry={request.retry} />;
 
   const setColor = (problemId: string, color: string | null) => {
     setColors((prev) => {

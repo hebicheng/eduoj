@@ -1,7 +1,8 @@
+import { SubmissionFailure } from './RequestFailure';
 import { useSubmissionDetail } from '../hooks/useSubmissionDetail';
 import { Skeleton } from '../ui/Skeleton';
 import { RotateCcw } from 'lucide-react';
-import { Button, Drawer, EmptyState } from '../ui';
+import { Drawer } from '../ui';
 import type { Problem, Submission, User } from '../types';
 import { SubmissionDetailPanel } from '../../features/problems/components/SubmissionDetailPanel';
 import { hasCapability } from '../auth/policy';
@@ -32,7 +33,7 @@ export function SubmissionDetailDrawer(props: DrawerProps) {
 
 function OpenSubmission(props: DrawerProps & { submission: Submission }) {
   const { submission, onClose, problemNo, titlePrefix, problem, user, currentUser, onRejudge } = props;
-  const { detail, failed, retry, code, codeError } = useSubmissionDetail(submission.id);
+  const { detail, failed, error, retry, code, codeError, retryCode } = useSubmissionDetail(submission.id);
   const display = detail ?? submission;
   const resolvedProblemNo = problemNo ?? display?.problemId ?? '';
   const title = `${titlePrefix ?? '提交'}详情`;
@@ -50,7 +51,7 @@ function OpenSubmission(props: DrawerProps & { submission: Submission }) {
       onClose={onClose}
       title={title}
       half
-      footer={detail && canRejudge && onRejudge ? (
+      footer={!failed && detail && canRejudge && onRejudge ? (
         <div className="sub-drawer-footer">
           <button className="btn btn-ghost btn-sm" onClick={() => onRejudge(display)}>
             <RotateCcw width={14} height={14} /> 重判
@@ -59,8 +60,7 @@ function OpenSubmission(props: DrawerProps & { submission: Submission }) {
       ) : undefined}
     >
       {failed ? (
-        <EmptyState title="提交详情加载失败" tone="warn"
-          action={<Button onClick={retry}>重试</Button>} />
+        <SubmissionFailure error={error} retry={retry} />
       ) : !detail ? (
         <Skeleton layout="submission" label="正在加载提交详情" />
       ) : (
@@ -70,6 +70,7 @@ function OpenSubmission(props: DrawerProps & { submission: Submission }) {
           title={panelTitle}
           code={code}
           codeError={codeError}
+          onRetryCode={retryCode}
           problem={problem ?? undefined}
           user={user ?? undefined}
         />

@@ -1,7 +1,8 @@
+import { http, isUnavailable } from '../../shared/api/http';
+import { RequestFailure } from '../../shared/components/RequestFailure';
 import { Skeleton, SkeletonBar } from '../../shared/ui/Skeleton';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { History, ImagePlus, Inbox, MessageSquarePlus, RefreshCw, Send, X } from 'lucide-react';
-import { http } from '../../shared/api/http';
 import { useRemoteData } from '../../shared/hooks/useRemoteData';
 import { Badge, Button, Card, CardHeader, EmptyState, Modal, Pagination } from '../../shared/ui';
 import type { ApiEnvelope, Toast } from '../../shared/types';
@@ -16,13 +17,13 @@ const formats = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 
 function Picture({ source, index, remove }: { source: File | string; index: number; remove?: () => void }) {
   const [url, setUrl] = useState('');
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<Error | undefined>();
   const [open, setOpen] = useState(false);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     let objectUrl = '';
-    setError(false);
+    setError(undefined);
     setUrl('');
     const blob = typeof source === 'string' ? http.image(source, controller.signal) : Promise.resolve(source);
     blob.then(file => {
@@ -30,14 +31,16 @@ function Picture({ source, index, remove }: { source: File | string; index: numb
         objectUrl = URL.createObjectURL(file);
         setUrl(objectUrl);
       }
-    }).catch(() => { if (!controller.signal.aborted) setError(true); });
+    }).catch(cause => { if (!controller.signal.aborted) setError(cause); });
     return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [source, retry]);
   const label = '截图 ' + (index + 1);
+  const denied = isUnavailable(error);
+  const message = denied ? (error.status === 404 ? '已失效' : '无权查看') : '重试';
   return <div className="fb-picture">
-    <button type="button" className="fb-thumb" disabled={!url && !error} aria-label={error ? '重新加载' : '预览' + label}
+    <button type="button" className="fb-thumb" disabled={denied || (!url && !error)} aria-label={error ? message + label : '预览' + label}
       onClick={() => error ? setRetry(retry + 1) : setOpen(true)}>
-      {error ? '重试' : url ? <img src={url} alt={label} onError={() => setError(true)} /> : <SkeletonBar height="100%" />}
+      {error ? message : url ? <img src={url} alt={label} onError={() => setError(new Error())} /> : <SkeletonBar height="100%" />}
     </button>
     {remove && <button type="button" className="fb-remove" aria-label={'删除' + label} onClick={remove}><X /></button>}
     {open && <Modal open wide title={label} onClose={() => setOpen(false)}><img className="fb-large" src={url} alt={label} /></Modal>}
@@ -144,7 +147,7 @@ function RecordRow({ entry, manage, toast, refresh }: Props & { entry: Entry; re
 export function FeedbackPage({ manage, toast }: Props) {
   const [page, setPage] = useState(1);
   const fetchPage = useCallback(() => http.getEnvelope<Entry[]>('/api/feedback', { page, all: manage }), [page, manage]);
-  const { data, loading, failed, refresh } = useRemoteData(fetchPage, empty, true);
+  const { data, loading, failed, error, refresh } = useRemoteData(fetchPage, empty, true);
   const total = data.page?.total ?? 0;
   return <div className="fb-page">
     {!manage && <Compose toast={toast} sent={() => page === 1 ? void refresh() : setPage(1)} />}
@@ -152,7 +155,7 @@ export function FeedbackPage({ manage, toast }: Props) {
       <CardHeader title={manage ? '反馈管理' : '我的反馈'} icon={manage ? <Inbox /> : <History />}
         action={<Button className="btn-ghost btn-sm" icon={<RefreshCw />} disabled={loading} onClick={refresh}>刷新</Button>} />
       {loading && !data.data.length ? <Skeleton rows={3} label="正在加载反馈" />
-        : failed ? <EmptyState tone="warn" title="反馈加载失败" action={<Button onClick={refresh}>重新加载</Button>} />
+        : failed ? <RequestFailure resource="反馈" error={error} retry={refresh} retryLabel="重新加载" />
         : data.data.length ? data.data.map(entry => <RecordRow key={entry.id} entry={entry} manage={manage} toast={toast} refresh={refresh} />)
         : <EmptyState title="暂无反馈" detail={manage ? '收到的反馈会显示在这里。' : '提交后可在这里查看处理进度和管理员回复。'} />}
       {total > 10 && <Pagination page={page} totalPages={Math.ceil(total / 10)} total={total} pageSize={10} onChange={setPage} />}

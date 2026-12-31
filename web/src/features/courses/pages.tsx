@@ -1,3 +1,4 @@
+import { actionError } from '../../shared/api/http';
 import { SkeletonBar } from '../../shared/ui/Skeleton';
 import { useListRequest } from '../../shared/hooks/useListRequest';
 import { ListPlaceholder } from '../../shared/components/ListPlaceholder';
@@ -39,7 +40,7 @@ function Greeting({ user, courseCount, pendingTotal, avgScore }: { user: User; c
   );
 }
 
-function CourseCard({ course, stats, manager, failed, onClick }: { course: Course; stats?: CourseStats; manager: boolean; failed: boolean; onClick: () => void }) {
+function CourseCard({ course, stats, manager, failed, onClick }: { course: Course; stats?: CourseStats; manager: boolean; failed: string; onClick: () => void }) {
   const status = courseStatusMeta(course.status);
   return (
     <button className="course-card" onClick={onClick} style={{ textAlign: 'left', cursor: 'pointer' }}>
@@ -61,7 +62,7 @@ function CourseCard({ course, stats, manager, failed, onClick }: { course: Cours
             <Badge tone={status.tone}>{status.label}</Badge>
           </div>
           <div className="sp" />
-          {!stats ? (failed ? <span className="muted">统计加载失败</span> : <SkeletonBar width={100} />) : manager ? (
+          {!stats ? (failed ? <span className="muted">{failed}</span> : <SkeletonBar width={100} />) : manager ? (
             <Badge tone="info"><CheckCircle2 />已批改 {stats.gradedCount} 项</Badge>
           ) : <>
             <div className="score"><BarChart3 />考试均分 {stats.myScore == null ? '—' : stats.myScore + '%'}</div>
@@ -81,7 +82,7 @@ export function CourseListPage({ user, toast }: { user: User; toast: ToastFn }) 
   const [page, setPage] = useState(1);
   const [pageSize] = useState(12);
   const { inputValue: keywordInput, keyword, setInputValue: setKeywordInput, commitKeyword } = useSearchKeywordState();
-  const [batchFailed, setBatchFailed] = useState(false);
+  const [batchFailed, setBatchFailed] = useState('');
   const [statsMap, setStatsMap] = useState<Record<string, CourseStats>>({});
   // 跨课程聚合统计（GET /api/courses/stats/my）：主页 KPI 用，不随分页/搜索变化
   const statsRequest = useListRequest();
@@ -94,13 +95,13 @@ export function CourseListPage({ user, toast }: { user: User; toast: ToastFn }) 
     request.run(() => api.listCourses({ keyword: keyword || undefined, pageNo: page, pageSize }), (result, isCurrent) => {
       setCourses(result.items);
       setTotal(result.total);
-      setBatchFailed(false);
+      setBatchFailed('');
       setStatsMap({}); // 分页/搜索变化后重置，仅聚合当前页
       if (result.items.length) {
         // 批量取统计，避免逐课 N+1
         api.getCourseStatsBatch(result.items.map((course) => course.id))
           .then(stats => { if (isCurrent()) setStatsMap(stats); })
-          .catch(() => { if (isCurrent()) setBatchFailed(true); });
+          .catch(error => { if (isCurrent()) setBatchFailed(actionError(error, '统计加载失败')); });
       }
     });
   };
@@ -170,7 +171,7 @@ export function CourseListPage({ user, toast }: { user: User; toast: ToastFn }) 
       </div>
 
       {statsRequest.loading || statsRequest.failed ? (
-        <ListPlaceholder request={statsRequest} layout="metrics" />
+        <ListPlaceholder resource="课程统计" request={statsRequest} layout="metrics" />
       ) : <>
         <Greeting user={user} courseCount={myStats.courseCount} pendingTotal={myStats.pendingCount} avgScore={myStats.avgScore} />
 

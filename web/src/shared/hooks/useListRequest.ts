@@ -1,8 +1,9 @@
+import { isUnavailable } from '../api/http';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 /** 仅最新的分页或筛选请求可更新列表及其关联统计。 */
 export function useListRequest(background = false) {
-  const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [state, setState] = useState<{ status: 'loading' | 'ready' | 'failed'; error?: unknown }>({ status: 'loading' });
   const sequence = useRef(0);
   const retry = useRef<() => void>(() => {});
   useEffect(() => () => { ++sequence.current; }, []);
@@ -14,15 +15,21 @@ export function useListRequest(background = false) {
     const id = ++sequence.current;
     const isCurrent = () => id === sequence.current;
     retry.current = () => request(fetchPage, apply);
-    setStatus(previous => background && previous === 'ready' ? previous : 'loading');
+    // 权限已收回时，下一次轮询成功前不能重新显示旧列表。
+    setState(previous => isUnavailable(previous.error) || (background && previous.status === 'ready')
+      ? previous : { status: 'loading' });
     fetchPage().then(page => {
       if (!isCurrent()) return;
       apply(page, isCurrent);
-      setStatus('ready');
-    }).catch(() => {
-      if (isCurrent()) setStatus(previous => background && previous === 'ready' ? previous : 'failed');
+      setState({ status: 'ready' });
+    }).catch((cause) => {
+      if (!isCurrent()) return;
+      setState(previous => !isUnavailable(cause) &&
+        (isUnavailable(previous.error) || (background && previous.status === 'ready'))
+        ? previous : { status: 'failed', error: cause });
     });
   }, [background]);
 
-  return { run, loading: status === 'loading', failed: status === 'failed', retry: retry.current };
+  const { status, error } = state;
+  return { run, error, loading: status === 'loading', failed: status === 'failed', retry: retry.current };
 }

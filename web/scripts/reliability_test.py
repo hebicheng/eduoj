@@ -673,6 +673,174 @@ class Reliability(unittest.TestCase):
         pager.wait_for(state="hidden")
         p.get_by_text("暂无活动", exact=True).wait_for()
 
+    def test_submission_access_missing_and_retry(self):
+        p = self.p
+        detail = "**/api/submissions/S123"
+        p.route(detail + "/code", lambda r: r.fulfill(json={"data": "private-code-marker"}))
+        p.route(detail, lambda r: r.fulfill(status=403, json={
+            "error": {"code": "FORBIDDEN", "message": "无权访问该提交"}}))
+        self.visit("/submissions")
+        row = p.locator(".sub-index-cell").first
+        dialog = p.get_by_role("dialog", name="提交详情")
+        row.click()
+        dialog.get_by_text("无权查看提交详情", exact=True).wait_for()
+        for text in ["加载失败", "重判", "重试", "前往登录", "private-code-marker"]:
+            self.assertNotIn(text, dialog.inner_text())
+        self.assertEqual(p.evaluate("localStorage.getItem('eduoj_token')"), "test-only")
+        self.assertNotIn(("POST", "/api/auth/refresh"), calls)
+        p.keyboard.press("Escape")
+        p.route(detail, lambda r: r.fulfill(status=404, json={"error": {"message": "提交不存在"}}))
+        row.click()
+        dialog.get_by_text("提交详情不存在").wait_for()
+        self.assertNotIn("无权", dialog.inner_text())
+        p.keyboard.press("Escape")
+        p.route(detail, lambda r: r.fulfill(status=503))
+        row.click()
+        dialog.get_by_text("提交详情加载失败").wait_for()
+        p.route(detail, lambda r: r.fulfill(json={"data": api["/api/submissions"][0]}))
+        dialog.get_by_role("button", name="重试").click()
+        dialog.locator(".submission-detail-loaded").wait_for()
+        self.assertNotIn("加载失败", dialog.inner_text())
+
+    def test_submission_code_only_retry(self):
+        p = self.p
+        detail = "/api/submissions/S123"
+        api[detail] = api["/api/submissions"][0]
+        self.addCleanup(api.pop, detail)
+        bad.add(detail + "/code")
+        self.visit("/submissions")
+        p.locator(".sub-index-cell").first.click()
+        dialog = p.get_by_role("dialog", name="提交详情")
+        dialog.get_by_text("提交代码加载失败").wait_for()
+        self.assertTrue(dialog.locator(".submission-detail-loaded").is_visible())
+        p.route("**" + detail + "/code", lambda r: r.fulfill(json={"data": "int main() {}"}))
+        dialog.get_by_role("button", name="重试").click()
+        dialog.get_by_text("int main() {}", exact=True).wait_for()
+        self.assertEqual(calls.count(("GET", detail)), 1)
+
+    def test_submission_expired_session(self):
+        p = self.p
+        p.route("**/api/submissions/S123", lambda r: r.fulfill(status=401, json={
+            "error": {"code": "UNAUTHORIZED", "message": "登录已过期"}}))
+        self.visit("/submissions")
+        p.locator(".sub-index-cell").first.click()
+        p.wait_for_url("**/login")
+        self.assertIsNone(p.evaluate("localStorage.getItem('eduoj_token')"))
+        self.assertEqual(p.get_by_text("无权查看提交详情").count(), 0)
+
+    def test_guest_submission_access(self):
+        p = self.p
+        p.route("**/api/submissions/S123*", lambda r: r.fulfill(status=403, body="Forbidden"))
+        self.visit("/submissions", login=False)
+        p.locator(".sub-index-cell").first.click()
+        dialog = p.get_by_role("dialog", name="提交详情")
+        dialog.get_by_text("请登录后查看提交详情").wait_for()
+        dialog.get_by_role("link", name="前往登录").click()
+        p.wait_for_url("**/login")
+
+    def test_solve_history_access(self):
+        p = self.p
+        p.route("**/api/submissions/S123*", lambda r: r.fulfill(status=403, json={}))
+        self.visit("/problems/1001")
+        p.locator(".ptab", has_text="提交记录").click()
+        p.locator(".submission-row").first.click()
+        p.get_by_text("无权查看提交详情", exact=True).wait_for()
+        self.assertEqual(p.get_by_text("提交详情加载失败").count(), 0)
+        self.assertTrue(p.locator(".submission-list").is_visible())
+
+    def test_permission_states_across_resources(self):
+        p = self.p
+        for path, endpoint, label in [
+            ("/activities/41", "activities/41", "活动"),
+            ("/contests/41", "contests/41", "比赛"),
+            ("/course/41", "courses/41", "课程"),
+            ("/courses/41/homework/42", "assignments/42", "作业"),
+            ("/courses/41/exam/43", "assignments/43", "考试"),
+            ("/practices/41", "practices/41", "练习"),
+            ("/collections/41", "practice-collections/41", "合集"),
+            ("/admin/practices/41/edit", "practices/41", "练习"),
+            ("/super/activities/41/edit", "admin/activities/41", "活动"),
+            ("/notifications", "notifications?*", "通知"),
+            ("/activities", "activities?*", "列表"),
+        ]:
+            with self.subTest(path=path):
+                p.route("**/api/" + endpoint, lambda r: r.fulfill(status=403, json={
+                    "error": {"message": "仅指定成员可访问", "code": "FORBIDDEN"}}))
+                self.visit(path)
+                main = p.locator("main")
+                self.assertIn("无权查看" + label, main.inner_text())
+                self.assertIn("仅指定成员可访问", main.inner_text())
+                for text in ["不存在", "加载失败", "重新加载", "保存修改"]:
+                    self.assertNotIn(text, main.inner_text())
+                self.assertEqual(urlparse(p.url).path, path)
+
+    def test_permission_account_search_and_partial_dashboard(self):
+        p = self.p
+        def forbid(r):
+            r.fulfill(status=403, json={"error": {"code": "FORBIDDEN", "message": "当前账号没有操作权限"}})
+
+        p.route("**/api/users/me/stats", forbid)
+        self.visit("/problems")
+        p.get_by_role("button", name="账号菜单").click()
+        panel = p.get_by_role("region", name="我的账号")
+        panel.get_by_text("当前账号没有操作权限").wait_for()
+        self.assertEqual(panel.get_by_text("重试").count(), 0)
+        p.keyboard.press("Escape")
+        p.route("**/api/search?*", forbid)
+        p.locator(".gsearch input").fill("A+B")
+        p.locator(".gsearch-drop").get_by_text("当前账号没有操作权限").wait_for()
+
+        p.route("**/api/courses/my-todos", forbid)
+        self.visit("/")
+        p.get_by_text("无权查看课程待办", exact=True).wait_for()
+        p.get_by_text("无权查看个人统计", exact=True).wait_for()
+        self.assertEqual(p.get_by_text("暂无待办任务").count(), 0)
+
+    def test_permission_revoked_during_practice_refresh(self):
+        p = self.p
+        endpoint = "**/api/practices/71"
+        practice = {"id": "71", "title": "仅成员可见练习", "status": "open",
+                    "visibility": "private", "problems": [], "access": {"canViewProblems": True}}
+        p.route(endpoint, lambda r: r.fulfill(json={"data": practice}))
+        self.visit("/practices/71")
+        title = p.get_by_role("heading", name=practice["title"])
+        title.wait_for()
+
+        def refresh(handler):
+            p.route(endpoint, handler, times=1)
+            with p.expect_response(endpoint):
+                p.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+
+        refresh(lambda r: r.fulfill(status=503))
+        p.wait_for_load_state("networkidle")
+        self.assertTrue(title.is_visible())
+        refresh(lambda r: r.fulfill(status=403, json={"error": {"message": "已退出练习"}}))
+        p.get_by_text("无权查看练习", exact=True).wait_for()
+        self.assertEqual(title.count(), 0)
+        visible_before_success = []
+
+        def restore(r):
+            visible_before_success.append(title.count())
+            r.fulfill(json={"data": practice})
+
+        refresh(restore)
+        self.assertEqual(visible_before_success, [0])
+        title.wait_for()
+
+    def test_permission_write_keeps_draft_and_reason(self):
+        p = self.p
+        self.visit("/problems/1001")
+        p.locator(".ptab", has_text="讨论").click()
+        p.locator(".composer-collapsed").click()
+        content = p.locator(".discussion-composer textarea")
+        content.fill("保留这条内容")
+        p.route("**/api/problems/1001/discussions*", lambda r: r.fulfill(
+            status=403, json={"error": {"code": "DISCUSSION_DISABLED", "message": "讨论区已关闭"}}))
+        p.get_by_text("发布讨论", exact=True).click()
+        p.get_by_text("讨论区已关闭", exact=True).wait_for()
+        self.assertEqual(content.input_value(), "保留这条内容")
+        self.assertEqual(p.get_by_text("讨论已发布").count(), 0)
+
     def test_submission_drawer_progress_and_focus(self):
         p = self.p
         pending = {}

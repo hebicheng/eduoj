@@ -1,3 +1,5 @@
+import { actionError, isUnavailable } from '../../../shared/api/http';
+import { RequestFailure } from '../../../shared/components/RequestFailure';
 import { Skeleton } from '../../../shared/ui/Skeleton';
 import { Lock, MessageSquare, Send } from 'lucide-react';
 import { useState } from 'react';
@@ -14,6 +16,7 @@ export function DiscussionPanel(props: {
   discussions: Discussion[];
   loading: boolean;
   failed: boolean;
+  error: unknown;
   onRetry: () => void;
   isAdmin: boolean;
   onVote: (id: string) => Promise<void>;
@@ -23,14 +26,14 @@ export function DiscussionPanel(props: {
   onUpdateDiscussion: (d: Discussion) => void;
   toast: (type: 'success' | 'error' | 'info', msg: string) => void;
 }) {
-  const { problemHref, problemNo, user, discussions, isAdmin, onVote, onPromote, onPost, onDeleteDiscussion, onUpdateDiscussion, loading, failed, onRetry, toast } = props;
+  const { problemHref, problemNo, user, discussions, isAdmin, onVote, onPromote, onPost, onDeleteDiscussion, onUpdateDiscussion, loading, failed, error, onRetry, toast } = props;
 
   const [promoting, setPromoting] = useState(false);
   const handlePromote = async (d: Discussion) => {
     if (promoting || d.status === 'adopted') return;
     setPromoting(true);
     try { await onPromote(d); }
-    catch { toast('error', '采纳失败，请稍后重试'); }
+    catch (error) { toast('error', actionError(error, '采纳失败，请稍后重试')); }
     finally { setPromoting(false); }
   };
 
@@ -53,8 +56,8 @@ export function DiscussionPanel(props: {
       await onPost(t || '讨论', body);
       setTitle(''); setText(''); setExpandComposer(false);
       toast('success', '讨论已发布');
-    } catch {
-      toast('error', '讨论发布失败，内容已保留，请重试');
+    } catch (error) {
+      toast('error', actionError(error, '讨论发布失败，内容已保留，请重试'));
     } finally {
       setPosting(false);
     }
@@ -68,11 +71,11 @@ export function DiscussionPanel(props: {
           <h1><span className="pid">{problemNo ? `${problemNo}.` : ''}</span>讨论</h1>
           <p className="muted">分享解题思路、边界条件或值得注意的错例,支持 Markdown + KaTeX。</p>
         </div>
-        <span className="badge gray"><MessageSquare width={12} height={12} />{discussions.length}</span>
+        <span className="badge gray"><MessageSquare width={12} height={12} />{failed ? '—' : discussions.length}</span>
       </div>
 
       {/* Composer:游客不可评论（显示登录提示）；登录用户默认折叠为「发表评论…」条,点击后展开；无讨论时显示空状态 */}
-      {user.id === '__guest__' ? (
+      {isUnavailable(error) ? null : user.id === '__guest__' ? (
         <div className="discussion-guest-tip">
           <Lock size={14} style={{ color: 'var(--ink-3)' }} />
           <span>登录后可参与讨论</span>
@@ -106,7 +109,7 @@ export function DiscussionPanel(props: {
       {/* 讨论流 */}
       <div className="discussion-feed">
         {loading && <Skeleton rows={3} label="正在加载讨论" />}
-        {failed && <p role="alert">讨论加载失败 <Button disabled={posting} onClick={onRetry}>重试</Button></p>}
+        {failed && <RequestFailure resource="讨论" error={error} retry={onRetry} />}
         {!loading && !failed && discussions.length === 0 && !expandComposer && (
           <EmptyState title="还没有讨论" detail="分享你的解题思路、边界条件或值得注意的错例。" icon={<MessageSquare />} />
         )}

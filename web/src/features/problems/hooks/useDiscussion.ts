@@ -9,7 +9,7 @@ const empty: Discussion[] = [];
 export function useDiscussion(problemId: string, contextType?: string, contextId?: string, enabled = true) {
   const fetchData = useCallback(() => api.listDiscussions(problemId, contextType, contextId),
     [problemId, contextType, contextId]);
-  const { data: discussions, update: setDiscussions, loading, failed, refresh } =
+  const { data: discussions, update: setDiscussions, loading, failed, error, refresh } =
     useRemoteData(fetchData, empty, Boolean(problemId && enabled));
 
   const post = useCallback(async (title: string, contentMarkdown: string) => {
@@ -25,5 +25,5 @@ export function useDiscussion(problemId: string, contextType?: string, contextId
       : d));
   }, [setDiscussions]);
 
-  return { discussions, setDiscussions, loading, failed, refresh, post, vote };
+  return { discussions, setDiscussions, loading, failed, error, refresh, post, vote };
 }

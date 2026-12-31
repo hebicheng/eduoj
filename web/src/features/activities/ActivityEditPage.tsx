@@ -1,10 +1,10 @@
+import { RequestFailure } from '../../shared/components/RequestFailure';
 import { Skeleton } from '../../shared/ui/Skeleton';
 import { AppLink } from '../../shared/ui/AppLink';
 import { ArrowLeft, ImagePlus, Loader2, Plus, Trash2, Save } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, api, isNotFoundError } from '../../shared/api';
+import { ApiError, api } from '../../shared/api';
 import { Button, Card, CardHeader, DateTimePicker, MarkdownToolbarEditor, Select, Switch, TagInput, useUpload } from '../../shared/ui';
-import { ResourceNotFound } from '../../shared/components/ResourceNotFound';
 import type { Activity, ActivityFormField, ActivityPersistPayload, ActivityRegistrationMode, ActivityVisibility, User } from '../../shared/types';
 import { navigate } from '../../shared/lib/router';
 
@@ -24,8 +24,9 @@ function newFieldKey() {
 
 export function ActivityEditPage({ activityId, user, toast }: { activityId: string; user: User | null; toast: ToastFn }) {
   const isNew = activityId === 'new';
+  const [loadError, setLoadError] = useState<Error | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [loading, setLoading] = useState(!isNew);
-  const [notFound, setNotFound] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const [title, setTitle] = useState('');
@@ -56,6 +57,7 @@ export function ActivityEditPage({ activityId, user, toast }: { activityId: stri
 
   useEffect(() => {
     if (isNew) return;
+    setLoadError(null);
     setLoading(true);
     api.getActivityAdmin(activityId)
       .then((a: Activity) => {
@@ -82,12 +84,9 @@ export function ActivityEditPage({ activityId, user, toast }: { activityId: stri
         setFormFields(Array.isArray(a.formSchema) ? a.formSchema : []);
         setTeamFormFields(Array.isArray(a.teamFormSchema) ? a.teamFormSchema : []);
       })
-      .catch((e) => {
-        if (e instanceof ApiError && isNotFoundError(e)) setNotFound(true);
-        else toast('error', e instanceof ApiError ? e.message : '加载失败');
-      })
+      .catch(setLoadError)
       .finally(() => setLoading(false));
-  }, [activityId]);
+  }, [activityId, loadAttempt]);
 
   async function onUploadCover() {
     const input = fileRef.current;
@@ -175,9 +174,7 @@ export function ActivityEditPage({ activityId, user, toast }: { activityId: stri
     return <Skeleton layout="form" />;
   }
 
-  if (notFound) {
-    return <ResourceNotFound title="活动不存在" detail="该活动可能已被删除。" backHref="/super/activities" backLabel="返回活动列表" />;
-  }
+  if (loadError) return <RequestFailure resource="活动" error={loadError} retry={() => setLoadAttempt(n => n + 1)} backHref="/super/activities" backLabel="返回活动列表" />;
 
   return (
     <div>

@@ -1,3 +1,4 @@
+import { RequestFailure } from '../../../../shared/components/RequestFailure';
 import { Skeleton } from '../../../../shared/ui/Skeleton';
 import { AppLink } from '../../../../shared/ui/AppLink';
 import { BarChart3, Check, CheckCircle2, ClipboardCheck, Download, Gauge } from 'lucide-react';
@@ -57,7 +58,7 @@ export function AssignmentScoresPanel({
     if (!Array.isArray(result?.rows)) throw new Error('成绩数据异常');
     return result;
   }, [assignmentId]);
-  const { data, loading, failed, refresh } = useRemoteData(fetchScores, null, true);
+  const { data, loading, failed, error, refresh } = useRemoteData(fetchScores, null, true);
   const [now, setNow] = useState(Date.now);
   const [exporting, setExporting] = useState(false);
   const [grading, setGrading] = useState(false);
@@ -116,8 +117,7 @@ export function AssignmentScoresPanel({
 
   if (loading) return <Skeleton layout="table" label="正在加载成绩" />;
 
-  if (failed) return <EmptyState title="成绩加载失败" detail="暂时无法读取成绩，请重试。" tone="warn"
-    action={<Button onClick={() => void refresh()}>重新加载成绩</Button>} />;
+  if (failed) return <RequestFailure resource="成绩" error={error} retry={refresh} retryLabel="重新加载成绩" />;
 
   const rows = data?.rows ?? [];
   const stats = data?.problemStats ?? [];

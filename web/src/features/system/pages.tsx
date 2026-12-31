@@ -1,3 +1,5 @@
+import { useListRequest } from '../../shared/hooks/useListRequest';
+import { RequestFailure } from '../../shared/components/RequestFailure';
 import { Skeleton } from '../../shared/ui/Skeleton';
 import {
   AlertTriangle,
@@ -137,8 +139,10 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [noticeDraft, setNoticeDraft] = useState('');
   const [danger, setDanger] = useState<null | 'queue' | 'rating'>(null);
+  const nodes = useListRequest(true);
   const [judge, setJudge] = useState<JudgeNodesData | null>(null);
-  const [historyPage, setHistoryPage] = useState({ list: [] as AuditRecord[], total: 0, pageNo: 1, pageSize: 10, loading: false });
+  const history = useListRequest();
+  const [historyPage, setHistoryPage] = useState({ list: [] as AuditRecord[], total: 0, pageNo: 1, pageSize: 10 });
   // 样例精简：未使用样例列表与多选
   const [cleanupOpen, setCleanupOpen] = useState(false);
   const [unused, setUnused] = useState<UnusedTestcase[] | null>(null);
@@ -148,7 +152,7 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
   const [cleanupError, setCleanupError] = useState<string | null>(null);
 
   useEffect(() => {
-    api.listUnusedTestcases().then(setUnused).catch(() => setUnused([]));
+    api.listUnusedTestcases().then(setUnused).catch(() => setUnused(null));
   }, []);
 
   const openCleanup = async () => {
@@ -178,9 +182,9 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
   const [mailTo, setMailTo] = useState(user.email ?? ''); // 测试收件邮箱：默认当前登录管理员邮箱，可改
   const [mailBusy, setMailBusy] = useState(false);
 
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadError, setLoadError] = useState<Error | null>(null);
   async function load() {
-    setLoadFailed(false);
+    setLoadError(null);
     try {
       const d = await api.systemData();
       // 旧后端/mock 未返回 judge 组时兜底（docs/02 §4.4 系统默认 realtime），保证评测配置卡可渲染、保存不丢组
@@ -189,7 +193,7 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
       setSaved(structuredClone(config)); // 快照初始值，dirty 以它为准
       setAuditLogs(d.auditLogs ?? []);
     } catch (e) {
-      setLoadFailed(true);
+      setLoadError(e instanceof Error ? e : new Error());
     }
   }
   useEffect(() => { load(); /* eslint-disable-next-line */ }, []);
@@ -212,15 +216,13 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
   // 评测机状态 15s 轮询
   useEffect(() => {
     let timer: number | undefined;
-    const poll = async () => {
-      try { setJudge(await api.judgeNodes()); } catch { /* 后端未就绪时静默 */ }
-    };
+    const poll = () => nodes.run(() => api.judgeNodes(), setJudge);
     poll();
     timer = window.setInterval(poll, 15000);
     return () => window.clearInterval(timer);
   }, []);
 
-  if (!data && loadFailed) return <EmptyState title="系统配置加载失败" tone="warn" action={<Button onClick={load}>重试</Button>} />;
+  if (loadError) return <RequestFailure resource="系统配置" error={loadError} retry={load} />;
   if (!data) return <Skeleton layout="form" label="正在加载系统配置" />;
 
   const updateGroup = <G extends keyof SystemConfigGroup>(group: G, patch: Partial<SystemConfigGroup[G]>) => {
@@ -255,15 +257,10 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
     loadHistory(1);
   };
 
-  const loadHistory = async (pageNo: number) => {
-    setHistoryPage((p) => ({ ...p, loading: true }));
-    try {
-      const res = await api.auditLogs({ action: 'system.config.update', pageNo, pageSize: 10 });
-      setHistoryPage({ list: res.list, total: res.total, pageNo, pageSize: 10, loading: false });
-    } catch (e) {
-      setHistoryPage((p) => ({ ...p, loading: false }));
-      toast('error', e instanceof Error ? e.message : '加载配置历史失败');
-    }
+  const loadHistory = (pageNo: number) => {
+    history.run(() => api.auditLogs({ action: 'system.config.update', pageNo, pageSize: 10 }), res => {
+      setHistoryPage({ list: res.list, total: res.total, pageNo, pageSize: 10 });
+    });
   };
 
   const doDanger = async () => {
@@ -321,7 +318,7 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
           {cleanupLoading ? (
             <Skeleton layout="table" />
           ) : cleanupError ? (
-            <p style={{ color: 'var(--wa)' }}>加载失败：{cleanupError}（请确认后端已更新并重启）</p>
+            <p style={{ color: 'var(--wa)' }}>{cleanupError}</p>
           ) : !unused || unused.length === 0 ? (
             <EmptyState title="当前没有未使用的测试样例" detail="所有测试样例都已绑定题目。" />
           ) : (
@@ -408,9 +405,9 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
         )}
         {active === 'judge' && (
           <>
-            <JudgeSection judge={judge} onOpenCleanup={openCleanup}
-              onRefresh={() => api.judgeNodes().then(setJudge).catch(() => toast('error', '刷新评测机状态失败'))}
-              onTest={judgeTest} nodeOnline={nodeOnline} totalRunning={totalRunning} totalQueued={totalQueued} />
+            {nodes.failed ? <RequestFailure resource="评测机状态" error={nodes.error} retry={nodes.retry} /> :
+              <JudgeSection judge={judge} onOpenCleanup={openCleanup} onRefresh={nodes.retry}
+                onTest={judgeTest} nodeOnline={nodeOnline} totalRunning={totalRunning} totalQueued={totalQueued} />}
             <CleanupSection onOpenCleanup={openCleanup}
               unusedCount={unused == null ? null : unused.length}
               unusedBytes={unused == null ? 0 : unused.reduce((acc, u) => acc + (u.totalBytes || 0), 0)} />
@@ -428,14 +425,14 @@ export function SuperSystemPage({ user, toast }: { user: User; toast: ToastFn })
         footer={(
           <div className="flex items-center justify-between w-full">
             <span className="muted t-sm">仅展示系统配置变更记录</span>
-            {historyPage.total > 0 ? (
+            {!history.failed && historyPage.total > 0 ? (
               <Pagination page={historyPage.pageNo} totalPages={Math.max(1, Math.ceil(historyPage.total / historyPage.pageSize))}
                 total={historyPage.total} pageSize={historyPage.pageSize}
                 onChange={(p) => loadHistory(p)} />
             ) : null}
           </div>
         )}>
-        {historyPage.loading ? <Skeleton layout="table" label="加载中" /> : (
+        {history.failed ? <RequestFailure resource="配置历史" error={history.error} retry={history.retry} /> : history.loading ? <Skeleton layout="table" label="加载中" /> : (
           <table className="table">
             <thead><tr><th>时间</th><th>操作者</th><th>配置项</th><th>变更</th></tr></thead>
             <tbody>

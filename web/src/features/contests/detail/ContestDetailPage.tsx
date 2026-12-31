@@ -1,3 +1,5 @@
+import { isUnavailable } from '../../../shared/api/http';
+import { RequestFailure } from '../../../shared/components/RequestFailure';
 import { useListRequest } from '../../../shared/hooks/useListRequest';
 import { ListPlaceholder } from '../../../shared/components/ListPlaceholder';
 import { Skeleton } from '../../../shared/ui/Skeleton';
@@ -22,10 +24,9 @@ import {
   Users,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, isNotFoundError } from '../../../shared/api';
+import { api } from '../../../shared/api';
 import { navigate, profileHref } from '../../../shared/lib/router';
 import { normalizeProblemIdLike } from '../../../shared/lib/problemIdentity';
-import { ResourceNotFound } from '../../../shared/components/ResourceNotFound';
 import { Button, EmptyState, Modal } from '../../../shared/ui';
 import type { Contest, ContestAnnouncement, ContestBalloonConfig, ContestClarification, ContestProblemListItem, ContestRollboard, Submission, User } from '../../../shared/types';
 import { contestProblemHref, formatCountdown, formatContestPeriod } from '../utils/contest';
@@ -126,9 +127,8 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
 
   const [announcements, setAnnouncements] = useState<ContestAnnouncement[]>([]);
   const [clarifications, setClarifications] = useState<ContestClarification[]>([]);
-  /** 比赛不存在（接口 404）：渲染统一 404 视图并停止轮询 */
-  const [notFound, setNotFound] = useState(false);
-  const notFoundRef = useRef(false);
+  /** 无权访问或不存在时停止轮询。 */
+  const unavailableRef = useRef(false);
   /** ACM 气球配置（独立接口；驱动榜单题头颜色） */
   const [balloonConfig, setBalloonConfig] = useState<ContestBalloonConfig | null>(null);
   const [pwdOpen, setPwdOpen] = useState(false);
@@ -137,15 +137,17 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
   const [busy, setBusy] = useState(false);
   const [pendingEnter, setPendingEnter] = useState(false);
   const [examEntryProblemId, setExamEntryProblemId] = useState<string | null>(null);
-  const [standingBoard, setStandingBoard] = useState<ContestStandingBoard | null>(null);
-  const [standingLoading, setStandingLoading] = useState(false);
-  // P1-5（docs/19）：榜单加载失败与"真无榜"区分，避免失败被伪装成"暂无榜单"
-  const [standingError, setStandingError] = useState(false);
+  const [lastBoard, setStandingBoard] = useState<ContestStandingBoard | null>(null);
+  const standingsRequest = useListRequest();
+  const standingLoading = standingsRequest.loading;
+  const standingBoard = standingsRequest.failed ? null : lastBoard;
   /** 榜单视角：all 全部（正式+虚拟）/ official 正式 / virtual 虚拟（虚拟行默认排正式后，筛选只是展示隔离） */
   const [standingView, setStandingView] = useState<'all' | 'official' | 'virtual'>('all');
   const [rollboardOpen, setRollboardOpen] = useState(false);
   const [rollboardData, setRollboardData] = useState<ContestRollboard | null>(null);
   const [rollboardLoading, setRollboardLoading] = useState(false);
+  const proctor = useListRequest(true);
+  const events = useListRequest();
   const [proctorRows, setProctorRows] = useState<Array<Record<string, unknown>>>([]);
   const [proctorSummary, setProctorSummary] = useState<Record<string, number>>({});
   const [proctorCandidateId, setProctorCandidateId] = useState<string | null>(null);
@@ -163,7 +165,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
   const announcementRequest = useListRequest(true);
   const clarificationRequest = useListRequest(true);
   const problemRequest = useListRequest(true);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadError, setLoadError] = useState<Error | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   // 刷新提交记录(供轮询调用)
@@ -194,12 +196,19 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
     }
   }, [contestId]);
   const refreshContest = useCallback(() => {
-    // 已确认不存在：停止继续拉取（轮询/阶段切换都会经过这里）
-    if (notFoundRef.current) return Promise.resolve(undefined);
+    // 已确认无法访问：停止继续拉取（轮询/阶段切换都会经过这里）
+    if (unavailableRef.current) return Promise.resolve(undefined);
     return api.getContest(contestId).then((target) => {
       setContest(target);
       return target;
-    }).catch(() => undefined);
+    }).catch(error => {
+      if (isUnavailable(error)) {
+        unavailableRef.current = true;
+        setContest(null);
+        setLoadError(error);
+      }
+      return undefined;
+    });
   }, [contestId]);
   const refreshContestProblems = useCallback(() => {
     if (contestRef.current?.access?.canViewContent) problemRequest.run(() => api.listContestProblems(contestId), setContestProblems);
@@ -221,20 +230,8 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
       setStandingBoard(null);
       return;
     }
-    setStandingLoading(true);
-    // 正式视角不拉虚拟行；全部/虚拟视角都拉（虚拟行数据来自同一物化表）
-    api.getContestStandings(contestId, { includeVirtual: standingView !== 'official' })
-      .then((board) => {
-        setStandingBoard(board);
-        setStandingError(false);
-      })
-      .catch(() => {
-        // P1-5：失败≠无榜——保留错误态供 UI 展示重试，不再伪装成空榜
-        setStandingError(true);
-        setStandingBoard(null);
-      })
-      .finally(() => setStandingLoading(false));
-  }, [contestId, standingView]);
+    standingsRequest.run(() => api.getContestStandings(contestId, { includeVirtual: standingView !== 'official' }), setStandingBoard);
+  }, [contestId, standingView, standingsRequest.run]);
 
   // 打开全屏滚榜：拉取滚榜数据（封榜时刻榜单 + 封榜后提交聚合）
   const openRollboard = useCallback(() => {
@@ -250,12 +247,9 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
 
   useEffect(() => {
     if (tab !== 'proctor' || !contest?.examMode || !effectiveAccessRef.current?.canManage) return;
-    const refresh = () => api.getContestExamProctor(contestId).then((data) => {
+    const refresh = () => proctor.run(() => api.getContestExamProctor(contestId), data => {
       setProctorRows(data.rows);
       setProctorSummary((data.summary as Record<string, number> | undefined) ?? {});
-    }).catch(() => {
-      setProctorRows([]);
-      setProctorSummary({});
     });
     refresh();
     const timer = window.setInterval(refresh, 5_000);
@@ -264,23 +258,19 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
 
   useEffect(() => {
     if (!proctorCandidateId) { setProctorEvents([]); return; }
-    api.getContestExamProctorEvents(contestId, proctorCandidateId).then(setProctorEvents).catch(() => setProctorEvents([]));
+    events.run(() => api.getContestExamProctorEvents(contestId, proctorCandidateId), setProctorEvents);
   }, [contestId, proctorCandidateId]);
 
   useEffect(() => {
-    setLoadFailed(false);
+    unavailableRef.current = false;
+    setLoadError(null);
     api.getContest(contestId).then((target) => {
       setContest(target);
       // 比赛不可虚拟参赛时，视角不应停留在虚拟 tab（无数据可看），重置为正式视角；可虚拟时保留用户选择
       if (!target.access?.canJoinVirtual) setStandingView('official');
     }).catch((e) => {
-      if (isNotFoundError(e)) {
-        // 资源不存在：置 404 视图，不再 toast 风暴；轮询经 notFoundRef 短路
-        notFoundRef.current = true;
-        setNotFound(true);
-        return;
-      }
-      setLoadFailed(true);
+      unavailableRef.current = isUnavailable(e);
+      setLoadError(e);
     });
   }, [contestId, attempt]);
 
@@ -317,6 +307,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
   // 公告、答疑始终轮询以维护角标；其余数据仅在对应 Tab 可见时轮询。
   useEffect(() => {
     const refreshVisibleData = () => {
+      if (unavailableRef.current) return;
       refreshContest();
       refreshAnnouncements();
       refreshClarifications();
@@ -420,13 +411,12 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
     });
   }, [contest, loadStandings, refreshAnnouncements, refreshClarifications, refreshContest, refreshContestProblems, refreshSubmissions, status]);
 
-  if (notFound) {
-    return <ResourceNotFound title="比赛不存在" detail="比赛可能已被删除，或链接不正确。" backHref="/contests" backLabel="返回比赛列表" />;
-  }
-  if (!contest && loadFailed) return <EmptyState title="比赛加载失败" tone="warn" action={<Button onClick={() => setAttempt(v => v + 1)}>重试</Button>} />;
+  if (loadError) return <RequestFailure resource={courseMode ? '考试' : '比赛'} error={loadError}
+    retry={() => setAttempt(v => v + 1)} backHref={courseMode ? `/course/${courseId}` : '/contests'}
+    backLabel={courseMode ? '返回课程' : '返回比赛列表'} />;
   if (!contest) return <Skeleton layout="detail" label="正在加载比赛" />;
 
-  const probs = contestProblems;
+  const probs = problemRequest.failed ? [] : contestProblems;
   const probLabels = probs.map((item) => item.label);
   const probLabelMap = Object.fromEntries(probs.map((item) => [normalizeProblemIdLike(item.problemId), item.label]));
   const probIdByLabel = Object.fromEntries(probs.map((item) => [item.label, normalizeProblemIdLike(item.problemId)]));
@@ -597,10 +587,10 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
             {(!contest.examMode || effectiveAccess?.canManage || scoresPublished || (contest.examMode && !contest.competitive?.freeze?.active)) ? <button className={tab === 'standing' ? 'active' : ''} onClick={() => activateTab('standing')}><Trophy />排行榜</button> : null}
             {(!contest.examMode || effectiveAccess?.canManage) ? <button className={tab === 'submissions' ? 'active' : ''} onClick={() => activateTab('submissions')}><History />提交记录</button> : null}
             <button className={tab === 'announcements' ? 'active' : ''} onClick={() => activateTab('announcements')}>
-              <Megaphone />公告{announcements.length ? ` · ${announcements.length}` : ''}
+              <Megaphone />公告{!announcementRequest.failed && announcements.length ? ` · ${announcements.length}` : ''}
             </button>
             {!contest.examMode ? <button className={tab === 'clarifications' ? 'active' : ''} onClick={() => activateTab('clarifications')}>
-              <MessageSquareText />答疑{clarifications.length ? ` · ${clarifications.length}` : ''}
+              <MessageSquareText />答疑{!clarificationRequest.failed && clarifications.length ? ` · ${clarifications.length}` : ''}
             </button> : null}
             {contest.examMode && effectiveAccess?.canManage ? <button className={tab === 'proctor' ? 'active' : ''} onClick={() => activateTab('proctor')}><Users />考试台</button> : null}
             {!contest.examMode && effectiveAccess?.canManage && contest.format === 'ACM' ? <button className={tab === 'tools' ? 'active' : ''} onClick={() => activateTab('tools')}><Balloon />工具</button> : null}
@@ -646,9 +636,9 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
           status === 'waiting' && !effectiveAccess?.canManage ? (
             <EmptyState title="比赛尚未开始" detail="比赛题目将在比赛开始后开放。" icon={<Clock />} />
           ) : problemRequest.failed || (problemRequest.loading && !contestProblems.length) ? (
-            <ListPlaceholder request={problemRequest} layout="table" />
+            <ListPlaceholder resource="题目列表" request={problemRequest} layout="table" />
           ) : (
-            <ProblemsTab contest={contest} problems={contestProblems} myRank={myRank} mySolved={mySolved} myPenalty={myPenalty} user={user} courseId={courseId} toast={toast} onContestChange={setContest} effectiveAccess={effectiveAccess} onOpenProblem={(problemId) => {
+            <ProblemsTab contest={contest} problems={probs} myRank={myRank} mySolved={mySolved} myPenalty={myPenalty} user={user} courseId={courseId} toast={toast} onContestChange={setContest} effectiveAccess={effectiveAccess} onOpenProblem={(problemId) => {
               if (contest.examMode && !effectiveAccess?.canManage) setExamEntryProblemId(problemId);
               else navigate(problemHrefOf(problemId));
             }} />
@@ -656,6 +646,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
         ) : null}
 
         {!contentLocked && tab === 'proctor' && contest.examMode && effectiveAccess?.canManage ? (
+          proctor.failed || proctor.loading ? <ListPlaceholder resource="监考数据" request={proctor} layout="table" /> :
           <div className="mt-16 card card-pad">
             <div className="flex items-center justify-between wrap gap-8">
               <div>
@@ -720,7 +711,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
         ) : null}
 
         {!contentLocked && tab === 'tools' && !contest.examMode && effectiveAccess?.canManage && contest.format === 'ACM' ? (
-          <ContestToolsTab contest={contest} problems={contestProblems} toast={toast} onContestRefresh={() => {
+          <ContestToolsTab contest={contest} problems={probs} toast={toast} onContestRefresh={() => {
             refreshContest();
             void loadBalloonConfig();
           }} />
@@ -729,8 +720,8 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
         {!contentLocked && tab === 'standing' && (!contest.examMode || effectiveAccess?.canManage || scoresPublished || (contest.examMode && !contest.competitive?.freeze?.active)) ? (
           status === 'waiting' && !effectiveAccess?.canManage ? (
             <EmptyState title="比赛尚未开始" detail="排行榜将在比赛开始后开放。" icon={<Clock />} />
-          ) : standingError ? (
-            <EmptyState title="排行榜加载失败" detail="请检查网络后重试。" tone="warn" />
+          ) : standingsRequest.failed ? (
+            <RequestFailure resource="排行榜" error={standingsRequest.error} retry={loadStandings} />
           ) : (
             <StandingTab
               contest={contest}
@@ -760,7 +751,7 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
           status === 'waiting' && !effectiveAccess?.canManage ? (
             <EmptyState title="比赛尚未开始" detail="正式提交记录将在比赛开始后开放。" icon={<Clock />} />
           ) : submissionRequest.failed || (submissionRequest.loading && !submissions.length) ? (
-            <ListPlaceholder request={submissionRequest} layout="table" />
+            <ListPlaceholder resource="提交记录" request={submissionRequest} layout="table" />
           ) : (
             <SubmissionsTab
               submissions={submissions}
@@ -794,13 +785,13 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
         ) : null}
 
         {!contentLocked && tab === 'announcements' ? (
-          announcementRequest.loading || announcementRequest.failed ? <ListPlaceholder request={announcementRequest} layout="list" /> :
+          announcementRequest.loading || announcementRequest.failed ? <ListPlaceholder resource="公告" request={announcementRequest} layout="list" /> :
           <AnnouncementsTab contest={contest} announcements={announcements} user={user} toast={toast} onChange={setAnnouncements} />
         ) : null}
 
         {!contentLocked && !contest.examMode && tab === 'clarifications' ? (
           contest.competitive?.interaction?.clarificationEnabled !== false && (clarificationRequest.loading || clarificationRequest.failed) ? (
-            <ListPlaceholder request={clarificationRequest} layout="list" />
+            <ListPlaceholder resource="答疑" request={clarificationRequest} layout="list" />
           ) : <div style={{ marginTop: '16px' }}>
             <ClarificationsTab contest={contest} problemLabels={probLabels} items={clarifications} user={user} toast={toast} onChange={setClarifications} onPromoted={refreshAnnouncements} effectiveAccess={effectiveAccess} />
           </div>
@@ -814,13 +805,13 @@ export function ContestDetailPage({ user, contestId, courseId, toast, courseMode
         footer={<Button className="btn-ghost" onClick={() => setProctorCandidateId(null)}>关闭</Button>}
       >
         <div className="exam-event-timeline">
-          {proctorEvents.map((event) => {
+          {events.failed || events.loading ? <ListPlaceholder resource="考试事件" request={events} layout="list" /> : proctorEvents.map((event) => {
             const copy = examEventCopy(event.type);
             const detail = examEventDetail(event.detail);
             const problemHint = event.problemLabel || (event.problemId != null ? `P${event.problemId}` : '');
             return <div key={event.id} className={`exam-event ${copy.risk ? 'risk' : ''}`}><span className="exam-event-dot" /><div><div className="exam-event-head"><b>{copy.title}</b><time>{event.receivedAt ? new Date(event.receivedAt).toLocaleString('zh-CN', { hour12: false }) : '—'}</time></div><p className="exam-event-desc">{copy.description}{problemHint ? `（题目 ${problemHint}）` : ''}</p>{detail ? <pre className="exam-event-detail">{detail}</pre> : null}</div></div>;
           })}
-          {!proctorEvents.length ? <EmptyState title="暂无事件" detail="该考生尚未产生可显示的审计事件。" icon={<ScrollText />} /> : null}
+          {!events.loading && !events.failed && !proctorEvents.length ? <EmptyState title="暂无事件" detail="该考生尚未产生可显示的审计事件。" icon={<ScrollText />} /> : null}
         </div>
       </Modal>
 

@@ -1,6 +1,8 @@
+import { useListRequest } from '../../shared/hooks/useListRequest';
+import { actionError, isUnavailable } from '../../shared/api/http';
+import { RequestFailure, SubmissionFailure } from '../../shared/components/RequestFailure';
 import { useSubmissionDetail } from '../../shared/hooks/useSubmissionDetail';
 import { Skeleton } from '../../shared/ui/Skeleton';
-import { AppLink } from '../../shared/ui/AppLink';
 /**
  * ProblemSolvePage —— 单题解答入口（组装层）。
  *
@@ -44,7 +46,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../../shared/api';
 import { currentAppRoute, navigate } from '../../shared/lib/router';
 import { Avatar, Badge, Button, EmptyState, Modal, verdictTone } from '../../shared/ui';
-import { ResourceNotFound } from '../../shared/components/ResourceNotFound';
 import { SelectMenu } from '../../shared/components/SelectMenu';
 import type { ContestProblemListItem, Problem, ProblemSolveEnvelope, Submission, User } from '../../shared/types';
 import { problemPublicCode } from '../../shared/lib/problemIdentity';
@@ -150,6 +151,7 @@ export function ProblemSolvePage({
   const [problem, setProblem] = useState<Problem | null>(null);
   // 做题页统一响应（题目 + 策略 + 状态 + 导航）；public 版 context 为 null
   const [envelope, setEnvelope] = useState<ProblemSolveEnvelope | null>(null);
+  const examList = useListRequest(true);
   const [examProblems, setExamProblems] = useState<ContestProblemListItem[]>([]);
   const [examSessionEnded, setExamSessionEnded] = useState(false);
   const examSessionEndedNotified = useRef(false);
@@ -183,7 +185,8 @@ export function ProblemSolvePage({
   const [contextNow, setContextNow] = useState(() => Date.now());
   const contestPhaseRef = useRef<'waiting' | 'running' | 'ended' | null>(null);
   // 题目加载错误（null=无错误；非 null=显示 EmptyState）
-  const [loadError, setLoadError] = useState<{ status: number; message: string } | null>(null);
+  const [loadError, setLoadError] = useState<Error | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   // 切题时先清掉依赖旧题的 UI（编辑器会在 envelope 返回后用新 key remount）
   useEffect(() => {
     setLoadError(null);
@@ -213,14 +216,12 @@ export function ProblemSolvePage({
     })
     .catch((err: unknown) => {
       if (cancelled) return;
-      const status = err instanceof ApiError ? err.status : 0;
-      const message = err instanceof Error ? err.message : String(err);
-      setLoadError({ status, message });
+      setLoadError(err instanceof Error ? err : new Error());
       setEnvelope(null);
       setProblem(null);
     });
     return () => { cancelled = true; };
-  }, [problemId, apiMode, contextId]);
+  }, [problemId, apiMode, contextId, loadAttempt]);
 
   // 手机模式（≤760px）：轮询刷新时冻结题面（problem），避免题目描述里的图片随
   // 每次轮询重建 DOM 而规律闪动；其他数据（envelope/倒计时/封榜/提交状态/侧栏）仍照常刷新。
@@ -235,7 +236,15 @@ export function ProblemSolvePage({
         if (!(opts?.skipProblemOnMobile && isMobileView())) setProblem(env.problem);
         return env;
       })
-      .catch(() => undefined), [problemId, apiMode, contextId]);
+      .catch((error) => {
+        if (isUnavailable(error)) {
+          envelopeRef.current = null;
+          setEnvelope(null);
+          setProblem(null);
+          setLoadError(error);
+        }
+        return undefined;
+      }), [problemId, apiMode, contextId]);
 
   const contestPhase = useMemo<'waiting' | 'running' | 'ended' | null>(() => {
     const ctx = envelope?.context;
@@ -280,16 +289,12 @@ export function ProblemSolvePage({
   const refreshExamProblems = useCallback(() => {
     if (!examMode || !contextId) {
       setExamProblems([]);
-      return Promise.resolve();
+      return;
     }
     // 课程作业/考试的 contextId 是 assignment id，题目列表需用活动 id 查询（与比赛一致，带状态）
     const listContextId = envelope?.context?.activityId ?? contextId;
-    return api.listContestProblems(listContextId)
-      .then(setExamProblems)
-      .catch(() => {
-        // 保留旧列表，避免短暂失败把侧栏清空
-      });
-  }, [contextId, examMode, envelope?.context?.activityId]);
+    examList.run(() => api.listContestProblems(listContextId), setExamProblems);
+  }, [contextId, examMode, envelope?.context?.activityId, examList.run]);
 
   useEffect(() => {
     if (!examMode || !contextId) {
@@ -475,6 +480,7 @@ export function ProblemSolvePage({
   const initialCode = useMemo(() => defaultCode('C++17'), []);
   const [code, setCode] = useState(initialCode);
   const codeRef = useRef(initialCode);
+  const [draftError, setDraftError] = useState('');
   const [draftState, setDraftState] = useState<'idle' | 'pending' | 'saved' | 'failed'>('idle');
   const [draftVersion, setDraftVersion] = useState(0);
   const draftSequence = useRef(0);
@@ -590,8 +596,11 @@ export function ProblemSolvePage({
             language: toJudgerKey(language), code: snapshot,
           }, leaving);
           if (current()) setDraftState('saved');
-        } catch {
-          if (current()) setDraftState('failed');
+        } catch (error) {
+          if (current()) {
+            setDraftError(actionError(error, ''));
+            setDraftState('failed');
+          }
         }
       });
     };
@@ -609,7 +618,7 @@ export function ProblemSolvePage({
   const submissionList = useSubmissionList(problemId, user, apiMode, contextId);
 
   useEffect(() => {
-    if ((apiMode !== 'contest' && solveMode !== 'exam') || !contextId) return;
+    if (loadError || (apiMode !== 'contest' && solveMode !== 'exam') || !contextId) return;
     const refreshContestState = () => {
       if (document.visibilityState === 'hidden') return;
       void refreshSolveEnvelope({ skipProblemOnMobile: true });
@@ -629,7 +638,7 @@ export function ProblemSolvePage({
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onFocus);
     };
-  }, [solveMode, apiMode, contextId, examMode, refreshExamProblems, refreshSolveEnvelope, submissionList.forceRefresh]);
+  }, [solveMode, apiMode, contextId, examMode, refreshExamProblems, refreshSolveEnvelope, submissionList.forceRefresh, loadError]);
 
   // ── 提交流（SSE 流） ──
   const streaming = useSubmissionStreaming({
@@ -658,12 +667,12 @@ export function ProblemSolvePage({
   const discussionEnabled = !examMode && envelope?.discussionPolicy?.canDiscuss === true;
   const solutionEnabled = !examMode && envelope?.solutionPolicy?.canView === true;
   const { discussions, setDiscussions, post: postDiscussion, vote: voteDiscussion, refresh: refreshDiscussions,
-    loading: discussionLoading, failed: discussionFailed } = useDiscussion(problemId, apiMode, contextId, discussionEnabled);
+    loading: discussionLoading, failed: discussionFailed, error: discussionError } = useDiscussion(problemId, apiMode, contextId, discussionEnabled);
   const problemOwnerId = problem?.ownerId ?? problem?.creatorId ?? null;
   const discussionByAdmin = (user.roles ?? []).some((r) => r === 'admin' || r === 'super') || (problemOwnerId != null && String(problemOwnerId) === user.id);
   const isCreator = problemOwnerId != null && String(problemOwnerId) === user.id;
   // ── 题解(唯一官方) ──
-  const { solution, loading: solutionLoading, failed: solutionFailed, save: saveSolution, remove: deleteSolution, load: loadSolution } =
+  const { solution, loading: solutionLoading, failed: solutionFailed, error: solutionError, save: saveSolution, remove: deleteSolution, load: loadSolution } =
     useSolution(problemId, apiMode, contextId, solutionEnabled);
   const saveSolutionHandler = useCallback(async (contentMarkdown: string, language?: string) => {
     await saveSolution(contentMarkdown, language);
@@ -903,20 +912,8 @@ export function ProblemSolvePage({
   // ── 题目加载占位 / 错误提示 ──
   // 加载失败（题不存在/权限不足等）显示具体错误，避免未捕获 Promise rejection
   if (loadError) {
-    const isNotFound = loadError.status === 404;
-    if (isNotFound) {
-      return <ResourceNotFound title="题目不存在" detail={`找不到 ID 为 ${problemId} 的题目，请检查链接是否正确。`} backHref={contextListHref} backLabel={contextListLabel} />;
-    }
-    return (
-      <div className="flex col gap-12 items-center">
-        <EmptyState
-          title="加载失败"
-          tone="warn"
-          detail={`${loadError.message || '请稍后重试或返回题库'}.`}
-        />
-        <AppLink className="btn btn-primary" href={contextListHref}>{contextListLabel}</AppLink>
-      </div>
-    );
+    return <RequestFailure resource="题目" error={loadError} retry={() => setLoadAttempt(n => n + 1)}
+      backHref={contextListHref} backLabel={contextListLabel} />;
   }
   if (!problem) {
     // 比赛也可能启用考试模式。策略返回前不提供离场、切题或作答操作。
@@ -998,7 +995,7 @@ export function ProblemSolvePage({
           </Badge>
           <div className="sp" />
           <div className="timerbox" title="本场已作答题数">
-            已答 <span className="t">{answeredCount}/{examProblems.length || 0}</span>
+            已答 <span className="t">{examList.failed ? '—' : `${answeredCount}/${examProblems.length}`}</span>
           </div>
           <div className={`timerbox exam-timer${examUrgent ? ' urgent' : ''}`} title="距离考试结束">
             <Clock3 />剩余 <span className="t">{examRemaining}</span>
@@ -1037,10 +1034,10 @@ export function ProblemSolvePage({
         <aside className="exam-rail" aria-label="考试题目列表">
           <div className="exam-rail-head">
             <b>本场题目</b>
-            <span>{examProblems.length} 题</span>
+            <span>{examList.failed ? '—' : examProblems.length} 题</span>
           </div>
           <div className="exam-rail-list">
-            {examProblems.map((item) => {
+            {!examList.failed && examProblems.map((item) => {
               const active = String(item.problemId) === String(problem.id)
                 || String(item.problemId).replace(/^P/i, '') === String(problem.id);
               const status = statusFromContestProblemListItem(item);
@@ -1068,7 +1065,8 @@ export function ProblemSolvePage({
                 </button>
               );
             })}
-            {!examProblems.length ? <div className="exam-rail-empty">暂无题目</div> : null}
+            {examList.failed ? <RequestFailure resource="考试题目" error={examList.error} retry={examList.retry} />
+              : !examProblems.length ? <div className="exam-rail-empty">{examList.loading ? '正在加载' : '暂无题目'}</div> : null}
           </div>
           <div className="exam-rail-foot">切屏、失焦、粘贴等行为会被记录</div>
         </aside>
@@ -1115,7 +1113,7 @@ export function ProblemSolvePage({
                   isCreator={isCreator}
                   solution={solution}
                   loading={solutionLoading}
-                  failed={solutionFailed}
+                  failed={solutionFailed} error={solutionError}
                   onRetry={loadSolution}
                   onSaveSolution={saveSolutionHandler}
                   onDeleteSolution={deleteSolutionHandler}
@@ -1132,7 +1130,7 @@ export function ProblemSolvePage({
                   user={user}
                   discussions={discussions}
                   loading={discussionLoading}
-                  failed={discussionFailed}
+                  failed={discussionFailed} error={discussionError}
                   onRetry={refreshDiscussions}
                   isAdmin={discussionByAdmin}
                   onVote={voteDiscussion}
@@ -1146,7 +1144,7 @@ export function ProblemSolvePage({
 
               {!anonymousViewer && tab === 'submissions' ? (
                 submissionList.failed && !submissionList.submissions.length ? (
-                  <EmptyState title="提交记录加载失败" tone="warn" action={<Button onClick={submissionList.forceRefresh}>重试</Button>} />
+                  <RequestFailure resource="提交记录" error={submissionList.error} retry={submissionList.forceRefresh} />
                 ) : submissionList.loading && !submissionList.submissions.length ? <Skeleton layout="list" /> :
                 <SubmissionListPanel
                   problemNo={problemNo}
@@ -1164,8 +1162,8 @@ export function ProblemSolvePage({
                       setRightTab('editor');
                       setHistorySubmission(null);
                       toast('success', '已复用该次提交代码');
-                    } catch {
-                      toast('error', '无法查看代码');
+                    } catch (error) {
+                      toast('error', actionError(error, '无法查看代码'));
                     }
                   }}
                   toast={toast}
@@ -1199,8 +1197,8 @@ export function ProblemSolvePage({
                             replaceCode(source);
                             setRightTab('editor');
                             toast('success', '已复用该次提交代码');
-                          } catch {
-                            toast('error', '无法查看代码');
+                          } catch (error) {
+                            toast('error', actionError(error, '无法查看代码'));
                           }
                         }}
                       />
@@ -1373,7 +1371,7 @@ export function ProblemSolvePage({
             ) : (
               <div className="editor-detail-pane">
                 {historyDetail.failed ? (
-                  <EmptyState title="提交详情加载失败" tone="warn" action={<Button onClick={historyDetail.retry}>重试</Button>} />
+                  <SubmissionFailure error={historyDetail.error} retry={historyDetail.retry} />
                 ) : historySubmission && !historyDetail.detail ? (
                   <Skeleton layout="submission" label="正在加载历史提交" />
                 ) : historyDetail.detail ? (
@@ -1384,6 +1382,7 @@ export function ProblemSolvePage({
                     title="历史提交详情"
                     code={historyCode}
                     codeError={historyDetail.codeError}
+                    onRetryCode={historyDetail.retryCode}
                     problem={problem}
                     onReuse={() => {
                       if (!historyCode) return toast('error', '无法查看代码');
@@ -1452,7 +1451,7 @@ export function ProblemSolvePage({
                 <div className="sp" />
                 {!anonymousViewer && autoSave && draftState !== 'idle' && (
                   <span className="draft-status" role="status">
-                    {draftState === 'failed' ? <button onClick={markEdited}>未同步，重试</button>
+                    {draftState === 'failed' ? draftError || <button onClick={markEdited}>未同步，重试</button>
                       : draftState === 'pending' ? '保存中…' : '已同步'}
                   </span>
                 )}

@@ -1,3 +1,4 @@
+import { RequestFailure } from '../../../shared/components/RequestFailure';
 import { Skeleton } from '../../../shared/ui/Skeleton';
 import { ArrowLeft, Info, Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -9,7 +10,6 @@ import type { Contest, User } from '../../../shared/types';
 import { contestStatusMeta, contestVisibilityMeta } from '../components/contestManageCells';
 import { AnnouncementManagePanel } from '../../../shared/components/AnnouncementManagePanel';
 import { CreateFirstCard } from '../../../shared/components/CreateFirstCard';
-import { ResourceNotFound } from '../../../shared/components/ResourceNotFound';
 import { FirstRunGuide } from '../../../shared/components/FirstRunGuide';
 import { BasicContestForm } from './components/BasicContestForm';
 import { ContestEditTabs } from './components/ContestEditTabs';
@@ -31,6 +31,8 @@ export function ContestEditPage({ contestId, user, toast, superMode = false }: {
   const [savedDraft, setSavedDraft] = useState<ContestDraft | null>(null);
   const [tab, setTab] = useState<EditTab>(routeTab);
   const [announcementCount, setAnnouncementCount] = useState(0);
+  const [loadError, setLoadError] = useState<Error | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   // 仅"刚创建跳转"的那一次会话显示配置引导；关闭后从 URL 移除 fresh 标记
@@ -45,6 +47,7 @@ export function ContestEditPage({ contestId, user, toast, superMode = false }: {
   }, [routeTab]);
 
   useEffect(() => {
+    setLoadError(null);
     setLoading(true);
     Promise.resolve()
       .then(() => {
@@ -64,9 +67,9 @@ export function ContestEditPage({ contestId, user, toast, superMode = false }: {
           return null;
         });
       })
-      .catch((e) => toast('error', `加载比赛失败：${e instanceof Error ? e.message : String(e)}`))
+      .catch(setLoadError)
       .finally(() => setLoading(false));
-  }, [contestId, isNew, superMode]);
+  }, [contestId, isNew, superMode, loadAttempt]);
 
   const canSave = Boolean(draft?.title.trim() && draft?.startAt && draft?.endAt);
   const problemCount = contest?.problems.length ?? 0;
@@ -153,7 +156,8 @@ export function ContestEditPage({ contestId, user, toast, superMode = false }: {
   };
 
   if (loading) return <Skeleton layout="form" label="正在加载比赛" />;
-  if (!draft) return <ResourceNotFound title="比赛不存在" detail="比赛可能已被删除，或链接不正确。" backHref={`/${superMode ? 'super' : 'admin'}/contests`} backLabel="返回比赛列表" />;
+  if (loadError || !draft) return <RequestFailure resource="比赛" error={loadError} retry={() => setLoadAttempt(n => n + 1)}
+    backHref={`/${superMode ? 'super' : 'admin'}/contests`} backLabel="返回比赛列表" />;
 
   const previewStatus = deriveContestStatusPreview(draft, contest?.status ?? 'waiting');
   const status = contestStatusMeta(previewStatus);

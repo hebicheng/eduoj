@@ -1,3 +1,4 @@
+import { RequestFailure } from '../../../shared/components/RequestFailure';
 import { Skeleton, SkeletonBar } from '../../../shared/ui/Skeleton';
 import { useListRequest } from '../../../shared/hooks/useListRequest';
 import { ListPlaceholder } from '../../../shared/components/ListPlaceholder';
@@ -8,7 +9,6 @@ import { navigate } from '../../../shared/lib/router';
 import { Badge, Button, EmptyState, Modal, Pagination, RichText, SearchBox, useSearchKeywordState } from '../../../shared/ui';
 import { ModeTabs, type PracticeMode } from '../../../shared/components/ModeTabs';
 import { FavoriteButton } from '../../../shared/components/FavoriteButton';
-import { ResourceNotFound } from '../../../shared/components/ResourceNotFound';
 import type { PracticeCollection, PracticeCollectionListItem, PracticeListItem, User } from '../../../shared/types';
 import { practiceStatusMeta } from '../pages';
 
@@ -183,14 +183,12 @@ function CollectionPracticeRow({ p, index, last, loggedIn, toast }: { p: Practic
 /** 用户端合集详情（docs/24 §7.4）：banner hero + 统计条 + 练习卡片列表 */
 export function PracticeCollectionDetailPage({ user, toast, collectionId }: { user: User | null; toast: ToastFn; collectionId: string }) {
   const [collection, setCollection] = useState<PracticeCollection | null>(null);
-  const [notFound, setNotFound] = useState(false);
+  const detail = useListRequest();
   const [detailOpen, setDetailOpen] = useState(false);
   const loggedIn = Boolean(user && user.id !== '__guest__');
 
   useEffect(() => {
-    api.getPracticeCollection(collectionId)
-      .then(setCollection)
-      .catch(() => setNotFound(true));
+    detail.run(() => api.getPracticeCollection(collectionId), setCollection);
   }, [collectionId]);
 
   // 完成度刷新：窗口聚焦或定时拉 progress，避免整页重拉（docs/24 P1 轮询项）
@@ -214,7 +212,7 @@ export function PracticeCollectionDetailPage({ user, toast, collectionId }: { us
     };
   }, [loggedIn, collectionId]);
 
-  if (notFound) return <ResourceNotFound title="合集不存在" detail="合集可能已被删除，或链接不正确。" backHref="/collections" backLabel="返回合集列表" />;
+  if (detail.failed) return <RequestFailure resource="合集" error={detail.error} retry={detail.retry} backHref="/collections" backLabel="返回合集列表" />;
   if (!collection) return <Skeleton layout="detail" label="正在加载" />;
 
   const totalCount = (collection.total ?? 0) || collection.problemCount;

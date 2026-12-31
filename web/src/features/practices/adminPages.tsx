@@ -1,3 +1,4 @@
+import { RequestFailure } from '../../shared/components/RequestFailure';
 import { Skeleton } from '../../shared/ui/Skeleton';
 import { useListRequest } from '../../shared/hooks/useListRequest';
 import { ListPlaceholder } from '../../shared/components/ListPlaceholder';
@@ -302,6 +303,8 @@ export function PracticeEditPage({ practiceId, user, toast, superMode = false }:
   const [draft, setDraft] = useState<PracticeDraft>(defaultDraft());
   const [savedDraft, setSavedDraft] = useState<PracticeDraft | null>(null);
   const [tab, setTab] = useState<EditTab>(routeTab);
+  const [loadError, setLoadError] = useState<Error | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
   const [announcementCount, setAnnouncementCount] = useState(0);
@@ -318,6 +321,7 @@ export function PracticeEditPage({ practiceId, user, toast, superMode = false }:
       setAnnouncementCount(0);
       return;
     }
+    setLoadError(null);
     setLoading(true);
     api.getPractice(practiceId)
       .then((p) => {
@@ -327,9 +331,9 @@ export function PracticeEditPage({ practiceId, user, toast, superMode = false }:
         setSavedDraft(structuredClone(loaded));
         api.listPracticeAnnouncements(practiceId).then((list) => setAnnouncementCount(list.length)).catch(() => setAnnouncementCount(0));
       })
-      .catch((e) => toast('error', `加载练习失败：${e instanceof Error ? e.message : String(e)}`))
+      .catch(setLoadError)
       .finally(() => setLoading(false));
-  }, [practiceId, isNew]);
+  }, [practiceId, isNew, loadAttempt]);
 
   const dirty = Boolean(!isNew && draft && savedDraft && isDirty(draft, savedDraft));
   const canSave = Boolean(draft.title.trim()) && Boolean(draft.startAt) && Boolean(draft.endAt);
@@ -397,6 +401,8 @@ export function PracticeEditPage({ practiceId, user, toast, superMode = false }:
   }), [practiceId]);
 
   if (loading) return <Skeleton layout="form" label="正在加载" />;
+  if (loadError) return <RequestFailure resource="练习" error={loadError} retry={() => setLoadAttempt(n => n + 1)}
+    backHref={`/${superMode ? 'super' : 'admin'}/practices`} backLabel="返回练习列表" />;
 
   const problems = practice?.problems ?? [];
   const adminPrefix = superMode ? '/super' : '/admin';
@@ -603,11 +609,11 @@ export function PracticeEditPage({ practiceId, user, toast, superMode = false }:
 
 type LibraryTab = 'public' | 'private';
 type LibraryPageState = Record<LibraryTab, number>;
-type LibraryState = { loading: boolean; items: Problem[]; pageNo: number; pageSize: number; total: number };
+type LibraryState = { items: Problem[]; pageNo: number; pageSize: number; total: number };
 const PAGE_SIZE = 8;
 
 function emptyLibraryState(): LibraryState {
-  return { loading: false, items: [], pageNo: 1, pageSize: PAGE_SIZE, total: 0 };
+  return { items: [], pageNo: 1, pageSize: PAGE_SIZE, total: 0 };
 }
 
 function problemStatusMeta(status: Problem['status']) {
@@ -634,24 +640,25 @@ function PracticeProblemsEditor({
   const [libraryState, setLibraryState] = useState<Record<LibraryTab, LibraryState>>({ public: emptyLibraryState(), private: emptyLibraryState() });
   const [workingProblemId, setWorkingProblemId] = useState<string | null>(null);
   const contestScope = superMode ? 'super' : 'admin';
+  const library = useListRequest();
   const currentLibrary = libraryState[libraryTab];
 
   useEffect(() => {
     if (!libraryOpen || !practice) return;
     const pageNo = libraryPages[libraryTab];
-    setLibraryState((current) => ({ ...current, [libraryTab]: { ...current[libraryTab], loading: true } }));
     const query = libraryTab === 'public'
       ? { pageNo, pageSize: PAGE_SIZE, assetScope: 'public' as const, practiceMode: 'acm' as const }
       : { pageNo, pageSize: PAGE_SIZE, owner: superMode ? ('all' as const) : ('mine' as const), assetScope: 'personal' as const, practiceMode: 'acm' as const };
-    api.listProblemsPage(query)
-      .then((result) => {
-        setLibraryState((current) => ({ ...current, [libraryTab]: { loading: false, items: result.data, pageNo: result.page?.pageNo ?? pageNo, pageSize: result.page?.pageSize ?? PAGE_SIZE, total: result.page?.total ?? result.data.length } }));
-      })
-      .catch((e) => {
-        toast('error', `加载题库失败：${e instanceof Error ? e.message : String(e)}`);
-        setLibraryState((current) => ({ ...current, [libraryTab]: { ...current[libraryTab], loading: false, items: [], total: 0 } }));
-      });
-  }, [libraryOpen, libraryPages, libraryTab, superMode, toast, practice]);
+    library.run(() => api.listProblemsPage(query), result => {
+      setLibraryState(current => ({
+        ...current,
+        [libraryTab]: {
+          items: result.data, pageNo: result.page?.pageNo ?? pageNo,
+          pageSize: result.page?.pageSize ?? PAGE_SIZE, total: result.page?.total ?? result.data.length,
+        },
+      }));
+    });
+  }, [libraryOpen, libraryPages, libraryTab, superMode, library.run, practice]);
 
   const importAsset = async (problem: Problem) => {
     if (!practice || workingProblemId) return;
@@ -762,7 +769,7 @@ function PracticeProblemsEditor({
               <div className="sp" />
               <span className="muted t-sm">共 {currentLibrary.total} 道题</span>
             </div>
-            {currentLibrary.loading ? (
+            {library.failed ? <RequestFailure resource="题库" error={library.error} retry={library.retry} /> : library.loading ? (
               <Skeleton layout="list" label="正在加载可导入题目" />
             ) : currentLibrary.items.length > 0 ? (
               <div className="contest-bank-list contest-library-list mt-16">

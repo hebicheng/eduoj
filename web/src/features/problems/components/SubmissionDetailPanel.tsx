@@ -41,10 +41,11 @@ export function SubmissionDetailPanel(props: {
   code?: string | null;
   /** 代码加载失败/无权限时展示的错误提示（有值时优先于 code 展示） */
   codeError?: string | null;
+  onRetryCode?: () => void;
   problem?: Problem | null;
   user?: User | null;
 }) {
-  const { submission, problemNo, title, onReuse, code, codeError, problem, user } = props;
+  const { submission, problemNo, title, onReuse, code, codeError, onRetryCode, problem, user } = props;
   const summary = resultSummary(submission);
   const firstCase = summary.cases[0];
   const [selectedCase, setSelectedCase] = useState(firstCase?.tcIndex ?? 1);
@@ -91,7 +92,7 @@ export function SubmissionDetailPanel(props: {
               {!isResultHidden ? <><span className="dot-sep" /><span><b style={{ color: 'var(--ink)' }}>{score ?? '—'}</b> 分</span></> : null}
             </div>
           </div>
-          {onReuse ? <Button className="btn-sm btn-soft" icon={<Copy />} onClick={onReuse}>复用</Button> : null}
+          {onReuse && !codeError && code !== null ? <Button className="btn-sm btn-soft" icon={<Copy />} onClick={onReuse}>复用</Button> : null}
         </div>
 
         {/* CE 编译错误 */}
@@ -206,7 +207,10 @@ export function SubmissionDetailPanel(props: {
           <div className="submitted-code">
             <div className="k">提交代码</div>
             {codeError ? (
-              <div className="code-denied"><ShieldAlert style={{ width: 15, height: 15 }} />{codeError}</div>
+              <div className="code-denied" role="alert">
+                <ShieldAlert style={{ width: 15, height: 15 }} />{codeError}
+                {onRetryCode && <Button className="btn-sm btn-ghost" onClick={onRetryCode}>重试</Button>}
+              </div>
             ) : code === null ? (
               <Skeleton layout="code" label="正在加载代码" />
             ) : (

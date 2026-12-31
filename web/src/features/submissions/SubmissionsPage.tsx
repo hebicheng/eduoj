@@ -1,3 +1,5 @@
+import { actionError } from '../../shared/api/http';
+import { RequestFailure } from '../../shared/components/RequestFailure';
 import { SkeletonBar } from '../../shared/ui/Skeleton';
 import { useState } from 'react';
 import { CheckCircle2, Clock, Percent, SearchX, Send, X } from 'lucide-react';
@@ -19,6 +21,7 @@ export function SubmissionsPage({ user }: { user: User | null }) {
   const [mode, setMode] = useState<'all' | 'mine'>('all');
   const [filter, setFilter] = useState<{ verdict?: string; keyword?: string }>({});
   const [selected, setSelected] = useState<Submission | null>(null);
+  const [rejudgeError, setRejudgeError] = useState('');
   const [rejudgeTarget, setRejudgeTarget] = useState<Submission | null>(null);
 
   const { submissions, problems, loading, error, stats, refresh, upsertSubmission, pageNo, setPageNo, total, pageSize } = useSubmissionCenter({
@@ -33,6 +36,7 @@ export function SubmissionsPage({ user }: { user: User | null }) {
   const canRejudgeAny = user != null && hasCapability(user, 'problem.manage.all');
 
   const handleRejudge = async (sub: Submission) => {
+    setRejudgeError('');
     setRejudgeTarget(sub);
   };
 
@@ -46,8 +50,8 @@ export function SubmissionsPage({ user }: { user: User | null }) {
       upsertSubmission({ ...target, verdict: 'PENDING', score: undefined, judgeStatus: 'queued' });
       // 异步获取最新状态(如果已终态则更新, blank 题同步完成)
       fetchLatestStatus(target.id);
-    } catch {
-      // toast handled by api error handler
+    } catch (error) {
+      setRejudgeError(actionError(error, '重判失败，请稍后重试'));
     }
   };
 
@@ -64,7 +68,7 @@ export function SubmissionsPage({ user }: { user: User | null }) {
       <div className="page-head">
         <div className="copy">
           <h2>{title}</h2>
-          <p>{subtitle}{stats.total > 0 && !loading ? ` · 共 ${stats.total} 条` : ''}</p>
+          <p>{subtitle}{stats.total > 0 && !loading && !error ? ` · 共 ${stats.total} 条` : ''}</p>
         </div>
         <div className="sub-mode-segment">
           <button className={mode === 'all' ? 'active' : ''} onClick={() => setMode('all')}>全部</button>
@@ -72,7 +76,7 @@ export function SubmissionsPage({ user }: { user: User | null }) {
         </div>
       </div>
 
-      {/* KPI 统计 */}
+      {error ? <RequestFailure resource="提交记录" error={error} retry={refresh} /> : <>
       <div className="sub-stats-row">
         <div className="stat-card">
           <span className="stat-ico"><Send width={16} height={16} /></span>
@@ -91,13 +95,6 @@ export function SubmissionsPage({ user }: { user: User | null }) {
           <div className="stat-b"><span className="stat-val">{loading && !submissions.length ? <SkeletonBar width={46} height={22} /> : stats.today}</span><span className="stat-lbl">今日</span></div>
         </div>
       </div>
-
-      {/* 错误状态 */}
-      {error ? (
-        <div className="sub-error">
-          <span>⚠</span> {error} <Button className="btn-sm btn-ghost" onClick={refresh}>重试</Button>
-        </div>
-      ) : null}
 
       {/* 提交表格(服务端分页) */}
       <Card className="list-card">
@@ -126,6 +123,7 @@ export function SubmissionsPage({ user }: { user: User | null }) {
           />
         ) : null}
       </Card>
+      </>}
 
       {/* 详情抽屉 */}
       <SubmissionDetailDrawer
@@ -154,6 +152,7 @@ export function SubmissionsPage({ user }: { user: User | null }) {
                 重判将以优先级 3（最低）重新进入判题队列，不影响正常提交判题。
               </div>
             </div>
+            {rejudgeError && <p role="alert">{rejudgeError}</p>}
             <div className="rejudge-modal-ft">
               <Button className="btn-ghost" onClick={() => setRejudgeTarget(null)}>取消</Button>
               <Button className="btn-primary" onClick={confirmRejudge}>确认重判</Button>

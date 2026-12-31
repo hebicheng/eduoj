@@ -1,3 +1,5 @@
+import { RequestFailure } from '../../../../shared/components/RequestFailure';
+import { useListRequest } from '../../../../shared/hooks/useListRequest';
 import { Skeleton } from '../../../../shared/ui/Skeleton';
 import { ImagePlus, Images, Loader2, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -24,7 +26,7 @@ export function CoverPicker({ value, onChange, toast }: {
 }) {
   const [poolOpen, setPoolOpen] = useState(false);
   const [covers, setCovers] = useState<CoverItem[]>([]);
-  const [poolLoading, setPoolLoading] = useState(false);
+  const pool = useListRequest();
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -49,17 +51,9 @@ export function CoverPicker({ value, onChange, toast }: {
     }
   };
 
-  const openPool = async () => {
+  const openPool = () => {
     setPoolOpen(true);
-    if (covers.length || poolLoading) return;
-    setPoolLoading(true);
-    try {
-      setCovers(await api.listCourseCovers());
-    } catch {
-      toast('error', '封面池加载失败');
-    } finally {
-      setPoolLoading(false);
-    }
+    if (!covers.length) pool.run(() => api.listCourseCovers(), setCovers);
   };
 
   return (
@@ -92,7 +86,7 @@ export function CoverPicker({ value, onChange, toast }: {
         onClose={() => setPoolOpen(false)}
         footer={<Button className="btn-ghost" onClick={() => setPoolOpen(false)}>关闭</Button>}
       >
-        {poolLoading ? (
+        {pool.failed ? <RequestFailure resource="封面池" error={pool.error} retry={pool.retry} /> : pool.loading ? (
           <Skeleton layout="cards" />
         ) : covers.length ? (
           <div className="cover-pool-grid">

@@ -1,3 +1,6 @@
+import { isUnavailable } from '../../../shared/api/http';
+import { useListRequest } from '../../../shared/hooks/useListRequest';
+import { RequestFailure } from '../../../shared/components/RequestFailure';
 import { Skeleton } from '../../../shared/ui/Skeleton';
 import { ArrowLeft, Info, Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -9,7 +12,6 @@ import type { Assignment, AssignmentProblem, Course, User } from '../../../share
 import { assignmentStatusMeta } from '../components/courseManageCells';
 import { CreateFirstCard } from '../../../shared/components/CreateFirstCard';
 import { FirstRunGuide } from '../../../shared/components/FirstRunGuide';
-import { ResourceNotFound } from '../../../shared/components/ResourceNotFound';
 import { AssignmentEditTabs } from './components/AssignmentEditTabs';
 import { AssignmentProblemsEditor } from './components/AssignmentProblemsEditor';
 import { AssignmentScoresPanel } from './components/AssignmentScoresPanel';
@@ -56,6 +58,8 @@ export function AssignmentEditPage({
   const [savedDraft, setSavedDraft] = useState<AssignmentDraft | null>(null);
   const [tab, setTab] = useState<AssignmentEditTab>(routeTab);
   const [problems, setProblems] = useState<AssignmentProblem[]>([]);
+  const [loadError, setLoadError] = useState<Error | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   // 仅"刚创建跳转"的那一次会话显示配置引导；关闭后从 URL 移除 fresh 标记
@@ -70,16 +74,21 @@ export function AssignmentEditPage({
    * 即时操作（题目增删、封榜、发布成绩）后的重载：
    * 只刷新 assignment/course/problems，不重置 draft——否则会静默覆盖未保存的表单修改。
    */
+  const problemRequest = useListRequest();
   const reload = () => {
     if (isNew) return;
     api.getAssignment(assignmentId).then((a) => {
       setAssignment(a);
       api.getCourse(a.courseId).then(setCourse).catch(() => {});
-    }).catch(() => {}).finally(() => setLoading(false));
-    api.listAssignmentProblems(assignmentId).then(setProblems).catch(() => {});
+    }).catch(error => {
+      if (isUnavailable(error)) setLoadError(error);
+      else toast('error', '刷新失败，已保留编辑内容');
+    });
+    problemRequest.run(() => api.listAssignmentProblems(assignmentId), setProblems);
   };
 
   useEffect(() => {
+    setLoadError(null);
     setLoading(true);
     setTab(routeTab);
     Promise.resolve()
@@ -97,13 +106,13 @@ export function AssignmentEditPage({
           setDraft(loadedDraft);
           setSavedDraft(structuredClone(loadedDraft));
           api.getCourse(a.courseId).then(setCourse).catch(() => {});
-          api.listAssignmentProblems(assignmentId).then(setProblems).catch(() => {});
+          problemRequest.run(() => api.listAssignmentProblems(assignmentId), setProblems);
           return null;
         });
       })
-      .catch((e) => toast('error', `加载失败：${e instanceof Error ? e.message : String(e)}`))
+      .catch(setLoadError)
       .finally(() => setLoading(false));
-  }, [assignmentId, isNew, routeType]);
+  }, [assignmentId, isNew, routeType, loadAttempt]);
 
   const canSave = Boolean(draft?.title.trim());
   const isExam = draft?.type === 'exam';
@@ -169,7 +178,8 @@ export function AssignmentEditPage({
   };
 
   if (loading) return <Skeleton layout="form" label="正在加载" />;
-  if (!draft) return <ResourceNotFound title="内容不存在" detail="作业/考试可能已被删除，或链接不正确。" backHref={`${superMode ? '/super' : '/teacher'}/courses/${courseId}/edit?tab=assignments`} backLabel="返回课程" />;
+  if (loadError || !draft) return <RequestFailure resource="作业或考试" error={loadError} retry={() => setLoadAttempt(n => n + 1)}
+    backHref={`${superMode ? '/super' : '/teacher'}/courses/${courseId}/edit?tab=assignments`} backLabel="返回课程" />;
 
   const backPath = superMode
     ? `/super/courses/${courseId}/edit?tab=assignments`
@@ -220,7 +230,7 @@ export function AssignmentEditPage({
       ) : null}
 
       {tab === 'problems' ? (
-        isNew ? (
+        problemRequest.failed ? <RequestFailure resource="题目" error={problemRequest.error} retry={problemRequest.retry} /> : isNew ? (
           <CreateFirstCard
             title={`先保存，再配置题目`}
             detail={`新建${label}还没有正式记录，保存基本信息后才可以导入或新建题目。`}

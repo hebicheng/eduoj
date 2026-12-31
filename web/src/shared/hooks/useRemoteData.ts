@@ -1,3 +1,4 @@
+import { isUnavailable } from '../api/http';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SetStateAction } from 'react';
 
@@ -5,37 +6,41 @@ import type { SetStateAction } from 'react';
 export function useRemoteData<T>(fetchData: () => Promise<T>, initial: T, enabled: boolean) {
   const [data, setData] = useState(initial);
   const [loading, setLoading] = useState(enabled);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<{ source: typeof fetchData; error: unknown } | null>(null);
   const request = useRef(0);
   const refresh = useCallback(async () => {
     if (!enabled) return;
     const current = ++request.current;
     setLoading(true);
-    setFailed(false);
+    setFailure(null);
     try {
       const result = await fetchData();
       if (current === request.current) setData(result);
-    } catch {
-      if (current === request.current) setFailed(true);
+    } catch (error) {
+      if (current !== request.current) return;
+      if (isUnavailable(error)) setData(initial);
+      setFailure({ source: fetchData, error });
     } finally {
       if (current === request.current) setLoading(false);
     }
-  }, [enabled, fetchData]);
+  }, [enabled, fetchData, initial]);
 
   useEffect(() => {
     if (enabled) void refresh();
     else {
       setData(initial);
       setLoading(false);
-      setFailed(false);
+      setFailure(null);
     }
     return () => { ++request.current; };
   }, [enabled, refresh, initial]);
 
   const update = useCallback((next: SetStateAction<T>) => {
     ++request.current;
+    setFailure(null);
     setData(next);
     setLoading(false);
   }, []);
-  return { data, loading, failed, refresh, update };
+  const failed = failure?.source === fetchData;
+  return { data, loading, failed, error: failed ? failure.error : undefined, refresh, update };
 }

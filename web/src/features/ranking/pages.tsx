@@ -1,3 +1,4 @@
+import { RequestFailure } from '../../shared/components/RequestFailure';
 import { Skeleton } from '../../shared/ui/Skeleton';
 import { AppLink } from '../../shared/ui/AppLink';
 import { useEffect, useState } from 'react';
@@ -43,7 +44,7 @@ export function RankingPage({ user }: { user: User | null }) {
   const [board, setBoard] = useState<RankingBoard | null>(null);
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Error | null>(null);
 
   // 周/月/总榜可切换排序；Rating 固定按 Rating；课程固定按课程加权均分
   const canSort = scope === 'weekly' || scope === 'monthly' || scope === 'total';
@@ -54,7 +55,7 @@ export function RankingPage({ user }: { user: User | null }) {
   useEffect(() => {
     let active = true;
     setLoading(true);
-    setError('');
+    setError(null);
     api.getRanking({
       scope,
       sort: canSort ? sort : undefined,
@@ -62,7 +63,7 @@ export function RankingPage({ user }: { user: User | null }) {
       pageSize,
     })
       .then(data => { if (active) setBoard(data); })
-      .catch((e) => { if (active) setError(e instanceof Error ? e.message : String(e)); })
+      .catch((e) => { if (active) { setBoard(null); setError(e); } })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [scope, sort, page, canSort, attempt]);
@@ -106,7 +107,7 @@ export function RankingPage({ user }: { user: User | null }) {
         ) : null}
       </div>
 
-      {error ? <EmptyState title="排行榜加载失败" detail={error} tone="warn" action={<button className="btn btn-ghost" onClick={() => setAttempt(n => n + 1)}>重试</button>} /> : null}
+      {error ? <RequestFailure resource="排行榜" error={error} retry={() => setAttempt(n => n + 1)} /> : null}
 
       <div className="split">
         <div className="stack gap-12">

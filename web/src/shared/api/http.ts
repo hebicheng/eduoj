@@ -103,6 +103,20 @@ export function isNotFoundError(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
 }
 
+// 权限拒绝与资源消失都不能用缓存内容兜底。其他错误仍可按页面策略重试。
+export function isAccessError(error: unknown): error is ApiError {
+  return error instanceof ApiError && (error.status === 403 ||
+    (error.status === 401 && (error.code === 'UNAUTHORIZED' || error.code === 'UNKNOWN')));
+}
+
+export function isUnavailable(error: unknown): error is ApiError {
+  return isAccessError(error) || isNotFoundError(error);
+}
+
+export function actionError(error: unknown, fallback: string) {
+  return isUnavailable(error) ? error.message : fallback;
+}
+
 type Query = Record<string, string | number | boolean | undefined>;
 
 interface RequestOptions {
@@ -178,10 +192,19 @@ async function request<T, M = Record<string, unknown>>(method: string, path: str
   const payload = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    const errorBody: ApiErrorBody = payload?.error || { code: 'UNKNOWN', message: '请求失败，请稍后重试' };
+    // 网关可能返回空响应或 HTML。没有业务文案时也保留 HTTP 状态的语义。
+    const body = payload?.error;
+    const fallback = response.status === 403 ? '当前账号无权执行此操作'
+      : response.status === 401 ? '请先登录'
+      : response.status === 404 ? '请求的内容不存在' : '请求失败，请稍后重试';
+    const errorBody: ApiErrorBody = {
+      code: body?.code ?? 'UNKNOWN',
+      message: typeof body?.message === 'string' && body.message.trim() ? body.message.trim() : fallback,
+      details: body?.details,
+    };
     if (response.status === 401) {
       // 仅当后端明确为"会话失效"(UNAUTHORIZED)才走续期/登出；业务类 401（如未来的 2FA）直接抛给调用方
-      const sessionInvalid = errorBody.code === 'UNAUTHORIZED' || errorBody.code === undefined;
+      const sessionInvalid = errorBody.code === 'UNAUTHORIZED' || (!!body && body.code === undefined);
       if (sessionInvalid && !options.refreshed) {
         const result = await attemptRefresh();
         if (result.ok) {
@@ -209,6 +232,9 @@ async function request<T, M = Record<string, unknown>>(method: string, path: str
 }
 
 export const http = {
+  async download(path: string) {
+    return (await request<Blob>('GET', path, { blob: true, timeoutMs: 0 })).data;
+  },
   async image(path: string, signal?: AbortSignal) {
     return (await request<Blob>('GET', path, { blob: true, signal })).data;
   },

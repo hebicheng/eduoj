@@ -1,3 +1,4 @@
+import { RequestFailure } from '../../shared/components/RequestFailure';
 import { Skeleton } from '../../shared/ui/Skeleton';
 import { AppLink } from '../../shared/ui/AppLink';
 import { Bookmark, Calendar, Clock, FolderKanban, GraduationCap, ListChecks, Play, Target, Trophy, Users } from 'lucide-react';
@@ -37,14 +38,14 @@ export function FavoritesPage({ user, toast }: { user: User; toast: ToastFn }) {
   const [counts, setCounts] = useState<Record<FavoriteTargetType, number>>({ problem: 0, course: 0, contest: 0, practice: 0, practice_collection: 0 });
   const pageSize = 10;
 
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
   const [retry, setRetry] = useState(0);
   const current = useRef(0);
   const [version, setVersion] = useState(0);
   useEffect(() => {
     const request = ++current.current;
     setLoading(true);
-    setFailed(false);
+    setError(null);
     setTotal(0);
     setItems([]);
     api.listFavorites(tab, { pageNo: page, pageSize })
@@ -56,7 +57,7 @@ export function FavoritesPage({ user, toast }: { user: User; toast: ToastFn }) {
         setItems(res.items ?? []);
         setTotal(res.total ?? 0);
       })
-      .catch(() => { if (request === current.current) setFailed(true); })
+      .catch(e => { if (request === current.current) setError(e); })
       .finally(() => { if (request === current.current) setLoading(false); });
     return () => { ++current.current; };
   }, [tab, page, user?.id, retry]);
@@ -104,8 +105,8 @@ export function FavoritesPage({ user, toast }: { user: User; toast: ToastFn }) {
 
       {loading ? (
         <Card className="card-pad"><Skeleton layout="list" label="正在加载" /></Card>
-      ) : failed ? (
-        <p role="alert">收藏加载失败 <Button onClick={() => setRetry((v) => v + 1)}>重试</Button></p>
+      ) : error ? (
+        <RequestFailure resource="收藏" error={error} retry={() => setRetry(v => v + 1)} />
       ) : items.length === 0 ? (
         <Card className="card-pad">
           <EmptyState

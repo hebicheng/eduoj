@@ -1,3 +1,4 @@
+import { RequestFailure } from '../../../shared/components/RequestFailure';
 import { Skeleton } from '../../../shared/ui/Skeleton';
 import { useListRequest } from '../../../shared/hooks/useListRequest';
 import { ListPlaceholder } from '../../../shared/components/ListPlaceholder';
@@ -196,6 +197,8 @@ export function PracticeCollectionEditPage({ collectionId, user, toast, superMod
   const [draft, setDraft] = useState<CollectionDraft>(defaultDraft());
   const [savedDraft, setSavedDraft] = useState<CollectionDraft | null>(null);
   const [tab, setTab] = useState<EditTab>(routeTab);
+  const [loadError, setLoadError] = useState<Error | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
   // 未保存修改时的离开确认目标路径（与练习编辑页一致：浏览器关闭由 beforeunload 覆盖，站内 navigate 由 useLeaveGuard 拦截）
@@ -209,6 +212,7 @@ export function PracticeCollectionEditPage({ collectionId, user, toast, superMod
       setLoading(false);
       return;
     }
+    setLoadError(null);
     setLoading(true);
     api.getPracticeCollection(collectionId)
       .then((c) => {
@@ -217,9 +221,9 @@ export function PracticeCollectionEditPage({ collectionId, user, toast, superMod
         setDraft(loaded);
         setSavedDraft(structuredClone(loaded));
       })
-      .catch((e) => toast('error', `加载合集失败：${e instanceof Error ? e.message : String(e)}`))
+      .catch(setLoadError)
       .finally(() => setLoading(false));
-  }, [collectionId, isNew]);
+  }, [collectionId, isNew, loadAttempt]);
 
   const dirty = Boolean(!isNew && draft && savedDraft && JSON.stringify(draft) !== JSON.stringify(savedDraft));
   useEffect(() => {
@@ -273,6 +277,8 @@ export function PracticeCollectionEditPage({ collectionId, user, toast, superMod
   };
 
   if (loading) return <Skeleton layout="form" label="正在加载" />;
+  if (loadError) return <RequestFailure resource="合集" error={loadError} retry={() => setLoadAttempt(n => n + 1)}
+    backHref={`/${superMode ? 'super' : 'admin'}/collections`} backLabel="返回合集列表" />;
 
   const adminPrefix = superMode ? '/super' : '/admin';
   // 练习配置依赖合集 id：新建未保存 / 编辑尚未加载完成时锁定（对齐练习编辑页）
@@ -380,13 +386,15 @@ function CollectionItemsEditor({
   const [overIdx, setOverIdx] = useState<number | null>(null);
   const PAGE_SIZE = 8;
 
+  const library = useListRequest();
   const loadLibrary = () => {
     const query = superMode
       ? { scope: 'manage' as const, keyword: libKeyword || undefined, pageNo: libPage, pageSize: PAGE_SIZE }
       : { owner: 'mine' as const, keyword: libKeyword || undefined, pageNo: libPage, pageSize: PAGE_SIZE };
-    api.listPractices(query)
-      .then((res) => { setLibItems(res.items); setLibTotal(res.total); })
-      .catch((e) => toast('error', `加载练习失败：${e instanceof Error ? e.message : String(e)}`));
+    library.run(() => api.listPractices(query), res => {
+      setLibItems(res.items);
+      setLibTotal(res.total);
+    });
   };
   useEffect(() => { if (drawerOpen) loadLibrary(); }, [drawerOpen, libPage, libKeyword, superMode]);
 
@@ -545,7 +553,7 @@ function CollectionItemsEditor({
               <div className="sp" />
               <span className="muted t-sm">共 {libTotal} 个</span>
             </div>
-            {libItems.length > 0 ? (
+            {library.failed || library.loading ? <ListPlaceholder resource="练习列表" request={library} layout="list" /> : libItems.length > 0 ? (
               <div className="contest-bank-list contest-library-list mt-16">
                 {libItems.map((p) => {
                   const added = practices.some((x) => x.id === p.id);

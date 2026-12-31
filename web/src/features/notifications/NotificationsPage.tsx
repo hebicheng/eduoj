@@ -1,3 +1,5 @@
+import { actionError } from '../../shared/api/http';
+import { RequestFailure } from '../../shared/components/RequestFailure';
 import { Skeleton } from '../../shared/ui/Skeleton';
 import { AppLink } from '../../shared/ui/AppLink';
 import { Bell, CheckCheck, FileText, Megaphone } from 'lucide-react';
@@ -54,7 +56,7 @@ export function NotificationsPage({ user, toast }: { user: User; toast: ToastFn 
   const [markingAll, setMarkingAll] = useState(false);
   const fetchPage = useCallback(() => api.listNotifications({ filter, pageNo: page, pageSize }),
     [filter, page, pageSize, user.id]);
-  const { data, loading, failed, refresh } = useRemoteData(fetchPage, null, Boolean(user));
+  const { data, loading, failed, error, refresh } = useRemoteData(fetchPage, null, Boolean(user));
   const { items = [], total = 0, unreadCount = 0 } = data ?? {};
   useEffect(() => {
     const reload = () => { void refresh(); };
@@ -72,7 +74,7 @@ export function NotificationsPage({ user, toast }: { user: User; toast: ToastFn 
       pending.current.add(it.id);
       api.markNotificationRead(it.id)
         .then(() => window.dispatchEvent(new Event('oj:notifications-read')))
-        .catch(() => toast('error', '标记已读失败，请重试'))
+        .catch(error => toast('error', actionError(error, '标记已读失败，请重试')))
         .finally(() => pending.current.delete(it.id));
     }
     // 公告类通知：点击拉取公告详情（原标题/作者/来源名/全文），复用工作台公告详情弹窗
@@ -98,7 +100,7 @@ export function NotificationsPage({ user, toast }: { user: User; toast: ToastFn 
             targetId: d.targetId != null ? String(d.targetId) : null,
           });
         })
-        .catch(() => toast('error', '公告暂时无法打开，请检查课程或比赛状态后重试'));
+        .catch(error => toast('error', actionError(error, '公告暂时无法打开，请检查课程或比赛状态后重试')));
       return;
     }
     if (it.link) navigate(it.link);
@@ -111,7 +113,7 @@ export function NotificationsPage({ user, toast }: { user: User; toast: ToastFn 
         window.dispatchEvent(new Event('oj:notifications-read'));
         toast('success', '已全部标记为已读');
       })
-      .catch(() => toast('error', '标记已读失败，请重试'))
+      .catch(error => toast('error', actionError(error, '标记已读失败，请重试')))
       .finally(() => setMarkingAll(false));
   };
   const toggleExpand = (id: number) => setExpanded((s) => {
@@ -149,7 +151,7 @@ export function NotificationsPage({ user, toast }: { user: User; toast: ToastFn 
 
       <Card className="card-pad">
         {failed ? (
-          <p role="alert">通知加载失败 <Button onClick={refresh}>重试</Button></p>
+          <RequestFailure resource="通知" error={error} retry={refresh} />
         ) : loading && !items.length ? (
           <Skeleton layout="list" />
         ) : !items.length ? (

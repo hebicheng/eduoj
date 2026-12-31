@@ -1,11 +1,12 @@
+import { isUnavailable } from '../../shared/api/http';
+import { RequestFailure } from '../../shared/components/RequestFailure';
 import { useListRequest } from '../../shared/hooks/useListRequest';
 import { ListPlaceholder } from '../../shared/components/ListPlaceholder';
 import { AppLink } from '../../shared/ui/AppLink';
 import { ArrowLeft, ChevronDown, ClipboardList, Download, SearchX, Users, CheckCircle2, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { ApiError, api, isNotFoundError } from '../../shared/api';
+import { ApiError, api } from '../../shared/api';
 import { Badge, Button, Card, EmptyState, Modal, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
-import { ResourceNotFound } from '../../shared/components/ResourceNotFound';
 import type { ActivityFormField, ActivityRegistration, ActivityRegStatus, User } from '../../shared/types';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
@@ -35,7 +36,7 @@ export function ActivityRegistrationsPage({ activityId, user, toast }: { activit
   const { inputValue: keywordInput, commitKeyword, setInputValue: setKeywordInput } = useSearchKeywordState();
   const [keyword, setKeyword] = useState('');
   const request = useListRequest();
-  const [notFound, setNotFound] = useState(false);
+  const info = useListRequest();
   const [detail, setDetail] = useState<ActivityRegistration | null>(null);
   const [rejectTarget, setRejectTarget] = useState<ActivityRegistration | null>(null);
   const [activityTitle, setActivityTitle] = useState<string | null>(null);
@@ -43,24 +44,16 @@ export function ActivityRegistrationsPage({ activityId, user, toast }: { activit
   const [activityTeamForm, setActivityTeamForm] = useState<ActivityFormField[]>([]);
 
   useEffect(() => {
-    api.getActivityAdmin(activityId)
-      .then((a) => {
-        setActivityTitle(a.title ?? null);
-        setActivityForm(Array.isArray(a.formSchema) ? a.formSchema : []);
-        setActivityTeamForm(Array.isArray(a.teamFormSchema) ? a.teamFormSchema : []);
-      })
-      .catch((e) => {
-        if (e instanceof ApiError && isNotFoundError(e)) setNotFound(true);
-        else { setActivityTitle(null); setActivityForm([]); setActivityTeamForm([]); }
-      });
+    info.run(() => api.getActivityAdmin(activityId), (a) => {
+      setActivityTitle(a.title ?? null);
+      setActivityForm(Array.isArray(a.formSchema) ? a.formSchema : []);
+      setActivityTeamForm(Array.isArray(a.teamFormSchema) ? a.teamFormSchema : []);
+    });
   }, [activityId]);
 
   function reload() {
     request.run(() => api.listActivityRegistrations(activityId, {
       status: status === 'all' ? undefined : status, keyword: keyword || undefined, pageNo: page, pageSize,
-    }).catch(error => {
-      if (isNotFoundError(error)) setNotFound(true);
-      throw error;
     }), res => {
       setItems(res.items ?? []);
       setTotal(res.total ?? 0);
@@ -105,8 +98,10 @@ export function ActivityRegistrationsPage({ activityId, user, toast }: { activit
     URL.revokeObjectURL(url);
   }
 
-  if (notFound) {
-    return <ResourceNotFound title="活动不存在" detail="该活动可能已被删除，无法查看其报名记录。" backHref="/super/activities" backLabel="返回活动列表" />;
+  if (info.failed || (request.failed && isUnavailable(request.error))) {
+    const failure = info.failed ? info : request;
+    return <RequestFailure resource="活动报名记录" error={failure.error} retry={failure.retry}
+      backHref="/super/activities" backLabel="返回活动列表" />;
   }
 
   return (

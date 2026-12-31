@@ -1,3 +1,4 @@
+import { actionError, isUnavailable } from '../api/http';
 import { Bookmark, ChevronDown, LogOut, MessageSquarePlus, Settings2, UserRound } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { api } from '../api';
@@ -13,12 +14,12 @@ import './AccountMenu.css';
 // 仅展开时读取本人统计，避免在每个页面请求数据，或一直显示登录时的旧数字。
 function AccountStats() {
   const [stats, setStats] = useState<UserStats | null>(null);
-  const { run, failed, loading, retry } = useListRequest();
+  const { run, failed, error, loading, retry } = useListRequest();
   useEffect(() => { run(api.getMyStats, setStats); }, [run]);
 
   if (failed) return (
     <div className="account-stats-error" role="status">
-      统计暂时不可用 <button type="button" onClick={retry}>重试</button>
+      {actionError(error, '统计暂时不可用')} {!isUnavailable(error) && <button type="button" onClick={retry}>重试</button>}
     </div>
   );
   const metrics = [

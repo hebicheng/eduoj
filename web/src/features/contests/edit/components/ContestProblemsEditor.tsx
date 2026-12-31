@@ -1,3 +1,5 @@
+import { useListRequest } from '../../../../shared/hooks/useListRequest';
+import { RequestFailure } from '../../../../shared/components/RequestFailure';
 import { Skeleton } from '../../../../shared/ui/Skeleton';
 import { FilePlus2, GripVertical, LibraryBig, ListPlus, Loader2, Plus, Pencil, Trophy, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -14,7 +16,6 @@ type LibraryTab = 'public' | 'private';
 type LibraryPageState = Record<LibraryTab, number>;
 
 type LibraryState = {
-  loading: boolean;
   items: Problem[];
   pageNo: number;
   pageSize: number;
@@ -36,7 +37,7 @@ function fieldHint(patch: Partial<ContextProblemRef>): string {
 }
 
 function emptyLibraryState(): LibraryState {
-  return { loading: false, items: [], pageNo: 1, pageSize: PAGE_SIZE, total: 0 };
+  return { items: [], pageNo: 1, pageSize: PAGE_SIZE, total: 0 };
 }
 
 function problemStatusMeta(status: Problem['status']) {
@@ -78,6 +79,7 @@ export function ContestProblemsEditor({
     [contest.problems],
   );
   const contestScope = superMode ? 'super' : 'admin';
+  const library = useListRequest();
   const currentLibrary = libraryState[libraryTab];
   const expectedPracticeMode: 'acm' | 'oi' = contest.format === 'OI' ? 'oi' : 'acm';
   const showScoreColumn = contest.format === 'OI';
@@ -85,11 +87,6 @@ export function ContestProblemsEditor({
   useEffect(() => {
     if (!libraryOpen) return;
     const pageNo = libraryPages[libraryTab];
-    setLibraryState((current) => ({
-      ...current,
-      [libraryTab]: { ...current[libraryTab], loading: true },
-    }));
-
     const query = libraryTab === 'public'
       ? { pageNo, pageSize: PAGE_SIZE, assetScope: 'public' as const, practiceMode: expectedPracticeMode }
       : {
@@ -101,27 +98,16 @@ export function ContestProblemsEditor({
         practiceMode: expectedPracticeMode,
       };
 
-    api.listProblemsPage(query)
-      .then((result) => {
-        setLibraryState((current) => ({
-          ...current,
-          [libraryTab]: {
-            loading: false,
-            items: result.data,
-            pageNo: result.page?.pageNo ?? pageNo,
-            pageSize: result.page?.pageSize ?? PAGE_SIZE,
-            total: result.page?.total ?? result.data.length,
-          },
-        }));
-      })
-      .catch((e) => {
-        toast('error', `加载题库失败：${e instanceof Error ? e.message : String(e)}`);
-        setLibraryState((current) => ({
-          ...current,
-          [libraryTab]: { ...current[libraryTab], loading: false, items: [], total: 0 },
-        }));
-      });
-  }, [libraryOpen, libraryPages, libraryTab, superMode, toast]);
+    library.run(() => api.listProblemsPage(query), result => {
+      setLibraryState(current => ({
+        ...current,
+        [libraryTab]: {
+          items: result.data, pageNo: result.page?.pageNo ?? pageNo,
+          pageSize: result.page?.pageSize ?? PAGE_SIZE, total: result.page?.total ?? result.data.length,
+        },
+      }));
+    });
+  }, [libraryOpen, libraryPages, libraryTab, superMode, expectedPracticeMode]);
 
   const refreshContest = async () => {
     const fresh = await api.getContestManage(contest.id);
@@ -294,7 +280,7 @@ export function ContestProblemsEditor({
               <span className="muted t-sm">共 {currentLibrary.total} 道题</span>
             </div>
 
-            {currentLibrary.loading ? (
+            {library.failed ? <RequestFailure resource="题库" error={library.error} retry={library.retry} /> : library.loading ? (
               <Skeleton layout="list" label="正在加载可导入题目" />
             ) : currentLibrary.items.length > 0 ? (
               <div className="contest-bank-list contest-library-list mt-16">

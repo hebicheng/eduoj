@@ -1,3 +1,5 @@
+import { actionError } from '../../../shared/api/http';
+import { RequestFailure } from '../../../shared/components/RequestFailure';
 import { Skeleton } from '../../../shared/ui/Skeleton';
 import { AppLink } from '../../../shared/ui/AppLink';
 import { Award, MessageSquare, Pencil, Share2, Trash2 } from 'lucide-react';
@@ -18,6 +20,7 @@ export function SolutionPanel(props: {
   solution: Solution | null;
   loading: boolean;
   failed: boolean;
+  error: unknown;
   onRetry: () => void;
   onSaveSolution: (contentMarkdown: string, language?: string) => Promise<void>;
   onDeleteSolution: () => Promise<void>;
@@ -25,7 +28,7 @@ export function SolutionPanel(props: {
   onGoDiscussion: () => void;
   toast: ToastFn;
 }) {
-  const { problemHref, problemNo, user, isAdmin, isCreator, solution, loading, failed, onRetry, onSaveSolution, onDeleteSolution, onInsertTemplate, onGoDiscussion, toast } = props;
+  const { problemHref, problemNo, user, isAdmin, isCreator, solution, loading, failed, error, onRetry, onSaveSolution, onDeleteSolution, onInsertTemplate, onGoDiscussion, toast } = props;
   const canEdit = isAdmin || isCreator;
 
   const [editing, setEditing] = useState(false);
@@ -56,8 +59,8 @@ export function SolutionPanel(props: {
       await onSaveSolution(editContent, editLang);
       setEditing(false);
       toast('success', '题解已保存');
-    } catch {
-      toast('error', '保存失败,请稍后重试');
+    } catch (error) {
+      toast('error', actionError(error, '保存失败,请稍后重试'));
     } finally {
       setPosting(false);
     }
@@ -68,8 +71,8 @@ export function SolutionPanel(props: {
       await onDeleteSolution();
       setConfirmDelete(false);
       toast('success', '题解已删除');
-    } catch {
-      toast('error', '删除失败');
+    } catch (error) {
+      toast('error', actionError(error, '删除失败'));
     }
   };
 
@@ -86,7 +89,7 @@ export function SolutionPanel(props: {
       </div>
 
       {failed ? (
-        <p role="alert">题解加载失败 <Button onClick={onRetry}>重试</Button></p>
+        <RequestFailure resource="题解" error={error} retry={onRetry} />
       ) : loading ? (
         <div className="lc-card solution-card"><Skeleton layout="text" /></div>
       ) : solution && !editing ? (

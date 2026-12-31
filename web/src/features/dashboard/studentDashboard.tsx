@@ -1,3 +1,5 @@
+import { isUnavailable } from '../../shared/api/http';
+import { RequestFailure } from '../../shared/components/RequestFailure';
 import { useListRequest } from '../../shared/hooks/useListRequest';
 import { Skeleton } from '../../shared/ui/Skeleton';
 import { AppLink } from '../../shared/ui/AppLink';
@@ -200,7 +202,7 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
   const [tasks, setTasks] = useState<DashboardTask[]>([]);
   const [runningContests, setRunningContests] = useState<ContestListItem[]>([]);
   const [stats, setStats] = useState<UserStats | null>(null);
-  const [errors, setErrors] = useState<string[]>([]);
+  const [errors, setErrors] = useState<Record<string, unknown>>({});
   const [recommended, setRecommended] = useState<UserRecommendedProblem[]>([]);
   const [activity, setActivity] = useState<UserSubmissionActivity[]>([]);
   const [dailyProblem, setDailyProblem] = useState<Problem | null>(null);
@@ -238,7 +240,15 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
       loadDailyProblem(),
     ]).then(([nextTasks, nextContests, nextStats, nextRecommended, nextActivity, nextDaily]) => {
       if (!active) return;
-      if ([nextTasks, nextContests, nextStats, nextRecommended, nextActivity, nextDaily].every(x => x.status === 'rejected')) {
+      const failures: Record<string, unknown> = {};
+      for (const [name, result] of Object.entries({
+        课程待办: nextTasks, 比赛待办: nextContests, 个人统计: nextStats, 推荐练习: nextRecommended,
+        提交活动: nextActivity, 每日一题: nextDaily,
+      })) {
+        if (result.status === 'rejected') failures[name] = result.reason;
+      }
+      setErrors(failures);
+      if (Object.keys(failures).length === 6 && Object.values(failures).every(error => !isUnavailable(error))) {
         setDashboard('failed');
         return;
       }
@@ -248,14 +258,6 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
         : [];
       const contestItems = nextContests.status === 'fulfilled' ? nextContests.value : [];
       const statsData = nextStats.status === 'fulfilled' && isStats(nextStats.value) ? nextStats.value : null;
-      setErrors([
-        ...(nextTasks.status === 'rejected' ? ['课程待办'] : []),
-        ...(nextContests.status === 'rejected' ? ['比赛待办'] : []),
-        ...(!statsData ? ['个人统计'] : []),
-        ...(nextActivity.status === 'rejected' ? ['提交活动'] : []),
-        ...(nextDaily.status === 'rejected' ? ['每日一题'] : []),
-        ...(nextRecommended.status === 'rejected' ? ['推荐练习'] : []),
-      ]);
       const recommendedItems = nextRecommended.status === 'fulfilled' && Array.isArray(nextRecommended.value)
         ? nextRecommended.value
         : [];
@@ -290,8 +292,8 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
   const todayLabel = dashboardDateLabel();
   const hour = new Date().getHours();
   const greeting = hour < 6 ? '夜深了' : hour < 12 ? '早上好' : hour < 18 ? '下午好' : '晚上好';
-  const retry = <Button onClick={() => setAttempt(n => n + 1)}>重试</Button>;
-  const todoErrors = errors.filter(label => label.endsWith('待办'));
+  const retry = () => setAttempt(n => n + 1);
+  const todoErrors = Object.keys(errors).filter(label => label.endsWith('待办'));
   return (
     <div>
       {activityBanners?.length ? <ActivityHeroCarousel activities={activityBanners} /> : null}
@@ -309,13 +311,13 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
         <StatTile icon={<CircleCheck />} label="已解决题目" value={stats.solvedCount} delta={`当前连续 ${stats.currentStreak} 天`} />
         <StatTile icon={<TrendingUp />} label="当前 Rating" value={stats.rating} delta={stats.rank ? '学生榜 #' + stats.rank : '未上榜'} />
         <StatTile icon={<Send />} label="本月提交" value={stats.monthlySubmissions} delta={`累计通过率 ${stats.acceptanceRate}%`} />
-      </div> : <EmptyState title="个人统计加载失败" tone="warn" action={retry} />}
+      </div> : <RequestFailure resource="个人统计" error={errors.个人统计} retry={retry} />}
 
       <div className="dash">
         <div className="flex col gap-16">
           <Card>
-            <CardHeader title="待办" icon={<ListTodo style={{ color: 'var(--brand)' }} />} action={todoErrors.length ? retry : <span className="muted t-xs">{tasks.length} 项作业/考试 · {runningContests.length} 场比赛</span>} />
-            {todoErrors.length ? <div role="alert" className="card-bd">{todoErrors.join('、')}加载失败</div> : null}
+            <CardHeader title="待办" icon={<ListTodo style={{ color: 'var(--brand)' }} />} action={todoErrors.length ? null : <span className="muted t-xs">{tasks.length} 项作业/考试 · {runningContests.length} 场比赛</span>} />
+            {todoErrors.map(label => <RequestFailure key={label} resource={label} error={errors[label]} retry={retry} />)}
             {!todoErrors.length && todoItems.length === 0 ? (
               <div className="card-bd"><EmptyState title="暂无待办任务" detail="这里会显示课程预告、进行中和可补交的任务，以及即将开始和进行中的已报名比赛。" icon={<ListTodo />} /></div>
             ) : null}
@@ -339,7 +341,7 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
 
           <Card>
             <CardHeader title="推荐练习" icon={<Target style={{ color: 'var(--brand)' }} />} action={<span className="muted t-xs">基于最近练习与公开题热度</span>} />
-            {errors.includes('推荐练习') ? <EmptyState title="推荐练习加载失败" tone="warn" action={retry} /> : recommended.length > 0
+            {'推荐练习' in errors ? <RequestFailure resource="推荐练习" error={errors.推荐练习} retry={retry} /> : recommended.length > 0
               ? recommended.map((problem) => <RecommendedProblem key={problem.id} problem={problem} />)
               : <div className="card-bd"><EmptyState title="暂无推荐练习" detail="先去题库做几道题，系统会逐步给出更合适的推荐。" /></div>}
           </Card>
@@ -348,7 +350,7 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
         <div className="flex col gap-16">
           <Card className="card-pad daily">
             <div className="lbl"><ZapIcon />每日一题</div>
-            {errors.includes('每日一题') ? <EmptyState title="每日一题加载失败" tone="warn" action={retry} /> : dailyProblem ? (
+            {'每日一题' in errors ? <RequestFailure resource="每日一题" error={errors.每日一题} retry={retry} /> : dailyProblem ? (
               <>
                 <h3>{dailyProblem.title}</h3>
                 <div className="dchips">
@@ -369,7 +371,7 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
               <div className="sp" />
               <button className="filter-pill" onClick={() => { setAnnPage(1); setAnnOpen(true); }}>查看全部</button>
             </div>
-            {announcementRequest.failed ? <EmptyState title="公告加载失败" action={<Button onClick={announcementRequest.retry}>重试</Button>} />
+            {announcementRequest.failed ? <RequestFailure resource="公告" error={announcementRequest.error} retry={announcementRequest.retry} />
               : announcementRequest.loading ? <Skeleton layout="text" /> : announcements.length ? (
               <AnnouncementList announcements={announcements.slice(0, 3)} onOpen={openAnnouncement} />
             ) : <EmptyState title="暂无公告" icon={<Megaphone />} />}
@@ -378,7 +380,7 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
           <Card>
             <CardHeader title="提交活动" icon={<BarChart3 style={{ color: 'var(--brand)' }} />} action={<span className="muted t-xs">近 7 天</span>} />
             <div className="card-bd">
-              {errors.includes('提交活动') ? <EmptyState title="提交活动加载失败" tone="warn" action={retry} /> : null}
+              {'提交活动' in errors ? <RequestFailure resource="提交活动" error={errors.提交活动} retry={retry} /> : null}
               <div className="bars">
                 {activity.map((item) => {
                   const label = item.dayLabel ?? item.day ?? item.date ?? '今天';
@@ -414,7 +416,7 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
             <RichText text={viewingAnn.body || viewingAnn.preview} />
           </article>
         ) : announcementRequest.failed ? (
-          <EmptyState title="公告加载失败" action={<Button onClick={announcementRequest.retry}>重试</Button>} />
+          <RequestFailure resource="公告" error={announcementRequest.error} retry={announcementRequest.retry} />
         ) : announcementRequest.loading ? (
           <Skeleton layout="list" />
         ) : !announcements.length ? (

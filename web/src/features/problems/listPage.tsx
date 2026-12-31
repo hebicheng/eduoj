@@ -1,3 +1,5 @@
+import { actionError } from '../../shared/api/http';
+import { RequestFailure } from '../../shared/components/RequestFailure';
 import { useListRequest } from '../../shared/hooks/useListRequest';
 import { ListPlaceholder } from '../../shared/components/ListPlaceholder';
 import { Skeleton } from '../../shared/ui/Skeleton';
@@ -96,7 +98,7 @@ function RecentPracticeCard({ user }: { user: User | null }) {
     <Card className="card-pad">
       <div className="sec-h"><History style={{ width: 15, height: 15 }} /> 近期练习</div>
       <div className="recent-list">
-        {user && (request.failed || (request.loading && !recentPractice.length)) ? <ListPlaceholder request={request} layout="text" /> : recentPractice.length ? recentPractice.map((item) => (
+        {user && (request.failed || (request.loading && !recentPractice.length)) ? <ListPlaceholder resource="近期练习" request={request} layout="text" /> : recentPractice.length ? recentPractice.map((item) => (
           <AppLink className="recent-item" key={`${item.problemId}-${item.submittedAt}`} href={`/problems/${item.problemId}`}>
             <span className="recent-title">{item.title}</span>
             <span className={`diff ${item.difficulty}`}>{diffName(item.difficulty)}</span>
@@ -111,19 +113,19 @@ function RecentPracticeCard({ user }: { user: User | null }) {
 function useLatestRequest<T>(load: (signal: AbortSignal) => Promise<T>, enabled = true) {
   const [attempt, retry] = useState(0);
   const sequence = useRef(0);
-  const [result, setResult] = useState<{ load: typeof load; attempt: number; data?: T; failed: boolean }>();
+  const [result, setResult] = useState<{ load: typeof load; attempt: number; data?: T; failed: boolean; error?: unknown }>();
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
     const id = ++sequence.current;
-    const publish = (failed: boolean, data?: T) => {
-      if (!controller.signal.aborted && sequence.current === id) setResult({ load, attempt, failed, data });
+    const publish = (failed: boolean, data?: T, error?: unknown) => {
+      if (!controller.signal.aborted && sequence.current === id) setResult({ load, attempt, failed, error, data });
     };
-    load(controller.signal).then(data => publish(false, data), () => publish(true));
+    load(controller.signal).then(data => publish(false, data), error => publish(true, undefined, error));
     return () => controller.abort();
   }, [load, attempt, enabled]);
   const current = enabled && result?.load === load && result.attempt === attempt ? result : undefined;
-  return { data: current?.data, failed: current?.failed, retry: () => retry(n => n + 1) };
+  return { data: current?.data, failed: current?.failed, error: current?.error, retry: () => retry(n => n + 1) };
 }
 
 export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastFn }) {
@@ -258,8 +260,8 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
         return;
       }
       navigate(`/problems/${problemCanonicalId(random)}`);
-    } catch {
-      toast('error', '随机题目拉取失败，请稍后再试');
+    } catch (error) {
+      toast('error', actionError(error, '随机题目拉取失败，请稍后再试'));
     }
   };
   return (
@@ -331,7 +333,7 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
 
         <Card>
           <CardHeader title={`题目列表${tag !== 'all' ? ` · ${tag}` : ''}`} icon={<ListChecks style={{ color: 'var(--brand)' }} />} />
-          {list.failed ? <div role="alert" className="card-pad">题目列表加载失败。 <Button onClick={list.retry}>重试列表</Button></div>
+          {list.failed ? <RequestFailure resource="题目列表" error={list.error} retry={list.retry} retryLabel="重试列表" />
             : !list.data ? <Skeleton layout="table" rows={10} label="正在加载题目" />
             : problems.length ? <div className="scroll-x">
             <table className="table problem-table" ref={tableRef} onClickCapture={event => {
@@ -414,7 +416,7 @@ export function ProblemsPage({ user, toast }: { user: User | null; toast: ToastF
           <Card className="card-pad side-card">
             <div className="sec-h">我的进度</div>
             {!user ? <AppLink href="/login">登录后查看个人进度</AppLink>
-              : stats.failed ? <div role="alert">进度加载失败。 <Button onClick={stats.retry}>重试进度</Button></div>
+              : stats.failed ? <RequestFailure resource="进度" error={stats.error} retry={stats.retry} retryLabel="重试进度" />
               : !progress ? <Skeleton layout="text" rows={5} label="正在加载进度" /> : <>
             <div className="ring-wrap">
               <svg className="ring" viewBox="0 0 36 36" aria-label={`已完成 ${solvedPercent}%`}>

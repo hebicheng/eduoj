@@ -1,3 +1,4 @@
+import { RequestFailure } from '../../shared/components/RequestFailure';
 import { Skeleton } from '../../shared/ui/Skeleton';
 import { AppLink } from '../../shared/ui/AppLink';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -28,13 +29,20 @@ import { api, type UserPublicProfile } from '../../shared/api';
 import { navigate } from '../../shared/lib/router';
 import { passwordMatches, passwordStrengthHint, usePasswordStrength } from '../../shared/lib/passwordPolicy';
 import { Heatmap } from '../../shared/components/Heatmap';
-import { ResourceNotFound } from '../../shared/components/ResourceNotFound';
 import { SubmissionDetailDrawer } from '../../shared/components/SubmissionDetailDrawer';
 import { SubmissionTable } from '../../shared/components/SubmissionTable';
 import { Avatar, Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Modal, roleName, useUpload } from '../../shared/ui';
 import type { Problem, RatingRecord, Role, Submission, User, UserActivityPoint, UserStats, UserTopicMastery } from '../../shared/types';
 
 Chart.register(...registerables);
+
+function profileErrors(results: Record<string, PromiseSettledResult<unknown>>) {
+  const errors: Record<string, unknown> = {};
+  for (const [name, result] of Object.entries(results)) {
+    if (result.status === 'rejected') errors[name] = result.reason;
+  }
+  return errors;
+}
 
 export function ProfilePage({ user, toast, onUserChanged, editRequested }: { user: User; editRequested?: boolean; toast: (type: 'success' | 'error' | 'info', message: string) => void; onUserChanged?: (u: User) => void }) {
   // 查看他人：?userId= 且不同于自己 → 他人公开资料模式（无编辑/私密数据）
@@ -44,12 +52,17 @@ export function ProfilePage({ user, toast, onUserChanged, editRequested }: { use
   })();
   const isSelf = targetId == null;
   const [publicProfile, setPublicProfile] = useState<UserPublicProfile | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [errors, setErrors] = useState<Record<string, unknown>>({});
+  const retry = () => setAttempt(n => n + 1);
+  const failure = (name: string) => <RequestFailure resource={name} error={errors[name]} retry={retry} />;
   const [pubLoading, setPubLoading] = useState(!isSelf);
   useEffect(() => {
     if (isSelf) return;
     let active = true;
     setPubLoading(true);
     setPublicProfile(null);
+    setErrors({});
     setStats(null);
     setRatingRecords([]);
     setSubs([]);
@@ -65,6 +78,7 @@ export function ProfilePage({ user, toast, onUserChanged, editRequested }: { use
       api.getUserTopicMastery(targetId as number),
     ]).then(([profileRes, ratingRes, submissionRes, statsRes, heatmapRes, topicRes]) => {
       if (!active) return;
+      setErrors(profileErrors({ 用户主页: profileRes, 'Rating 走势': ratingRes, 最近提交: submissionRes, 题目难度分布: statsRes, 提交热力图: heatmapRes, 知识点掌握: topicRes }));
       if (profileRes.status === 'fulfilled') setPublicProfile(profileRes.value);
       if (ratingRes.status === 'fulfilled' && Array.isArray(ratingRes.value)) setRatingRecords(ratingRes.value);
       if (submissionRes.status === 'fulfilled') setSubs(submissionRes.value.data ?? []);
@@ -73,7 +87,7 @@ export function ProfilePage({ user, toast, onUserChanged, editRequested }: { use
       if (topicRes.status === 'fulfilled') setTopicMastery(topicRes.value);
     }).finally(() => { if (active) setPubLoading(false); });
     return () => { active = false; };
-  }, [isSelf, targetId]);
+  }, [isSelf, targetId, attempt]);
 
   const [subs, setSubs] = useState<Submission[]>([]);
   const [selectedSubmission, setSelectedSubmission] = useState<Submission | null>(null);
@@ -232,6 +246,7 @@ export function ProfilePage({ user, toast, onUserChanged, editRequested }: { use
   useEffect(() => {
     if (!isSelf) return;
     let active = true;
+    setErrors({});
     setStats(null);
     setRatingRecords([]);
     setSubs([]);
@@ -245,6 +260,7 @@ export function ProfilePage({ user, toast, onUserChanged, editRequested }: { use
       api.getUserRatingRecords(user.id),
     ]).then(([submissionRes, statsRes, heatmapRes, topicRes, ratingRes]) => {
       if (!active) return;
+      setErrors(profileErrors({ 'Rating 走势': ratingRes, 最近提交: submissionRes, 题目难度分布: statsRes, 提交热力图: heatmapRes, 知识点掌握: topicRes }));
       if (submissionRes.status === 'fulfilled') setSubs(submissionRes.value.data ?? []);
       if (statsRes.status === 'fulfilled') setStats(statsRes.value);
       setHeatmapPoints(heatmapRes.status === 'fulfilled' ? heatmapRes.value : null);
@@ -252,7 +268,7 @@ export function ProfilePage({ user, toast, onUserChanged, editRequested }: { use
       if (ratingRes.status === 'fulfilled' && Array.isArray(ratingRes.value)) setRatingRecords(ratingRes.value);
     });
     return () => { active = false; };
-  }, [user.id, isSelf]);
+  }, [user.id, isSelf, attempt]);
 
   // 难度环形图
   useEffect(() => {
@@ -287,7 +303,7 @@ export function ProfilePage({ user, toast, onUserChanged, editRequested }: { use
   // 他人模式：公开资料卡 + 公开竞技数据（Rating 走势 / 最近公开提交），无编辑/私密数据
   if (!isSelf) {
     if (pubLoading && !publicProfile) return <Skeleton layout="detail" label="正在加载用户资料" />;
-    if (!publicProfile) return <ResourceNotFound title="用户不存在或已注销" detail="无法查看该用户的主页，或链接不正确。" backHref="/profile" backLabel="返回个人主页" />;
+    if (!publicProfile) return <RequestFailure resource="用户主页" error={errors.用户主页} retry={retry} backHref="/profile" backLabel="返回个人主页" />;
     return (
       <div className="profile-page">
         <Card className="mb-16">
@@ -319,7 +335,7 @@ export function ProfilePage({ user, toast, onUserChanged, editRequested }: { use
           <CardHeader title={`过去一年提交 ${stats?.yearlySubmissions?.toLocaleString() ?? '—'} 次`} icon={<Activity style={{ color: 'var(--brand)' }} />} action={<Badge tone="gray"><Flame style={{ color: 'var(--tle)' }} />当前连续 {stats?.currentStreak ?? '—'} 天</Badge>} />
           <div className="card-bd">
             {heatmapPoints === undefined ? <Skeleton layout="text" /> : heatmapPoints === null
-              ? <EmptyState title="提交热力图加载失败" tone="warn" />
+              ? failure('提交热力图')
               : <Heatmap points={heatmapPoints}
               totalLabel={`活跃 ${stats?.activeDaysPastYear ?? '—'} 天 · 全年提交峰值 ${stats?.peakDailySubmissionsPastYear ?? '—'} 次/日`}
             />}
@@ -328,9 +344,9 @@ export function ProfilePage({ user, toast, onUserChanged, editRequested }: { use
 
         {/* Rating 走势（公开竞技数据） */}
         <Card className="mb-16">
-          <CardHeader title="Rating 走势" icon={<LineChart style={{ color: 'var(--brand)' }} />} action={<Badge tone="gray">{ratingRecords.length ? `${ratingRecords.length} 条记录` : '暂无记录'}</Badge>} />
+          <CardHeader title="Rating 走势" icon={<LineChart style={{ color: 'var(--brand)' }} />} action={<Badge tone="gray">{'Rating 走势' in errors ? '—' : ratingRecords.length ? `${ratingRecords.length} 条记录` : '暂无记录'}</Badge>} />
           <div className="card-bd">
-            {ratingRecords.length === 0 ? (
+            {'Rating 走势' in errors ? failure('Rating 走势') : ratingRecords.length === 0 ? (
               <EmptyState title="暂无 Rating 历史数据" detail="rated 比赛终榜确认后会生成记录。" icon={<LineChart />} />
             ) : (
               <table className="table">
@@ -355,25 +371,25 @@ export function ProfilePage({ user, toast, onUserChanged, editRequested }: { use
         <div className="charts-2 mb-16">
           <Card>
             <CardHeader title="题目难度分布" icon={<PieChart style={{ color: 'var(--brand)' }} />} />
-            <div className="card-bd"><div className="chart-box"><canvas ref={diffChartRef} /></div></div>
+            <div className="card-bd">{'题目难度分布' in errors ? failure('题目难度分布') : <div className="chart-box"><canvas ref={diffChartRef} /></div>}</div>
           </Card>
           <Card>
             <CardHeader title="知识点掌握" icon={<Target style={{ color: 'var(--brand)' }} />} action={<span className="muted t-xs">半径按√比例放大显示，悬停看真实值</span>} />
-            <div className="card-bd"><div className="chart-box tall"><canvas ref={topicChartRef} /></div></div>
+            <div className="card-bd">{'知识点掌握' in errors ? failure('知识点掌握') : <div className="chart-box tall"><canvas ref={topicChartRef} /></div>}</div>
           </Card>
         </div>
 
         {/* 最近公开提交（他人提交详情仅本人可见，列表展示公开刷题记录） */}
         <Card>
           <CardHeader title="最近提交" icon={<History style={{ color: 'var(--brand)' }} />} />
-          <SubmissionTable
+          {'最近提交' in errors ? failure('最近提交') : <SubmissionTable
             submissions={subs}
             problems={profileProblems}
             showUser={false}
             showFilters={false}
             onRowClick={() => {}}
             currentUser={user}
-          />
+          />}
         </Card>
       </div>
     );
@@ -419,7 +435,7 @@ export function ProfilePage({ user, toast, onUserChanged, editRequested }: { use
         <CardHeader title={`过去一年提交 ${stats?.yearlySubmissions?.toLocaleString() ?? '—'} 次`} icon={<Activity style={{ color: 'var(--brand)' }} />} action={<Badge tone="gray"><Flame style={{ color: 'var(--tle)' }} />当前连续 {stats?.currentStreak ?? '—'} 天</Badge>} />
         <div className="card-bd">
           {heatmapPoints === undefined ? <Skeleton layout="text" /> : heatmapPoints === null
-              ? <EmptyState title="提交热力图加载失败" tone="warn" />
+              ? failure('提交热力图')
               : <Heatmap points={heatmapPoints}
             totalLabel={`活跃 ${stats?.activeDaysPastYear ?? '—'} 天 · 全年提交峰值 ${stats?.peakDailySubmissionsPastYear ?? '—'} 次/日`}
           />}
@@ -428,9 +444,9 @@ export function ProfilePage({ user, toast, onUserChanged, editRequested }: { use
 
       {/* Rating */}
       <Card className="mb-16">
-        <CardHeader title="Rating 走势" icon={<LineChart style={{ color: 'var(--brand)' }} />} action={<Badge tone="gray">{ratingRecords.length ? `${ratingRecords.length} 条记录` : '暂无记录'}</Badge>} />
+        <CardHeader title="Rating 走势" icon={<LineChart style={{ color: 'var(--brand)' }} />} action={<Badge tone="gray">{'Rating 走势' in errors ? '—' : ratingRecords.length ? `${ratingRecords.length} 条记录` : '暂无记录'}</Badge>} />
         <div className="card-bd">
-          {ratingRecords.length === 0 ? (
+          {'Rating 走势' in errors ? failure('Rating 走势') : ratingRecords.length === 0 ? (
             <EmptyState title="暂无 Rating 历史数据" detail="rated 比赛终榜确认后会生成记录。" icon={<LineChart />} />
           ) : (
             <table className="table">
@@ -455,25 +471,25 @@ export function ProfilePage({ user, toast, onUserChanged, editRequested }: { use
       <div className="charts-2 mb-16">
         <Card>
           <CardHeader title="题目难度分布" icon={<PieChart style={{ color: 'var(--brand)' }} />} />
-          <div className="card-bd"><div className="chart-box"><canvas ref={diffChartRef} /></div></div>
+          <div className="card-bd">{'题目难度分布' in errors ? failure('题目难度分布') : <div className="chart-box"><canvas ref={diffChartRef} /></div>}</div>
         </Card>
         <Card>
           <CardHeader title="知识点掌握" icon={<Target style={{ color: 'var(--brand)' }} />} action={<span className="muted t-xs">半径按√比例放大显示，悬停看真实值</span>} />
-          <div className="card-bd"><div className="chart-box tall"><canvas ref={topicChartRef} /></div></div>
+          <div className="card-bd">{'知识点掌握' in errors ? failure('知识点掌握') : <div className="chart-box tall"><canvas ref={topicChartRef} /></div>}</div>
         </Card>
       </div>
 
       {/* Recent submissions — 复用全局提交组件（点行看详情抽屉） */}
       <Card>
         <CardHeader title="最近提交" icon={<History style={{ color: 'var(--brand)' }} />} />
-        <SubmissionTable
+        {'最近提交' in errors ? failure('最近提交') : <SubmissionTable
           submissions={subs}
           problems={profileProblems}
           showUser={false}
           showFilters={false}
           onRowClick={setSelectedSubmission}
           currentUser={user}
-        />
+        />}
       </Card>
       <SubmissionDetailDrawer submission={selectedSubmission} onClose={() => setSelectedSubmission(null)} currentUser={user} />
 

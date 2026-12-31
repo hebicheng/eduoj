@@ -6,7 +6,6 @@ import { Archive, BarChart3, Calendar, Copy, Download, Eye, FileText, Flag, Hist
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../../shared/api';
-import { getToken } from '../../shared/auth/token';
 import { navigate } from '../../shared/lib/router';
 import { Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, Modal, Pagination, SearchBox, useSearchKeywordState } from '../../shared/ui';
 import type { ContestAuditLog, ContestListItem, User } from '../../shared/types';
@@ -299,14 +298,9 @@ function ContestActions({ contest, toast, refresh, superMode }: { contest: Conte
               {contest.status === 'running' || contest.status === 'ended' || contest.status === 'archived' ? (
                 <button className="dc-menu-item" onClick={() => {
                   setMenuOpen(false);
-                  const token = getToken() || '';
-                  const url = api.exportContestStandingsUrl(contest.id);
-                  // 使用隐藏 a + fetch blob 以带 Authorization
                   void (async () => {
                     try {
-                      const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-                      if (!res.ok) throw new Error(await res.text() || `导出失败 (${res.status})`);
-                      const blob = await res.blob();
+                      const blob = await api.exportContestStandings(contest.id);
                       const objectUrl = URL.createObjectURL(blob);
                       const a = document.createElement('a');
                       a.href = objectUrl;

@@ -1,3 +1,4 @@
+import { actionError } from '../api/http';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Loader2, Search, SearchX, X } from 'lucide-react';
 
@@ -44,6 +45,7 @@ export function SearchBox({
   debounceMs,
   clearable = true,
 }: SearchBoxProps) {
+  const [error, setError] = useState('');
   const [options, setOptions] = useState<SearchOption[]>([]);
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(-1);
@@ -67,6 +69,7 @@ export function SearchBox({
   useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current); }, []);
 
   const runSuggest = (keyword: string) => {
+    setError('');
     if (!suggest || !keyword.trim()) {
       setOptions([]);
       setOpen(false);
@@ -81,7 +84,12 @@ export function SearchBox({
         setOpen(true);
         setHighlight(-1);
       })
-      .catch(() => { if (seq.current === id) setOptions([]); })
+      .catch(error => {
+        if (seq.current !== id) return;
+        setOptions([]);
+        setError(actionError(error, '暂时无法获取搜索建议'));
+        setOpen(!!boxRef.current?.contains(document.activeElement));
+      })
       .finally(() => { if (seq.current === id) setLoading(false); });
   };
 
@@ -105,6 +113,7 @@ export function SearchBox({
   const clear = () => {
     if (timer.current) window.clearTimeout(timer.current);
     seq.current += 1;
+    setError('');
     setLoading(false);
     setOptions([]);
     setOpen(false);
@@ -158,7 +167,7 @@ export function SearchBox({
         placeholder={placeholder ?? '搜索…'}
         onChange={(event) => onInputChange(event.target.value)}
         onKeyDown={onKeyDown}
-        onFocus={() => { if (options.length || loading) setOpen(true); }}
+        onFocus={() => { if (options.length || loading || error) setOpen(true); }}
       />
       {loading ? <Loader2 width={14} height={14} className="sb-spin" /> : null}
       {!loading && clearable && value ? (
@@ -168,7 +177,7 @@ export function SearchBox({
       ) : null}
       {open && (
         <ul className="sb-menu" role="listbox">
-          {options.length === 0 ? (
+          {error ? <li className="sb-empty" role="alert">{error}</li> : options.length === 0 ? (
             <li className="sb-empty"><SearchX width={14} height={14} /> 无匹配结果</li>
           ) : options.map((option, index) => (
             <li

@@ -1,3 +1,5 @@
+import { RequestFailure } from '../../../../shared/components/RequestFailure';
+import { useListRequest } from '../../../../shared/hooks/useListRequest';
 import { Skeleton } from '../../../../shared/ui/Skeleton';
 import { AlertTriangle, Check, Clock, Eye, Gauge, MonitorCheck, Radio } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -56,16 +58,13 @@ function fmtTime(iso?: string) {
 /** 考试监考面板：实时在线状态 + 风险事件 + 交卷情况 */
 export function AssignmentProctorPanel({ assignmentId }: { assignmentId: string }) {
   const [data, setData] = useState<ProctorData | null>(null);
-  const [loading, setLoading] = useState(true);
-
+  const request = useListRequest();
   useEffect(() => {
-    api.examProctor(assignmentId)
-      .then((d) => setData(d as ProctorData))
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [assignmentId]);
+    request.run(() => api.examProctor(assignmentId), d => setData(d as ProctorData));
+  }, [assignmentId, request.run]);
 
-  if (loading) return <Skeleton layout="table" label="正在加载监考数据" />;
+  if (request.failed) return <RequestFailure resource="监考数据" error={request.error} retry={request.retry} />;
+  if (request.loading) return <Skeleton layout="table" label="正在加载监考数据" />;
   if (!data) return <EmptyState title="暂无监考数据" detail="考试发布后考生入场才会产生监考数据。" />;
 
   const s = data.summary;

@@ -1,3 +1,5 @@
+import { actionError } from '../../shared/api/http';
+import { RequestFailure } from '../../shared/components/RequestFailure';
 import { canManageCourse } from '../../shared/auth/policy';
 import { useListRequest } from '../../shared/hooks/useListRequest';
 import { ListPlaceholder } from '../../shared/components/ListPlaceholder';
@@ -10,7 +12,6 @@ import { AnnouncementList, AnnouncementDetailModal } from '../../shared/componen
 import type { AnnouncementListItem } from '../../shared/components/AnnouncementList';
 import { Badge, Button, Card, CardHeader, EmptyState, Modal, RichText } from '../../shared/ui';
 import { FavoriteButton } from '../../shared/components/FavoriteButton';
-import { ResourceNotFound } from '../../shared/components/ResourceNotFound';
 import { assignmentStatusMeta, courseStatusMeta } from './components/courseManageCells';
 import type { Assignment, Course, CourseAnnouncement, CourseStats, User } from '../../shared/types';
 
@@ -101,7 +102,7 @@ export function CourseDetailPage({ user, toast, courseId }: { user: User; toast:
   useEffect(() => { load(); }, [user, courseId]);
 
   if (courseRequest.failed) {
-    return <ResourceNotFound title="课程不存在或未加入" detail="请联系课程教师获取加课码，或检查链接是否正确。" backHref="/courses/browse" backLabel="返回课程列表" />;
+    return <RequestFailure resource="课程" error={courseRequest.error} retry={load} backHref="/courses/browse" backLabel="返回课程列表" />;
   }
   if (!course || course.id !== courseId) return <Skeleton layout="detail" />;
 
@@ -111,8 +112,8 @@ export function CourseDetailPage({ user, toast, courseId }: { user: User; toast:
       await api.joinCourse(courseId, code.trim().toUpperCase());
       toast('success', '已加入课程');
       load();
-    } catch {
-      toast('error', '加课码不正确');
+    } catch (error) {
+      toast('error', actionError(error, '加课码不正确'));
     }
   };
 
@@ -154,8 +155,8 @@ export function CourseDetailPage({ user, toast, courseId }: { user: User; toast:
                         await api.joinCourse(courseId);
                         toast('success', '已加入课程');
                         load();
-                      } catch {
-                        toast('error', '加入失败，课程可能未开放');
+                      } catch (error) {
+                        toast('error', actionError(error, '加入失败，课程可能未开放'));
                       }
                     }}>
                     加入课程
@@ -203,7 +204,7 @@ export function CourseDetailPage({ user, toast, courseId }: { user: User; toast:
             </div>
             <div className="hero-stats">
               {metrics.loading || metrics.failed || !stats ? (
-                <ListPlaceholder request={metrics} layout="metrics" />
+                <ListPlaceholder resource="课程统计" request={metrics} layout="metrics" />
               ) : <>
                 <div className="stat">
                   <div className="top"><span className="ico"><NotebookPen /></span>{manager ? '已批改' : '课程待办'}</div>
@@ -236,7 +237,7 @@ export function CourseDetailPage({ user, toast, courseId }: { user: User; toast:
           </div>
 
           {lessons.failed || (lessons.loading && !assignments.length) ? (
-            <ListPlaceholder request={lessons} layout="list" />
+            <ListPlaceholder resource="作业和考试" request={lessons} layout="list" />
           ) : tab === 'overview' ? (
             <OverviewTab notices={notices} course={course} assignments={assignments} announcements={announcements} onOpenAnn={setActiveAnn} onOpenHw={() => setTab('homework')} />
           ) : tab === 'homework' ? (
@@ -331,7 +332,7 @@ function OverviewTab({ notices, course, assignments, announcements, onOpenAnn, o
         <Card>
           <CardHeader title="课程公告" icon={<Megaphone style={{ color: 'var(--brand)' }} />} />
           <div className="card-bd">
-            {notices.failed || (notices.loading && !annItems.length) ? <ListPlaceholder request={notices} layout="text" /> : annItems.length ? (
+            {notices.failed || (notices.loading && !annItems.length) ? <ListPlaceholder resource="课程公告" request={notices} layout="text" /> : annItems.length ? (
               <AnnouncementList announcements={annItems.slice(0, 5)} onOpen={onOpenAnn} showTitle />
             ) : (
               <EmptyState title="暂无公告" detail="教师发布课程公告后会显示在这里。" icon={<Megaphone />} />

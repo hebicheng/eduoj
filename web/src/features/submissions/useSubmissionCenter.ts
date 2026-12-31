@@ -1,3 +1,4 @@
+import { isUnavailable } from '../../shared/api/http';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../shared/api';
 import type { Problem, Submission, SubmissionSummary, User } from '../../shared/types';
@@ -15,7 +16,7 @@ export function useSubmissionCenter(params: {
 
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Error | null>(null);
   const [pageNo, setPageNo] = useState(1);
   const [pageSize] = useState(20);
   const [total, setTotal] = useState(0);
@@ -43,7 +44,8 @@ export function useSubmissionCenter(params: {
       setStats(summary);
     } catch (e) {
       if (seq !== sequence.current) return;
-      setError(e instanceof Error ? e.message : '加载失败');
+      if (isUnavailable(e)) setSubmissions([]);
+      setError(e instanceof Error ? e : new Error());
     } finally {
       if (seq === sequence.current) setLoading(false);
     }
@@ -82,8 +84,11 @@ export function useSubmissionCenter(params: {
           return;
         }
         setSubmissions(rows => rows.map(row => updates.get(row.id) ?? row));
-      } catch {
-        // A temporary error keeps the last visible page and retries on the next tick.
+      } catch (cause) {
+        if (!signal.aborted && seq === sequence.current && isUnavailable(cause)) {
+          setSubmissions([]);
+          setError(cause);
+        }
       } finally {
         running = false;
         schedule();
