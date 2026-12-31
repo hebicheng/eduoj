@@ -2,12 +2,14 @@ package com.eduoj.contest.practice;
 
 import lombok.Builder;
 import lombok.Data;
+import lombok.extern.jackson.Jacksonized;
 
 import java.util.List;
 
 /** 练习简单榜（docs/23 §8）：仅通过题数降序，并列同名次；无尝试次数/罚时/一血。 */
 @Data
 @Builder
+@Jacksonized
 public class PracticeStandingView {
 
     private String practiceId;
@@ -20,6 +22,7 @@ public class PracticeStandingView {
 
     @Data
     @Builder
+    @Jacksonized
     public static class Row {
         private String userId;
         private String username;
@@ -37,6 +40,7 @@ public class PracticeStandingView {
 
     @Data
     @Builder
+    @Jacksonized
     public static class ProblemStat {
         private String label;
         private Integer solvedCount;

@@ -36,6 +36,7 @@ public class SearchService {
     private final ContestMapper contestMapper;
     private final CourseMapper courseMapper;
     private final UserMapper userMapper;
+    private final com.eduoj.user.mapper.UserStatsMapper statsMapper;
     private final AnnouncementMapper announcementMapper;
     private final TagMapper tagMapper;
     private final PracticeCollectionMapper collectionMapper;
@@ -165,7 +166,12 @@ public class SearchService {
                         .or().apply("username ILIKE {0}", "%" + q + "%"))
                 .last("limit " + limit);
         List<Map<String, Object>> rows = new ArrayList<>();
-        for (UserEntity u : userMapper.selectList(w)) {
+        List<UserEntity> users = userMapper.selectList(w);
+        if (users.isEmpty()) return rows;
+        Map<Long, Integer> solved = new java.util.HashMap<>();
+        statsMapper.publicSolves(users.stream().map(UserEntity::getId).toList(), java.time.OffsetDateTime.now())
+                .forEach(r -> solved.put(r.userId(), r.solved()));
+        for (UserEntity u : users) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", u.getId());
             m.put("realName", u.getRealName());
@@ -174,7 +180,7 @@ public class SearchService {
             m.put("className", u.getClassName() != null ? u.getClassName() : u.getDepartment());
             m.put("role", (u.getRoles() == null || u.getRoles().isEmpty() ? "user" : u.getRoles().get(0)).toLowerCase());
             m.put("rating", u.getRating());
-            m.put("solved", u.getSolved());
+            m.put("solved", solved.getOrDefault(u.getId(), 0));
             rows.add(m);
         }
         return rows;
@@ -190,7 +196,9 @@ public class SearchService {
                     x.eq(AnnouncementEntity::getScope, "system");
                     if (userId != null) {
                         x.or(a -> a.eq(AnnouncementEntity::getScope, "course")
-                                .exists("SELECT 1 FROM course_members cm WHERE cm.user_id={0} AND cm.course_id::text=announcements.target_id", userId));
+                                .exists("SELECT 1 FROM course_members cm JOIN courses c ON c.id=cm.course_id "
+                                        + "WHERE cm.user_id={0} AND cm.course_id::text=announcements.target_id "
+                                        + "AND (cm.role IN ('owner','teacher') OR (NOT c.hidden AND c.status <> 'draft'))", userId));
                         x.or(a -> a.eq(AnnouncementEntity::getScope, "contest")
                                 .exists("SELECT 1 FROM contest_registrations cr WHERE cr.user_id={0} AND cr.contest_id=announcements.target_id", userId));
                     }

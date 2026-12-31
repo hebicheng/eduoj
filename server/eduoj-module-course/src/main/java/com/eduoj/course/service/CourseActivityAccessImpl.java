@@ -48,7 +48,7 @@ public class CourseActivityAccessImpl implements CourseActivityAccess {
         Long courseId = assignment.getCourseId();
         boolean manager = isCourseManager(viewerId, courseId);
         CourseEntity course = courseMapper.selectById(courseId);
-        boolean member = manager || (course != null && !"archived".equals(course.getStatus())
+        boolean member = manager || (course != null && "published".equals(course.getStatus()) && !Boolean.TRUE.equals(course.getHidden())
                 && !Boolean.TRUE.equals(assignment.getHidden()) && !"draft".equals(assignment.getStatus())
                 && !"archived".equals(assignment.getStatus()) && isMember(viewerId, courseId));
         boolean graded = "graded".equals(assignment.getStatus());

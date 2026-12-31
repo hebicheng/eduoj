@@ -131,7 +131,8 @@ public class CourseProblemSolveContextHandler implements ProblemSolveContextHand
         // 未发布（draft）作业/考试：非管理视角直接拒绝读题面（题目 id 自增可枚举，保持与题单一致不可见）
         String statusForDraftCheck = assignment.getStatus() == null ? "draft" : assignment.getStatus();
         if (!isManager && ("draft".equals(statusForDraftCheck) || "archived".equals(statusForDraftCheck)
-                || Boolean.TRUE.equals(assignment.getHidden()) || "archived".equals(course.getStatus()))) {
+                || Boolean.TRUE.equals(assignment.getHidden()) || Boolean.TRUE.equals(course.getHidden())
+                || !"published".equals(course.getStatus()))) {
             throw ApiException.notFound("作业不存在");
         }
 

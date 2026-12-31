@@ -66,7 +66,9 @@ public class AnnouncementController {
                         .eq(AnnouncementEntity::getHidden, false)));
         // 我加入的课程公告（课程数字 id → 统一表字符串 target_id）
         List<Long> courseIds = courseMemberMapper.selectList(Wrappers.lambdaQuery(CourseMemberEntity.class)
-                        .eq(CourseMemberEntity::getUserId, userId))
+                        .eq(CourseMemberEntity::getUserId, userId)
+                        .exists("SELECT 1 FROM courses c WHERE c.id=course_members.course_id "
+                                + "AND (course_members.role IN ('owner','teacher') OR (NOT c.hidden AND c.status <> 'draft'))"))
                 .stream().map(CourseMemberEntity::getCourseId).distinct().toList();
         if (!courseIds.isEmpty()) {
             all.addAll(announcementMapper.selectList(new LambdaQueryWrapper<AnnouncementEntity>()

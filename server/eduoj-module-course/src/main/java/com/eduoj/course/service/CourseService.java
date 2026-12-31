@@ -111,9 +111,10 @@ public class CourseService {
             // 注意：manageIds 为空时不能生成 `IN ()`（MyBatis-Plus 会拼非法 SQL），需走纯 eq 分支
             List<Long> manageIds = myManageCourseIds(me);
             if (manageIds.isEmpty()) {
-                query.eq(CourseEntity::getHidden, false);
+                query.eq(CourseEntity::getHidden, false).ne(CourseEntity::getStatus, "draft");
             } else {
-                query.and(w -> w.ne(CourseEntity::getHidden, true).or().in(CourseEntity::getId, manageIds));
+                query.and(w -> w.nested(v -> v.eq(CourseEntity::getHidden, false).ne(CourseEntity::getStatus, "draft"))
+                        .or().in(CourseEntity::getId, manageIds));
             }
         }
         if (status != null && !status.isBlank() && !"all".equals(status.trim().toLowerCase())) {
@@ -153,9 +154,10 @@ public class CourseService {
             // 与 list 一致：隐藏课程仅对管理该课程的成员（owner/teacher）可见，学生视角一律过滤
             List<Long> manageIds = myManageCourseIds(me);
             if (manageIds.isEmpty()) {
-                query.eq(CourseEntity::getHidden, false);
+                query.eq(CourseEntity::getHidden, false).ne(CourseEntity::getStatus, "draft");
             } else {
-                query.and(w -> w.ne(CourseEntity::getHidden, true).or().in(CourseEntity::getId, manageIds));
+                query.and(w -> w.nested(v -> v.eq(CourseEntity::getHidden, false).ne(CourseEntity::getStatus, "draft"))
+                        .or().in(CourseEntity::getId, manageIds));
             }
         }
         List<CourseEntity> rows = courseMapper.selectList(query.select(CourseEntity::getId, CourseEntity::getStatus));
@@ -197,7 +199,13 @@ public class CourseService {
         }
         // 学生总数仅统计 role=student（教师/创建者不计入）；按 userId 去重，
         // 同一学生可加入同一教师的多门课程，不能重复计数（全站端同理去重）。
-        query.select("COUNT(DISTINCT user_id) AS cnt").eq("role", "student");
+        query.select("COUNT(DISTINCT user_id) AS cnt").eq("role", "student")
+                .exists("SELECT 1 FROM courses c WHERE c.id=course_members.course_id AND c.status <> 'archived'");
+        if (!"super".equals(manageScope)) {
+            query.exists("SELECT 1 FROM courses c WHERE c.id=course_members.course_id AND "
+                    + "((NOT c.hidden AND c.status='published') OR EXISTS (SELECT 1 FROM course_members m "
+                    + "WHERE m.course_id=c.id AND m.user_id={0} AND m.role IN ('owner','teacher')))", me.userId());
+        }
         List<Map<String, Object>> maps = memberMapper.selectMaps(query);
         if (maps.isEmpty()) return 0L;
         Object v = maps.get(0).get("cnt");
@@ -223,9 +231,10 @@ public class CourseService {
             // 隐藏课程仅对管理该课程的成员可见（学生搜索不到隐藏课）；manageIds 为空走纯 eq 分支避免 `IN ()`
             List<Long> manageIds = myManageCourseIds(me);
             if (manageIds.isEmpty()) {
-                query.eq(CourseEntity::getHidden, false);
+                query.eq(CourseEntity::getHidden, false).ne(CourseEntity::getStatus, "draft");
             } else {
-                query.and(w -> w.ne(CourseEntity::getHidden, true).or().in(CourseEntity::getId, manageIds));
+                query.and(w -> w.nested(v -> v.eq(CourseEntity::getHidden, false).ne(CourseEntity::getStatus, "draft"))
+                        .or().in(CourseEntity::getId, manageIds));
             }
         }
         String k = keyword.trim();

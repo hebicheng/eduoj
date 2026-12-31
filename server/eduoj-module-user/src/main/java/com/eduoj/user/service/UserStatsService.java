@@ -59,7 +59,7 @@ public class UserStatsService {
                 .longestStreak(longestStreak)
                 .contestCount(contestCount)
                 .rating(defaultZero(user.getRating()))
-                .rank(defaultZero(userStatsMapper.selectRankByRating(user.getRating())))
+                .rank(defaultZero(userStatsMapper.selectRankByRating(userId, user.getRating())))
                 .solvedByDiff(solvedByDiff)
                 .monthlySubmissions(monthlySubmissions)
                 .yearlySubmissions(yearSummary.totalSubmissions())
@@ -105,7 +105,7 @@ public class UserStatsService {
             switch (difficulty) {
                 case "easy" -> easy = count;
                 case "hard" -> hard = count;
-                default -> mid = count;
+                default -> mid += count;
             }
         }
         return UserStatsView.SolvedByDiff.builder()

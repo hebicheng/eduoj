@@ -322,6 +322,54 @@ class Reliability(unittest.TestCase):
         self.assertEqual(calls.count(("GET", "/api/auth/me")), 1)
         self.assert_no_reload()
 
+    def test_dashboard_merges_every_contest_page_with_course_todos(self):
+        from urllib.parse import parse_qs
+        p = self.p
+        def contests(r):
+            params = parse_qs(urlparse(r.request.url).query)
+            status = params["status"][0]
+            page = int(params["pageNo"][0])
+            item = {"id": str(page), "status": status, "title": "参赛任务" + str(page),
+                    "startAt": "2026-12-01T00:00:00Z", "endAt": "2027-01-01T00:00:00Z", "participants": 1}
+            r.fulfill(json={"data": {"items": [item] if status == "running" else [],
+                                     "pageNo": page, "pageSize": 1, "total": 2 if status == "running" else 0}})
+        p.route("**/api/contests?*", contests)
+        p.route("**/api/courses/my-todos", lambda r: r.fulfill(json={"data": [
+            {"id": "1", "courseId": "1", "courseName": "Python", "title": "第一周", "type": "homework",
+             "endsAt": "2020-01-01T00:00:00Z", "problemCount": 2}]}))
+        self.visit("/")
+        p.get_by_text("1 项作业/考试 · 2 场比赛", exact=True).wait_for()
+        self.assertEqual(p.locator(".task-row").count(), 3)
+        self.assertIn("可补交", p.locator(".task-row").first.inner_text())
+
+    def test_dashboard_partial_failure_does_not_claim_empty_todos(self):
+        p = self.p
+        p.route("**/api/courses/my-todos", lambda r: r.fulfill(status=503, json={
+            "error": {"code": "TEMP", "message": "课程暂不可用"}}))
+        self.visit("/")
+        p.get_by_text("课程待办加载失败", exact=True).wait_for()
+        self.assertEqual(p.get_by_text("暂无待办任务", exact=True).count(), 0)
+        self.assertEqual(p.get_by_text("个人统计加载失败", exact=True).count(), 1)
+
+    def test_course_overview_distinguishes_manager_and_student(self):
+        p = self.p
+        course = {"id": "481", "myRole": "owner", "status": "published", "memberCount": 0, "name": "Python"}
+        stats = {"homeworkCount": 1, "examCount": 1, "pendingCount": 0, "gradedCount": 1,
+                 "problemCount": 2, "classAvgScore": None, "assignmentScores": [], "mySolved": 0}
+        p.route("**/api/courses/481", lambda r: r.fulfill(json={"data": course}))
+        p.route("**/api/courses/481/stats", lambda r: r.fulfill(json={"data": stats}))
+        self.visit("/course/481")
+        card = p.locator(".hero-stats .stat").first
+        self.assertIn("已批改", card.inner_text())
+        self.assertEqual(card.locator(".num").inner_text(), "1")
+        self.assertNotIn("待完成", card.inner_text())
+        course["myRole"] = "student"
+        p.route("**/api/auth/me", lambda r: r.fulfill(json={"data": dict(user, role="user", roles=["user"])}))
+        self.visit("/course/481")
+        self.assertIn("课程待办", card.inner_text())
+        self.assertEqual(card.locator(".num").inner_text(), "0")
+        self.assertIn("共 2 次作业/考试", card.inner_text())
+
     def test_search_course_homework_and_problem_context(self):
         from urllib.parse import parse_qs
         p = self.p

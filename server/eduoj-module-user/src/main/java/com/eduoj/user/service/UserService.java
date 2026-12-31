@@ -16,7 +16,6 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -37,6 +36,7 @@ public class UserService {
     private static final Set<String> ALLOWED_ROLES = Set.of("USER", "TEACHER", "ADMIN", "SUPER");
 
     private final UserMapper userMapper;
+    private final com.eduoj.user.mapper.UserStatsMapper userStatsMapper;
     private final AuthService authService;
     private final PasswordEncoder passwordEncoder;
     private final TokenService tokenService;
@@ -93,7 +93,8 @@ public class UserService {
             roleCounts.put(r, ((Number) row.get("count")).longValue());
         }
 
-        LocalDateTime dayStart = LocalDate.now().atStartOfDay();
+        var zone = java.time.ZoneOffset.ofHours(8);
+        var dayStart = LocalDate.now(zone).atStartOfDay().atOffset(zone);
         UserListResult.HeaderStats stats = new UserListResult.HeaderStats(
                 defaultZero(userMapper.countRegisteredSince(dayStart)),
                 defaultZero(userMapper.countPending()));
@@ -163,7 +164,7 @@ public class UserService {
         if (payload.containsKey("department")) u.setDepartment(blankToNull(str(payload, "department")));
         if (payload.containsKey("avatarUrl")) u.setAvatarUrl(blankToNull(str(payload, "avatarUrl")));
         userMapper.updateById(u);
-        return UserView.from(u);
+        return view(u);
     }
 
     /** PATCH /api/users/me — 本人更新资料（realName/className/department/avatarUrl）。邮箱修改走邮件确认流程，不在此直接改 */
@@ -186,7 +187,7 @@ public class UserService {
             u.setAvatarUrl(avatar);
         }
         userMapper.updateById(u);
-        return UserView.from(u);
+        return view(u);
     }
 
     /** POST /api/users/{id}/disable — 禁用 / 启用（body: {disabled: boolean}） */
@@ -203,7 +204,7 @@ public class UserService {
         userMapper.updateById(u);
         // 禁用：作废该用户全部会话（含 refresh），禁用立即生效，防止其用 refresh 续期存活
         if (disabled) tokenService.revokeAllForUser(id);
-        return UserView.from(u);
+        return view(u);
     }
 
     /** POST /api/users/{id}/activate — 管理员激活账号：inactive（注册未激活）/ pending（待审核）→ active；active 幂等返回 */
@@ -211,14 +212,14 @@ public class UserService {
         requireCan(me, Capability.USER_DISABLE_ALL);
         UserEntity u = requireUserEntity(id);
         String status = u.getStatus();
-        if ("active".equals(status)) return UserView.from(u);
+        if ("active".equals(status)) return view(u);
         if (!"inactive".equals(status) && !"pending".equals(status)) {
             throw new ApiException(ErrorCode.CONFLICT, "仅可激活「未激活」或「待审核」状态的账号");
         }
         u.setStatus("active");
         u.setUpdatedAt(OffsetDateTime.now());
         userMapper.updateById(u);
-        return UserView.from(u);
+        return view(u);
     }
 
     /** POST /api/users/{id}/roles — 分配角色（body: {roles: [...]} 多角色，兼容旧 {role} 单值） */
@@ -233,7 +234,7 @@ public class UserService {
         userMapper.updateById(u);
         // 角色变更：作废该用户全部会话，强制重新登录（token 内 roles 为签发快照，只有新 token 携带新角色）
         tokenService.revokeAllForUser(id);
-        return UserView.from(u);
+        return view(u);
     }
 
     /** POST /api/users/{id}/reset-password — 重置为随机密码，明文仅返回一次 */
@@ -305,7 +306,7 @@ public class UserService {
         u.setSubmissions(0);
         u.setRegisteredAt(OffsetDateTime.now());
         userMapper.insert(u);
-        return UserView.from(u);
+        return view(u);
     }
 
     private static String normalizeRole(String role) {
@@ -352,6 +353,12 @@ public class UserService {
         return v == null ? 0L : v;
     }
 
+    /** users.solved/submissions 是历史字段，已不随判题回写。 */
+    public UserView view(UserEntity user) {
+        return UserView.from(user, userStatsMapper.countPublicSolvedProblems(user.getId()),
+                userStatsMapper.countFormalSubmissions(user.getId()));
+    }
+
     /** 用户公开资料（全局搜索/查看他人个人中心）：仅公开字段，不含邮箱/密码等隐私 */
     public Map<String, Object> publicProfile(Long id) {
         UserEntity u = userMapper.selectById(id);
@@ -365,13 +372,9 @@ public class UserService {
         m.put("className", u.getClassName() != null ? u.getClassName() : u.getDepartment());
         m.put("role", (u.getRoles() == null || u.getRoles().isEmpty() ? "user" : u.getRoles().get(0)).toLowerCase());
         m.put("rating", u.getRating());
-        m.put("solved", u.getSolved());
-        m.put("submissions", u.getSubmissions());
-        // 全校 Rating 排名（并列同分同名次，仅公开竞技数据）
-        long higher = userMapper.selectCount(new LambdaQueryWrapper<UserEntity>()
-                .eq(UserEntity::getStatus, "active")
-                .gt(UserEntity::getRating, u.getRating() == null ? 0 : u.getRating()));
-        m.put("rank", (int) (higher + 1));
+        m.put("solved", userStatsMapper.countPublicSolvedProblems(id));
+        m.put("submissions", userStatsMapper.countPublicSubmissions(id));
+        m.put("rank", userStatsMapper.selectRankByRating(id, u.getRating()));
         return m;
     }
 

@@ -96,7 +96,7 @@ public class PracticeService {
         boolean mineOwner = "mine".equals(owner);
         if (manageScope || mineOwner) {
             if (userId == null) throw ApiException.unauthorized();
-            query.eq(ContestEntity::getCreatorId, userId);
+            if (mineOwner || !canManageAll) query.eq(ContestEntity::getCreatorId, userId);
         } else if (!canManageAll) {
             if (userId == null) {
                 query.ne(ContestEntity::getVisibility, "private");
@@ -110,7 +110,7 @@ public class PracticeService {
             List<String> mineIds = practicedContextIds(userId);
             if (mineIds.isEmpty()) {
                 return new PracticePageResult(List.of(), 0L, safePage(pageNo), safeSize(pageSize),
-                        Map.of("all", 0L, "open", 0L, "waiting", 0L, "ended", 0L, "archived", 0L));
+                        Map.of("all", 0L, "open", 0L, "waiting", 0L, "ended", 0L, "notopen", 0L, "archived", 0L));
             }
             query.in(ContestEntity::getId, mineIds);
         }
@@ -122,11 +122,10 @@ public class PracticeService {
                     : favoriteService.favoritedIds(userId, "practice", allVisible);
             if (favIds.isEmpty()) {
                 return new PracticePageResult(List.of(), 0L, safePage(pageNo), safeSize(pageSize),
-                        Map.of("all", 0L, "open", 0L, "waiting", 0L, "ended", 0L, "archived", 0L));
+                        Map.of("all", 0L, "open", 0L, "waiting", 0L, "ended", 0L, "notopen", 0L, "archived", 0L));
             }
             query.in(ContestEntity::getId, favIds);
         }
-        applyStatusFilter(query, status);
         if (keyword != null && !keyword.isBlank()) {
             query.like(ContestEntity::getTitle, keyword.trim());
         }
@@ -142,6 +141,16 @@ public class PracticeService {
                 query.eq(ContestEntity::getDifficultyLevel, level);
             }
         }
+        OffsetDateTime now = OffsetDateTime.now();
+        Map<String, Long> counts = new LinkedHashMap<>();
+        for (String phase : List.of("open", "waiting", "ended", "archived")) {
+            var scoped = query.clone();
+            applyStatusFilter(scoped, phase, now);
+            counts.put(phase, contestMapper.selectCount(scoped));
+        }
+        counts.put("notopen", counts.get("waiting") + counts.get("ended"));
+        counts.put("all", counts.get("open") + counts.get("notopen"));
+        applyStatusFilter(query, status, now);
         Long total = contestMapper.selectCount(query);
         query.orderByDesc(ContestEntity::getPinned).orderByDesc(ContestEntity::getCreatedAt);
         int page = safePage(pageNo);
@@ -149,13 +158,11 @@ public class PracticeService {
         query.last("LIMIT " + size + " OFFSET " + ((long) (page - 1) * size));
         List<ContestEntity> entities = contestMapper.selectList(query);
         List<PracticeListItemView> items = toListItems(entities, userId, canManageAll);
-        Map<String, Long> counts = counts(canManageAll, userId, manageScope || mineOwner);
         return new PracticePageResult(items, total, page, size, counts);
     }
 
-    private void applyStatusFilter(LambdaQueryWrapper<ContestEntity> query, String status) {
+    private void applyStatusFilter(LambdaQueryWrapper<ContestEntity> query, String status, OffsetDateTime now) {
         String st = status == null ? "all" : status.trim().toLowerCase(Locale.ROOT);
-        OffsetDateTime now = OffsetDateTime.now();
         switch (st) {
             case "archived" -> query.eq(ContestEntity::getLifecycleStatus, "archived");
             case "waiting" -> query.ne(ContestEntity::getLifecycleStatus, "archived")
@@ -171,43 +178,6 @@ public class PracticeService {
                     .and(w -> w.isNull(ContestEntity::getEndAt).or().gt(ContestEntity::getEndAt, now));
             default -> query.ne(ContestEntity::getLifecycleStatus, "archived");
         }
-    }
-
-    private Map<String, Long> counts(boolean canManageAll, Long userId, boolean mineOnly) {
-        OffsetDateTime now = OffsetDateTime.now();
-        LambdaQueryWrapper<ContestEntity> archived = scopedBase(canManageAll, userId, mineOnly)
-                .eq(ContestEntity::getLifecycleStatus, "archived");
-        LambdaQueryWrapper<ContestEntity> nonArchived = scopedBase(canManageAll, userId, mineOnly)
-                .ne(ContestEntity::getLifecycleStatus, "archived");
-        LambdaQueryWrapper<ContestEntity> open = scopedBase(canManageAll, userId, mineOnly)
-                .ne(ContestEntity::getLifecycleStatus, "archived")
-                .and(w -> w.isNull(ContestEntity::getStartAt).or().le(ContestEntity::getStartAt, now))
-                .and(w -> w.isNull(ContestEntity::getEndAt).or().gt(ContestEntity::getEndAt, now));
-        // 未开放 = 当前不在开放窗口内（waiting ∪ ended），与 applyStatusFilter('notopen') 同口径
-        LambdaQueryWrapper<ContestEntity> notOpen = scopedBase(canManageAll, userId, mineOnly)
-                .ne(ContestEntity::getLifecycleStatus, "archived")
-                .and(w -> w.isNotNull(ContestEntity::getStartAt).gt(ContestEntity::getStartAt, now)
-                        .or().isNotNull(ContestEntity::getEndAt).le(ContestEntity::getEndAt, now));
-        long all = contestMapper.selectCount(nonArchived);
-        long openCount = contestMapper.selectCount(open);
-        long notOpenCount = contestMapper.selectCount(notOpen);
-        long archivedCount = contestMapper.selectCount(archived);
-        Map<String, Long> out = new LinkedHashMap<>();
-        out.put("all", all);
-        out.put("open", openCount);
-        out.put("waiting", notOpenCount); // 管理端未开放 tab 计数（waiting∪ended）
-        out.put("ended", notOpenCount);   // 兼容字段：前端第三 tab 使用
-        out.put("archived", archivedCount);
-        return out;
-    }
-
-    /** 我的/超管范围 base（docs/23 §7）：mineOnly 时限定 creatorId=当前用户，KPI 与列表同口径。 */
-    private LambdaQueryWrapper<ContestEntity> scopedBase(boolean canManageAll, Long userId, boolean mineOnly) {
-        LambdaQueryWrapper<ContestEntity> base = visibleBase(canManageAll, userId);
-        if (mineOnly) {
-            base.eq(ContestEntity::getCreatorId, userId);
-        }
-        return base;
     }
 
     /** 可见性 base（docs/23 §3.1）：origin=practice + 按可见性过滤；不含状态条件。 */
@@ -227,9 +197,8 @@ public class PracticeService {
     private List<PracticeListItemView> toListItems(List<ContestEntity> entities, Long userId, boolean canManageAll) {
         if (entities.isEmpty()) return List.of();
         List<String> ids = entities.stream().map(ContestEntity::getId).toList();
-        Map<String, Integer> problemCounts = countProblemsByContext(ids);
-        Set<String> favorited = userId == null ? Set.of() : favoriteService.favoritedIds(userId, "practice", problemCounts.keySet());
-        Map<String, int[]> progress = progressForUser(userId, ids, problemCounts);
+        Set<String> favorited = userId == null ? Set.of() : favoriteService.favoritedIds(userId, "practice", ids);
+        Map<String, int[]> progress = progressForUser(userId, entities, canManageAll);
         Map<String, Integer> participants = countParticipantsByContexts(ids);
         // 当前用户已参加的练习集合（official 报名；游客不查）
         Set<String> joinedIds = userId == null ? Set.of()
@@ -255,7 +224,7 @@ public class PracticeService {
                     .startAt(toIso(e.getStartAt()))
                     .endAt(toIso(e.getEndAt()))
                     .participants(participants.getOrDefault(e.getId(), 0))
-                    .problemCount(problemCounts.getOrDefault(e.getId(), 0))
+                    .problemCount(p[1])
                     .favorited(favorited.contains(e.getId()))
                     .solved(p[0])
                     .total(p[1])
@@ -289,15 +258,6 @@ public class PracticeService {
         return u.getUsername();
     }
 
-    private Map<String, Integer> countProblemsByContext(List<String> contextIds) {
-        if (contextIds.isEmpty()) return Map.of();
-        return contextProblemMapper.selectList(Wrappers.lambdaQuery(ContextProblemEntity.class)
-                        .eq(ContextProblemEntity::getContextType, ORIGIN)
-                        .in(ContextProblemEntity::getContextId, contextIds))
-                .stream().filter(r -> r.getContextId() != null)
-                .collect(Collectors.groupingBy(ContextProblemEntity::getContextId, Collectors.summingInt(r -> 1)));
-    }
-
     // ── 详情 ──
 
     public PracticeView get(Long userId, boolean canManageAll, String id) {
@@ -305,19 +265,14 @@ public class PracticeService {
         boolean isManager = ContestAccess.isManager(userId, canManageAll, practice);
         boolean canView = isManager || !"private".equals(practice.getVisibility());
         if (!canView) throw ApiException.notFound("练习不存在");
-        long problemCountLong = contextProblemMapper.selectCount(Wrappers.lambdaQuery(ContextProblemEntity.class)
-                .eq(ContextProblemEntity::getContextType, ORIGIN)
-                .eq(ContextProblemEntity::getContextId, id));
-        int problemCount = (int) problemCountLong;
-        List<PracticeProblemItemView> problems = isManager || !"waiting".equals(deriveStatus(practice))
-                ? listProblems(userId, canManageAll, id)
-                : List.of();
-        int[] p = progressForUser(userId, List.of(id), Map.of(id, problemCount)).getOrDefault(id, new int[]{0, 0});
+        List<PracticeProblemItemView> problems = listProblems(userId, canManageAll, id);
+        int problemCount = problems.size();
+        int solved = (int) problems.stream().filter(p -> "accepted".equals(p.getMyStatus())).count();
         boolean favorited = userId != null && favoriteService.isFavorite(userId, "practice", id);
         boolean joined = userId != null && findRegistration(id, userId, false) != null;
         // 可提交口径与做题页门禁一致：管理员验题不受限；普通用户需已加入且练习开放中
         String status = deriveStatus(practice);
-        boolean canSubmit = isManager || (joined && !"waiting".equals(status) && !"ended".equals(status));
+        boolean canSubmit = !"archived".equals(status) && (isManager || (joined && "open".equals(status)));
         return PracticeView.builder()
                 .id(practice.getId())
                 .title(practice.getTitle())
@@ -347,8 +302,8 @@ public class PracticeService {
                         .canSubmit(canSubmit)
                         .canManage(isManager)
                         .build())
-                .solved(p[0])
-                .total(p[1])
+                .solved(solved)
+                .total(problemCount)
                 .createdAt(toIso(practice.getCreatedAt()))
                 .updatedAt(toIso(practice.getUpdatedAt()))
                 .build();
@@ -518,7 +473,8 @@ public class PracticeService {
         Set<Long> attemptedUsers = rows.stream().map(SubmissionEntity::getUserId).filter(Objects::nonNull).collect(Collectors.toSet());
         Set<Long> acceptedUsers = rows.stream().filter(PracticeService::accepted).map(SubmissionEntity::getUserId).filter(Objects::nonNull).collect(Collectors.toSet());
         boolean solved = mine.stream().anyMatch(PracticeService::accepted);
-        boolean partial = !solved && mine.stream().map(SubmissionEntity::getScore).filter(Objects::nonNull).anyMatch(s -> s > 0);
+        boolean partial = !solved && mine.stream().filter(s -> "finished".equals(s.getJudgeStatus()))
+                .map(SubmissionEntity::getScore).filter(Objects::nonNull).anyMatch(s -> s > 0);
         String solvedAt = mine.stream().filter(PracticeService::accepted)
                 .map(SubmissionEntity::getSubmittedAt).filter(Objects::nonNull)
                 .min(Comparator.naturalOrder()).map(Object::toString).orElse(null);
@@ -717,12 +673,13 @@ public class PracticeService {
         ContestEntity practice = mustPractice(id);
         boolean isManager = ContestAccess.isManager(userId, canManageAll, practice);
         if (!isManager && "private".equals(practice.getVisibility())) throw ApiException.notFound("练习不存在");
-        boolean show = isManager || configBoolDefault(practice, "showLeaderboard", false);
+        boolean show = isManager || (!"waiting".equals(deriveStatus(practice))
+                && configBoolDefault(practice, "showLeaderboard", false));
         if (!show) {
             return PracticeStandingView.builder().practiceId(id).rows(List.of()).problemStats(List.of()).build();
         }
         // 缓存命中：补当前用户 me 视角（缓存 rows 不含 me）后直接返回
-        PracticeStandingView cached = practiceProgressCache.getStanding(id);
+        PracticeStandingView cached = isManager ? null : practiceProgressCache.getStanding(id);
         if (cached != null) {
             List<PracticeStandingView.Row> cachedRows = cached.getRows() == null ? List.of() : cached.getRows();
             for (PracticeStandingView.Row r : cachedRows) {
@@ -731,8 +688,11 @@ public class PracticeService {
             cached.setMe(cachedRows.stream().filter(r -> r.isMe()).findFirst().orElse(null));
             return cached;
         }
-        List<ContextProblemEntity> refs = refsOf(id);
-        List<SubmissionEntity> subs = officialSubmissions(id);
+        List<ContextProblemEntity> refs = refsOf(id).stream()
+                .filter(r -> isManager || Boolean.TRUE.equals(r.getReleased())).toList();
+        Set<Integer> ids = refs.stream().map(ContextProblemEntity::getProblemId).collect(Collectors.toSet());
+        List<SubmissionEntity> subs = officialSubmissions(id).stream()
+                .filter(row -> ids.contains(row.getProblemId())).toList();
         Map<Long, List<SubmissionEntity>> byUser = subs.stream()
                 .filter(s -> s.getUserId() != null)
                 .collect(Collectors.groupingBy(SubmissionEntity::getUserId));
@@ -743,10 +703,9 @@ public class PracticeService {
             Set<Integer> accepted = new HashSet<>();
             Set<Integer> attempted = new HashSet<>();
             OffsetDateTime last = null;
-            for (SubmissionEntity s : e.getValue()) {
+            for (SubmissionEntity s : e.getValue().stream().sorted(Comparator.comparing(SubmissionEntity::getSubmittedAt)).toList()) {
                 if (s.getProblemId() != null) attempted.add(s.getProblemId());
-                if (accepted(s)) {
-                    accepted.add(s.getProblemId());
+                if (accepted(s) && accepted.add(s.getProblemId())) {
                     if (s.getSubmittedAt() != null && (last == null || s.getSubmittedAt().isAfter(last))) last = s.getSubmittedAt();
                 }
             }
@@ -802,7 +761,7 @@ public class PracticeService {
         }).toList();
         PracticeStandingView.Row me = rows.stream().filter(r -> r.isMe()).findFirst().orElse(null);
         PracticeStandingView view = PracticeStandingView.builder().practiceId(id).labels(labels).rows(rows).problemStats(stats).me(me).build();
-        practiceProgressCache.putStanding(id, view); // put 时缓存类清 me
+        if (!isManager) practiceProgressCache.putStanding(id, view); // put 时缓存类清 me
         return view;
     }
 
@@ -821,13 +780,16 @@ public class PracticeService {
         if ("admin_test".equals(runKind) && !isManager) {
             throw ApiException.forbidden("仅练习管理员可查看验题提交");
         }
-        boolean show = isManager || configBoolDefault(practice, "showSubmissions", true);
+        boolean show = isManager || (!"waiting".equals(deriveStatus(practice))
+                && configBoolDefault(practice, "showSubmissions", true));
         if (!show) return Map.of("items", List.of(), "total", 0L, "pageNo", Math.max(1, pageNo), "pageSize", Math.max(1, Math.min(100, pageSize)));
         LambdaQueryWrapper<SubmissionEntity> query = Wrappers.lambdaQuery(SubmissionEntity.class)
                 .eq(SubmissionEntity::getContextType, ORIGIN)
                 .eq(SubmissionEntity::getContextId, id)
                 .eq(SubmissionEntity::getContestRunKind, runKind);
         if ("official".equals(runKind)) query.eq(SubmissionEntity::getContestScoreEligible, true);
+        if (!isManager) query.exists("SELECT 1 FROM context_problems p WHERE p.context_type='practice' "
+                + "AND p.context_id = submissions.context_id AND p.problem_id = submissions.problem_id AND p.released");
         if (verdict != null && !verdict.isBlank()) query.eq(SubmissionEntity::getVerdict, verdict);
         if (problemId != null) query.eq(SubmissionEntity::getProblemId, problemId);
         int safePageNo = Math.max(1, pageNo);
@@ -892,9 +854,10 @@ public class PracticeService {
     private List<SubmissionEntity> officialSubmissions(String id) {
         // 榜单/进度聚合只用状态与时间字段，投影排除 code/testcase_results 大字段
         return submissionMapper.selectList(Wrappers.lambdaQuery(SubmissionEntity.class)
-.select(SubmissionEntity::getId, SubmissionEntity::getUserId, SubmissionEntity::getProblemId,
-                SubmissionEntity::getContestRunKind, SubmissionEntity::getRejudgeRunKind,
-                SubmissionEntity::getVerdict, SubmissionEntity::getScore, SubmissionEntity::getSubmittedAt)
+                .select(SubmissionEntity::getId, SubmissionEntity::getUserId, SubmissionEntity::getProblemId,
+                        SubmissionEntity::getContestRunKind, SubmissionEntity::getRejudgeRunKind,
+                        SubmissionEntity::getJudgeStatus, SubmissionEntity::getVerdict,
+                        SubmissionEntity::getScore, SubmissionEntity::getSubmittedAt)
                 .eq(SubmissionEntity::getContextType, ORIGIN)
                 .eq(SubmissionEntity::getContextId, id)
                 .eq(SubmissionEntity::getContestRunKind, "official")
@@ -911,79 +874,41 @@ public class PracticeService {
                 .eq(SubmissionEntity::getContestRunKind, "admin_test"));
     }
 
-    /** [solved, total] 按练习 id 归集（列表批量；total 用预计算题目数，避免 N+1）。
-     *  管理员（练习创建者）把自己的 admin_test 验题提交一并计入本人进度，使其能看到自己验题的进度；
-     *  普通用户仅统计 official 提交。
-     *  走 Redis 缓存（按 userId 全量，TTL 30 天 + 判题终态主动失效 solved）；命中缓存时 solved 取缓存、
-     *  total 每次实时取 totalByContext，保证题单增删后 total 立即刷新。未覆盖的练习现算并合并写回。 */
-    private Map<String, int[]> progressForUser(Long userId, List<String> contextIds, Map<String, Integer> totalByContext) {
+    /** 题单随时可能撤题或换题。每页一次读取可见题号，一次批量查询当前用户已通过的题。 */
+    private Map<String, int[]> progressForUser(Long userId, List<ContestEntity> practices, boolean canManageAll) {
+        Map<String, Set<Integer>> visible = new HashMap<>();
+        Set<String> managed = new HashSet<>();
+        for (ContestEntity practice : practices) {
+            if (ContestAccess.isManager(userId, canManageAll, practice)) managed.add(practice.getId());
+            else if ("waiting".equals(deriveStatus(practice))) continue;
+            visible.put(practice.getId(), new HashSet<>());
+        }
+        if (visible.isEmpty()) return Map.of();
+        for (var ref : contextProblemMapper.selectList(Wrappers.lambdaQuery(ContextProblemEntity.class)
+                .select(ContextProblemEntity::getContextId, ContextProblemEntity::getProblemId, ContextProblemEntity::getReleased)
+                .eq(ContextProblemEntity::getContextType, ORIGIN).in(ContextProblemEntity::getContextId, visible.keySet()))) {
+            if (managed.contains(ref.getContextId()) || Boolean.TRUE.equals(ref.getReleased())) {
+                visible.get(ref.getContextId()).add(ref.getProblemId());
+            }
+        }
         Map<String, int[]> out = new HashMap<>();
-        if (userId == null || contextIds.isEmpty()) return out;
-        Map<String, int[]> cached = practiceProgressCache.getProgress(userId);
-        List<String> missing = contextIds.stream()
-                .filter(id -> cached == null || !cached.containsKey(id))
-                .toList();
-        if (missing.isEmpty()) {
-            // 缓存命中：solved 用缓存（判题终态主动失效保证即时），total 每次实时取，题单增删后立即正确
-            for (String id : contextIds) {
-                int[] v = cached.get(id);
-                out.put(id, new int[]{v[0], totalByContext.getOrDefault(id, v[1])});
-            }
-            return out;
+        visible.forEach((id, ids) -> out.put(id, new int[]{0, ids.size()}));
+        if (userId == null) return out;
+        var solved = submissionMapper.selectList(Wrappers.lambdaQuery(SubmissionEntity.class)
+                .select(SubmissionEntity::getContextId, SubmissionEntity::getProblemId)
+                .eq(SubmissionEntity::getContextType, ORIGIN).in(SubmissionEntity::getContextId, visible.keySet())
+                .eq(SubmissionEntity::getUserId, userId).eq(SubmissionEntity::getVerdict, "AC")
+                .eq(SubmissionEntity::getJudgeStatus, "finished")
+                .and(q -> {
+                    q.nested(w -> w.eq(SubmissionEntity::getContestRunKind, "official")
+                            .eq(SubmissionEntity::getContestScoreEligible, true)
+                            .and(v -> v.eq(SubmissionEntity::getRejudgeRunKind, "submit").or().isNull(SubmissionEntity::getRejudgeRunKind)));
+                    if (!managed.isEmpty()) q.or(w -> w.eq(SubmissionEntity::getContestRunKind, "admin_test")
+                            .in(SubmissionEntity::getContextId, managed));
+                }).groupBy(SubmissionEntity::getContextId, SubmissionEntity::getProblemId));
+        for (var row : solved) {
+            if (visible.get(row.getContextId()).contains(row.getProblemId())) out.get(row.getContextId())[0]++;
         }
-        // 缓存未覆盖的练习现算：先填 {0, total}，保证未提交练习 total 也是真实题数
-        for (String id : missing) {
-            out.put(id, new int[]{0, totalByContext.getOrDefault(id, 0)});
-        }
-        List<SubmissionEntity> subs = submissionMapper.selectList(Wrappers.lambdaQuery(SubmissionEntity.class)
-                .eq(SubmissionEntity::getContextType, ORIGIN)
-                .in(SubmissionEntity::getContextId, missing)
-                .eq(SubmissionEntity::getUserId, userId)
-                .eq(SubmissionEntity::getContestRunKind, "official")
-                .eq(SubmissionEntity::getContestScoreEligible, true));
-        // 管理员自己创建的练习：验题提交（admin_test）也算入本人进度
-        List<String> ownedIds = contestMapper.selectList(Wrappers.lambdaQuery(ContestEntity.class)
-                        .select(ContestEntity::getId)
-                        .in(ContestEntity::getId, missing)
-                        .eq(ContestEntity::getCreatorId, userId))
-                .stream().map(ContestEntity::getId).toList();
-        if (!ownedIds.isEmpty()) {
-            List<SubmissionEntity> ownTests = submissionMapper.selectList(Wrappers.lambdaQuery(SubmissionEntity.class)
-                    .eq(SubmissionEntity::getContextType, ORIGIN)
-                    .in(SubmissionEntity::getContextId, ownedIds)
-                    .eq(SubmissionEntity::getUserId, userId)
-                    .eq(SubmissionEntity::getContestRunKind, "admin_test"));
-            List<SubmissionEntity> merged = new ArrayList<>(subs);
-            merged.addAll(ownTests);
-            subs = merged;
-        }
-        Map<String, Map<Integer, SubmissionEntity>> bestByContextProblem = new HashMap<>();
-        for (SubmissionEntity s : subs) {
-            if (s.getContextId() == null || s.getProblemId() == null) continue;
-            bestByContextProblem.computeIfAbsent(s.getContextId(), k -> new HashMap<>())
-                    .merge(s.getProblemId(), s, (a, b) -> accepted(a) ? a : b);
-        }
-        for (Map.Entry<String, Map<Integer, SubmissionEntity>> e : bestByContextProblem.entrySet()) {
-            int solved = 0;
-            for (SubmissionEntity s : e.getValue().values()) {
-                if (accepted(s)) solved++;
-            }
-            int total = totalByContext.getOrDefault(e.getKey(), 0);
-            out.put(e.getKey(), new int[]{solved, total});
-        }
-        // 合并缓存中已覆盖的（contextIds 命中部分）；total 同样实时覆盖
-        if (cached != null) {
-            for (String id : contextIds) {
-                if (cached.containsKey(id)) {
-                    int[] v = cached.get(id);
-                    out.putIfAbsent(id, new int[]{v[0], totalByContext.getOrDefault(id, v[1])});
-                }
-            }
-        }
-        // 全量合并写回（保留该用户其他练习的进度）
-        Map<String, int[]> mergedCache = cached == null ? new HashMap<>() : new HashMap<>(cached);
-        mergedCache.putAll(out);
-        practiceProgressCache.putProgress(userId, mergedCache);
         return out;
     }
 
@@ -1020,7 +945,7 @@ public class PracticeService {
     }
 
     private static boolean accepted(SubmissionEntity s) {
-        return "AC".equals(s.getVerdict()) || (s.getScore() != null && s.getScore() >= 100);
+        return "finished".equals(s.getJudgeStatus()) && "AC".equals(s.getVerdict());
     }
 
     private static boolean hasPassword(ContestEntity e) {

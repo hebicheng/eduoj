@@ -26,7 +26,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -88,6 +87,12 @@ public class AssignmentService {
                 .eq(CourseMemberEntity::getCourseId, courseId)
                 .eq(CourseMemberEntity::getUserId, me.userId()));
         if (m == null) throw new ApiException(ErrorCode.NOT_FOUND, "课程不存在");
+        if ("student".equals(m.getRole())) {
+            CourseEntity course = requireCourse(courseId);
+            if (Boolean.TRUE.equals(course.getHidden()) || "draft".equals(course.getStatus())) {
+                throw ApiException.notFound("课程不存在");
+            }
+        }
     }
 
     /** 成员或 manage.all（超管看全站课程统计） */
@@ -182,14 +187,15 @@ public class AssignmentService {
     }
 
     private AssignmentView toView(AssignmentEntity a, long operatorId) {
+        return toView(a, operatorId, true);
+    }
+
+    private AssignmentView toView(AssignmentEntity a, long operatorId, boolean manager) {
         long problemCount = 0;
         Map<String, Object> freeze = Map.of();
         if (a.getActivityId() != null) {
-            try {
-                problemCount = activityEngine.listProblems(operatorId, a.getActivityId()).size();
-            } catch (Exception ignored) {
-                // 活动未就绪时题数为 0
-            }
+            problemCount = activityEngine.listProblems(operatorId, a.getActivityId()).stream()
+                    .filter(p -> manager || Boolean.TRUE.equals(p.released())).count();
             try {
                 freeze = freezeOf(activityEngine.competitiveConfig(operatorId, a.getActivityId()));
             } catch (Exception ignored) {
@@ -240,7 +246,7 @@ public class AssignmentService {
                 .orderByDesc(AssignmentEntity::getCreatedAt));
         return rows.stream()
                 .filter(a -> manager || studentVisible(a))
-                .map(a -> toView(a, me.userId())).toList();
+                .map(a -> toView(a, me.userId(), manager)).toList();
     }
 
     /** 课程作业/考试列表（服务端分页，管理端课程编辑页用）。type=all|homework|exam；
@@ -267,7 +273,7 @@ public class AssignmentService {
         int size = pageSize == null || pageSize < 1 ? 20 : Math.min(pageSize, 200);
         query.last("LIMIT " + size + " OFFSET " + Math.max(0, (page - 1) * size));
         List<AssignmentView> items = assignmentMapper.selectList(query).stream()
-                .map(a -> toView(a, me.userId())).toList();
+                .map(a -> toView(a, me.userId(), manager)).toList();
         long totalCount = total == null ? 0L : total;
         Map<String, Long> counts = new HashMap<>();
         counts.put("all", all == null ? 0L : all);
@@ -299,7 +305,7 @@ public class AssignmentService {
                 || "archived".equals(course.getStatus()))) {
             throw new ApiException(ErrorCode.NOT_FOUND, "作业不存在");
         }
-        return toView(a, me.userId());
+        return toView(a, me.userId(), manager);
     }
 
     // ── 写操作 ──
@@ -616,6 +622,20 @@ public class AssignmentService {
      * 得分数据复用比赛引擎榜单（StandingView），不重复维护成绩表。
      */
     public CourseStatsView courseStats(AuthPrincipal me, Long courseId) {
+        return courseStatsBatch(me, List.of(courseId)).get(String.valueOf(courseId));
+    }
+
+    public Map<String, CourseStatsView> courseStatsBatch(AuthPrincipal me, List<Long> ids) {
+        Map<Long, Long> counts = personalPending(me).stream()
+                .collect(Collectors.groupingBy(AssignmentEntity::getCourseId, Collectors.counting()));
+        Map<String, CourseStatsView> views = new LinkedHashMap<>();
+        for (Long id : new java.util.LinkedHashSet<>(ids)) {
+            views.put(String.valueOf(id), courseStats(me, id, counts.getOrDefault(id, 0L).intValue()));
+        }
+        return views;
+    }
+
+    private CourseStatsView courseStats(AuthPrincipal me, Long courseId, int pending) {
         requireCourse(courseId);
         requireMemberOrManager(me, courseId);
         boolean manager = isCourseManager(me, courseId);
@@ -626,7 +646,7 @@ public class AssignmentService {
             List<Long> students = courseStudentIds(courseId);
             memberCount = students.size();
             // 班级均分按在班学生的累计分计算。未交计零，缺少整场榜单时不展示不完整的均分。
-            int activities = agg.pending() + agg.closed() + agg.graded();
+            int activities = agg.published() + agg.closed() + agg.graded();
             if (!students.isEmpty() && activities > 0 && agg.scoreList().size() == activities) {
                 classAvg = (int) Math.round(students.stream()
                         .mapToInt(uid -> agg.studentTotals().getOrDefault(uid.toString(), 0))
@@ -643,82 +663,61 @@ public class AssignmentService {
         if (!percents.isEmpty()) {
             myScore = (int) Math.round(percents.stream().mapToDouble(Double::doubleValue).average().orElse(0));
         }
-        return new CourseStatsView(agg.homework(), agg.exam(), agg.pending(), agg.closed(), agg.graded(),
-                agg.problemIds().size(), myScore, agg.mySolved(), classAvg, memberCount, agg.scoreList());
+        return new CourseStatsView(agg.homework(), agg.exam(), pending, agg.closed(), agg.graded(),
+                agg.problemIds().size(), manager ? null : myScore, agg.solvedIds().size(), classAvg, memberCount, agg.scoreList());
     }
 
-    /**
-     * 我的课程聚合统计（学生端「我的课程」主页 KPI）：对当前用户所有成员课程做聚合。
-     * 与单课 courseStats 同一口径（docs/16）：
-     * - homework/exam 只计非草稿（学生视角草稿不可见，修掉草稿计入考试数的问题）
-     * - pending=已发布(进行中)的作业/考试项数
-     * - problemCount=各课程可见题单去重总数（跨课程可能共用题）
-     * - solvedCount=我的已解决题数（跨课程去重）
-     * 单课维度指标（myScore/classAvg/memberCount）不做跨课程相加，不进聚合。
-     */
+    private List<AssignmentEntity> personalPending(AuthPrincipal me) {
+        if (me == null) throw ApiException.unauthorized();
+        // 超管以验题身份进入课程，不能产生学生待办。
+        return me.can(Capability.COURSE_MANAGE_ALL) ? List.of()
+                : assignmentMapper.pendingForStudent(me.userId(), OffsetDateTime.now());
+    }
+
+    /** 与默认“我的课程”列表同范围，个人成绩和待办只计学生身份。 */
     public MyCourseStatsView myCourseStats(AuthPrincipal me) {
         if (me == null) throw ApiException.unauthorized();
-        List<Long> memberCourseIds = memberMapper.selectList(Wrappers.lambdaQuery(CourseMemberEntity.class)
+        Map<Long, String> roles = memberMapper.selectList(Wrappers.lambdaQuery(CourseMemberEntity.class)
                         .eq(CourseMemberEntity::getUserId, me.userId()))
-                .stream().map(CourseMemberEntity::getCourseId).distinct().toList();
-        // 隐藏课程学生端不可见 → 不计入聚合（courseCount 与作业/考试/题目数保持一致口径）
-        List<Long> courseIds = memberCourseIds.isEmpty() ? List.of()
+                .stream().collect(Collectors.toMap(CourseMemberEntity::getCourseId, CourseMemberEntity::getRole));
+        List<CourseEntity> courses = roles.isEmpty() ? List.of()
                 : courseMapper.selectList(Wrappers.lambdaQuery(CourseEntity.class)
-                        .in(CourseEntity::getId, memberCourseIds)
-                        .eq(CourseEntity::getHidden, false))
-                .stream().map(CourseEntity::getId).toList();
-        int homework = 0, exam = 0, pending = 0, solved = 0;
+                        .in(CourseEntity::getId, roles.keySet()).ne(CourseEntity::getStatus, "archived"))
+                .stream().filter(c -> !"student".equals(roles.get(c.getId()))
+                        || (!Boolean.TRUE.equals(c.getHidden()) && "published".equals(c.getStatus()))).toList();
+        int homework = 0, exam = 0;
+        Set<String> solved = new HashSet<>();
         List<Double> scorePercents = new ArrayList<>();
         Set<String> problemIds = new HashSet<>();
-        for (Long courseId : courseIds) {
-            CourseAggregate agg = computeCourseStats(me, courseId, false);
+        for (CourseEntity course : courses) {
+            boolean manager = me.can(Capability.COURSE_MANAGE_ALL) || !"student".equals(roles.get(course.getId()));
+            CourseAggregate agg = computeCourseStats(me, course.getId(), manager);
             homework += agg.homework();
             exam += agg.exam();
-            pending += agg.pending();
-            solved += agg.mySolved();
             problemIds.addAll(agg.problemIds());
-            scorePercents.addAll(collectExamScorePercents(agg.scoreList(), agg.assignmentFullScores()));
+            if (!manager) {
+                solved.addAll(agg.solvedIds());
+                scorePercents.addAll(collectExamScorePercents(agg.scoreList(), agg.assignmentFullScores()));
+            }
         }
         Integer avgScore = scorePercents.isEmpty() ? null
                 : (int) Math.round(scorePercents.stream().mapToDouble(Double::doubleValue).average().orElse(0));
-        return new MyCourseStatsView(courseIds.size(), pending, homework, exam, problemIds.size(), solved, avgScore);
+        return new MyCourseStatsView(courses.size(), personalPending(me).size(), homework, exam,
+                problemIds.size(), solved.size(), avgScore);
     }
 
-    /**
-     * 我的待办作业/考试（工作台待办卡片）：我加入课程的 published 且未截止
-     * （已截止仅 allowLate 可补交时保留），按截止时间升序。替代前端 1+N 拉取后自行过滤。
-     */
     public List<TodoView> myTodos(AuthPrincipal me) {
-        if (me == null) throw ApiException.unauthorized();
-        List<Long> memberCourseIds = memberMapper.selectList(Wrappers.lambdaQuery(CourseMemberEntity.class)
-                        .eq(CourseMemberEntity::getUserId, me.userId()))
-                .stream().map(CourseMemberEntity::getCourseId).distinct().toList();
-        List<Long> courseIds = memberCourseIds.isEmpty() ? List.of()
-                : courseMapper.selectList(Wrappers.lambdaQuery(CourseEntity.class)
-                        .in(CourseEntity::getId, memberCourseIds)
-                        .eq(CourseEntity::getHidden, false))
-                .stream().map(CourseEntity::getId).toList();
-        if (courseIds.isEmpty()) return List.of();
-        Map<Long, String> courseNameById = courseMapper.selectList(Wrappers.lambdaQuery(CourseEntity.class)
-                        .in(CourseEntity::getId, courseIds))
-                .stream().collect(Collectors.toMap(CourseEntity::getId,
-                        c -> c.getName() == null ? "" : c.getName(), (a, b) -> a));
-        OffsetDateTime now = OffsetDateTime.now();
-        List<TodoView> todos = new ArrayList<>();
-        List<AssignmentEntity> assignments = assignmentMapper.selectList(Wrappers.lambdaQuery(AssignmentEntity.class)
-                .in(AssignmentEntity::getCourseId, courseIds));
-        for (AssignmentEntity a : assignments) {
-            if (!"published".equals(a.getStatus())) continue;
-            boolean ended = a.getEndsAt() != null && !now.isBefore(a.getEndsAt());
-            if (ended && !Boolean.TRUE.equals(a.getAllowLate())) continue;
-            int problemCount = a.getActivityId() == null ? 0
-                    : activityEngine.listProblems(me.userId(), a.getActivityId()).size();
-            todos.add(new TodoView(String.valueOf(a.getId()), String.valueOf(a.getCourseId()),
-                    courseNameById.getOrDefault(a.getCourseId(), ""),
-                    a.getTitle(), a.getType(), a.getStartsAt(), a.getEndsAt(), problemCount));
-        }
-        todos.sort(Comparator.comparing(TodoView::sortAt, Comparator.nullsLast(Comparator.naturalOrder())));
-        return todos;
+        List<AssignmentEntity> assignments = personalPending(me);
+        if (assignments.isEmpty()) return List.of();
+        Set<Long> courseIds = assignments.stream().map(AssignmentEntity::getCourseId).collect(Collectors.toSet());
+        Map<Long, String> names = courseMapper.selectBatchIds(courseIds).stream()
+                .collect(Collectors.toMap(CourseEntity::getId, CourseEntity::getName));
+        Map<String, Integer> counts = assignmentMapper.releasedCounts(assignments.stream()
+                        .map(AssignmentEntity::getActivityId).distinct().toList()).stream()
+                .collect(Collectors.toMap(AssignmentMapper.ReleasedCount::activityId, AssignmentMapper.ReleasedCount::total));
+        return assignments.stream().map(a -> new TodoView(String.valueOf(a.getId()), String.valueOf(a.getCourseId()),
+                names.get(a.getCourseId()), a.getTitle(), a.getType(), a.getStartsAt(), a.getEndsAt(),
+                counts.getOrDefault(a.getActivityId(), 0))).toList();
     }
 
     /** 待办作业/考试视图（工作台卡片展示字段；id/courseId 统一字符串，对齐全站 id 风格） */
@@ -746,8 +745,8 @@ public class AssignmentService {
 
     /** 单课统计聚合中间结果（courseStats / myCourseStats 共用） */
     private record CourseAggregate(
-            int homework, int exam, int pending, int closed, int graded,
-            Set<String> problemIds, int myScore, int mySolved,
+            int homework, int exam, int published, int closed, int graded,
+            Set<String> problemIds, Set<String> solvedIds,
             Map<String, Integer> studentTotals, List<CourseStatsView.AssignmentScore> scoreList,
             Map<String, Integer> assignmentFullScores) {
     }
@@ -759,9 +758,9 @@ public class AssignmentService {
     private CourseAggregate computeCourseStats(AuthPrincipal me, Long courseId, boolean manager) {
         List<AssignmentEntity> rows = assignmentMapper.selectList(Wrappers.lambdaQuery(AssignmentEntity.class)
                 .eq(AssignmentEntity::getCourseId, courseId));
-        int homework = 0, exam = 0, pending = 0, closed = 0, graded = 0;
+        int homework = 0, exam = 0, published = 0, closed = 0, graded = 0;
         Set<String> problemIds = new HashSet<>();
-        int myScore = 0, mySolved = 0;
+        Set<String> solvedIds = new HashSet<>();
         Map<String, Integer> studentTotals = new java.util.HashMap<>();
         List<CourseStatsView.AssignmentScore> scoreList = new ArrayList<>();
         // 每 graded 作业的满分（题单分值求和；未配置分值的题按 100 兜底），供 avgScore 得分率计算
@@ -769,123 +768,63 @@ public class AssignmentService {
         String myUserId = String.valueOf(me.userId());
         for (AssignmentEntity a : rows) {
             String st = a.getStatus() == null ? "draft" : a.getStatus();
-            // 学生视角：隐藏作业完全不计入统计（草稿由 status 语义天然排除后续计数/题单/得分）
             if (!manager && !studentVisible(a)) continue;
-            boolean hiddenDraft = !manager && "draft".equals(st);
-            if (!hiddenDraft) {
-                if ("homework".equals(a.getType())) homework++;
-                else if ("exam".equals(a.getType())) exam++;
-            }
+            if ("homework".equals(a.getType())) homework++;
+            else if ("exam".equals(a.getType())) exam++;
             switch (st) {
-                case "published" -> pending++;
+                case "published" -> published++;
                 case "closed" -> closed++;
                 case "graded" -> graded++;
                 default -> { }
             }
             if (a.getActivityId() == null) continue;
-            // 题目总数应反映当前课程题单，而不应被“成绩是否发布”影响。
-            // 学生仍遵守 draft 不可见语义。
-            if (manager || !"draft".equals(st)) {
-                try {
-                    int full = 0;
-                    for (ActivityEngineFacade.ActivityProblemView p : activityEngine.listProblems(me.userId(), a.getActivityId())) {
-                        if (!manager && !Boolean.TRUE.equals(p.released())) continue;
-                        if (p.problemId() != null) problemIds.add(p.problemId());
-                        full += p.score() == null ? 100 : p.score();
-                    }
-                    if ("graded".equals(st)) assignmentFullScores.put(String.valueOf(a.getId()), full);
-                } catch (Exception ignored) {
-                    // 活动未就绪时跳过题数统计
-                }
-            }
-            // 成绩可见性（docs/16）：成绩单教师发布（graded）后学生才可见；管理端随时可见。
-            // 未发布/进行中的作业考试得分不计入学生视角的 myScore/scoreList/班级均分。
-            if ("draft".equals(st) || (!manager && !"graded".equals(st))) continue;
-            try {
-                StandingView sv = activityEngine.statistics(me.userId(), a.getActivityId());
-                int aScore = 0, aSolved = 0;
-                for (StandingView.StandingRowView r : sv.getRows()) {
-                    if (r.isVirtual()) continue;
-                    int rs = r.getTotalScore() == null ? 0 : r.getTotalScore();
-                    if (manager && r.getUserId() != null) {
-                        studentTotals.merge(r.getUserId(), rs, Integer::sum);
-                    }
-                    if (myUserId.equals(r.getUserId())) {
-                        aScore += rs;
-                        // 通过的题数：ACM 用 state=ac；OI 用 score>0（引擎 OI 模式不累加 solved，从 cell 统计）
-                        aSolved += countPassedCells(r.getCells());
-                    }
-                }
-                myScore += aScore;
-                mySolved += aSolved;
-                scoreList.add(new CourseStatsView.AssignmentScore(
-                        String.valueOf(a.getId()), a.getType(), aScore, aSolved));
-            } catch (Exception ignored) {
-                // 活动未就绪/未发布时跳过（题数/得分为 0 语义）
-            }
-        }
-        return new CourseAggregate(homework, exam, pending, closed, graded,
-                problemIds, myScore, mySolved, studentTotals, scoreList, assignmentFullScores);
-    }
-
-    /** 从榜单行 cells 统计「通过的题数」：ACM 判 state=ac，OI 判 score>0（引擎 OI 模式不累加 solved） */
-    private static int countPassedCells(Map<String, Object> cells) {
-        if (cells == null || cells.isEmpty()) return 0;
-        int passed = 0;
-        for (Object raw : cells.values()) {
-            if (!(raw instanceof Map<?, ?> m)) continue;
-            Object state = m.get("state");
-            if ("ac".equals(state)) {
-                passed++;
-                continue;
-            }
-            Object score = m.get("score");
-            if (score instanceof Number n && n.doubleValue() > 0) passed++;
-        }
-        return passed;
-    }
-
-    /**
-     * 课程能力排行：全站学生按「所有课程 graded 考试的加权得分率 ×100」降序（跨课程聚合，不区分具体课程）。
-     * 加权口径 = Σ(每场得分) / Σ(每场满分) ×100（按满分加权，大场权重大），与课程主页"课程均分"同源；
-     * 仅统计有成绩记录的学生（未参加任何已发布成绩考试的不上榜）。
-     */
-    public List<CourseRankRow> courseAbilityRanking(long operatorId) {
-        List<AssignmentEntity> exams = assignmentMapper.selectList(Wrappers.lambdaQuery(AssignmentEntity.class)
-                .eq(AssignmentEntity::getType, "exam")
-                .eq(AssignmentEntity::getStatus, "graded")
-                .isNotNull(AssignmentEntity::getActivityId));
-        Map<Long, long[]> sums = new HashMap<>(); // [scoreSum, fullSum]
-        for (AssignmentEntity a : exams) {
+            Map<String, String> idsByLabel = new HashMap<>();
             int full = 0;
-            try {
-                for (ActivityEngineFacade.ActivityProblemView p : activityEngine.listProblems(operatorId, a.getActivityId())) {
-                    full += p.score() == null ? 100 : p.score();
+            for (var p : activityEngine.listProblems(me.userId(), a.getActivityId())) {
+                if (!manager && !Boolean.TRUE.equals(p.released())) continue;
+                if (p.problemId() != null) {
+                    problemIds.add(p.problemId());
+                    idsByLabel.put(p.label(), p.problemId());
                 }
-            } catch (Exception ignored) {
+                full += p.score() == null ? 100 : p.score();
+            }
+            if ("graded".equals(st)) assignmentFullScores.put(String.valueOf(a.getId()), full);
+            if ("draft".equals(st) || "archived".equals(st) || (!manager && !"graded".equals(st))) continue;
+            StandingView sv;
+            try {
+                sv = activityEngine.statistics(me.userId(), a.getActivityId());
+            } catch (RuntimeException unavailable) {
+                if (!manager) throw unavailable;
+                // 教师仍能查看任务数，缺少任何一场榜单时班级平均分为 null。
                 continue;
             }
-            if (full <= 0) continue;
-            try {
-                StandingView sv = activityEngine.statistics(operatorId, a.getActivityId());
-                for (StandingView.StandingRowView r : sv.getRows()) {
-                    if (r.isVirtual() || r.getUserId() == null) continue;
-                    int rs = r.getTotalScore() == null ? 0 : r.getTotalScore();
-                    sums.computeIfAbsent(Long.valueOf(r.getUserId()), k -> new long[2])[0] += rs;
-                    sums.computeIfAbsent(Long.valueOf(r.getUserId()), k -> new long[2])[1] += full;
+            int aScore = 0;
+            Set<String> passed = new HashSet<>();
+            for (var r : sv.getRows()) {
+                if (r.isVirtual()) continue;
+                int rs = r.getTotalScore() == null ? 0 : r.getTotalScore();
+                if (manager && r.getUserId() != null) studentTotals.merge(r.getUserId(), rs, Integer::sum);
+                if (myUserId.equals(r.getUserId())) {
+                    aScore = rs;
+                    if (r.getCells() != null) r.getCells().forEach((label, cell) -> {
+                        String id = idsByLabel.get(label);
+                        if (id != null && StandingView.passed(cell)) passed.add(id);
+                    });
                 }
-            } catch (Exception ignored) {
-                // 活动未就绪跳过该场
             }
+            solvedIds.addAll(passed);
+            scoreList.add(new CourseStatsView.AssignmentScore(
+                    String.valueOf(a.getId()), a.getType(), aScore, passed.size()));
         }
-        List<CourseRankRow> rows = new ArrayList<>();
-        sums.forEach((userId, v) -> {
-            int score = v[1] <= 0 ? 0 : (int) Math.round(v[0] * 100.0 / v[1]);
-            rows.add(new CourseRankRow(userId, score));
-        });
-        rows.sort(Comparator.comparingInt(CourseRankRow::score).reversed()
-                .thenComparingLong(CourseRankRow::userId));
-        return rows;
+        return new CourseAggregate(homework, exam, published, closed, graded,
+                problemIds, solvedIds, studentTotals, scoreList, assignmentFullScores);
+    }
+
+    /** 课程榜按满分加权，只计在班且有正式成绩的学生。个人主页按场次平均。 */
+    public List<CourseRankRow> courseAbilityRanking() {
+        return assignmentMapper.publishedExamRates().stream()
+                .filter(row -> row.score() != null)
+                .map(row -> new CourseRankRow(row.userId(), row.score())).toList();
     }
 
     /** 课程排行单行（score = 加权得分率×100，0~100） */

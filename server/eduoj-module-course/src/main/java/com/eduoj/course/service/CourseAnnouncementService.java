@@ -97,9 +97,12 @@ public class CourseAnnouncementService {
     // ── 查询 ──
 
     public List<CourseAnnouncementView> list(AuthPrincipal me, Long courseId) {
-        mustCourse(courseId);
+        CourseEntity course = mustCourse(courseId);
         requireRead(me, courseId);
         boolean manager = canManage(me, courseId);
+        if (!manager && (Boolean.TRUE.equals(course.getHidden()) || "draft".equals(course.getStatus()))) {
+            throw ApiException.notFound("课程不存在");
+        }
         List<AnnouncementEntity> rows = announcementService.listAll("course", String.valueOf(courseId), manager);
         Map<Long, UserEntity> users = loadAuthors(rows.stream()
                 .map(AnnouncementEntity::getAuthorId).filter(Objects::nonNull).toList());

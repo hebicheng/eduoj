@@ -1,34 +1,7 @@
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState } from 'react';
 
 interface HeatCell { date: Date; count: number; lvl: number }
 interface HeatmapPoint { date: string | Date; count: number }
-
-function isLeapYear(y: number) { return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 }
-
-/** 计算热力图数据：从今天往前推一整年（365/366 天），按周分组共 53 周 — TODO: 替换为真实提交记录 */
-export function useHeatmapData(today = new Date()) {
-  return useMemo(() => {
-    const start = new Date(today);
-    start.setFullYear(start.getFullYear() - 1);
-    const daysInRange = isLeapYear(start.getFullYear()) || isLeapYear(today.getFullYear()) ? 366 : 365;
-    const DAYS = daysInRange;
-    const cells: HeatCell[] = [];
-    for (let i = DAYS - 1; i >= 0; i--) {
-      const d = new Date(today);
-      d.setDate(d.getDate() - i);
-      const week = Math.floor((DAYS - 1 - i) / 7);
-      const dow = (DAYS - 1 - i) % 7;
-      const wave = Math.sin(i * 0.37) + Math.cos(week * 0.21) + Math.sin(i * 1.13);
-      const weekendDamp = (dow === 5 || dow === 6) ? -0.9 : 0.35;
-      const recentBoost = week > 40 ? 0.8 : 0;
-      const v = wave + weekendDamp + recentBoost + ((i * 73) % 11) / 9 - 0.7;
-      const count = Math.max(0, Math.round(v * 6));
-      const lvl = v < -0.4 ? 0 : v < 0.4 ? 1 : v < 1.1 ? 2 : v < 1.8 ? 3 : 4;
-      cells.push({ date: d, count, lvl });
-    }
-    return cells;
-  }, [today]);
-}
 
 function toLevel(count: number) {
   if (count <= 0) return 0;
@@ -40,18 +13,18 @@ function toLevel(count: number) {
 
 function useHeatmapDataFromPoints(points: HeatmapPoint[]) {
   return useMemo(() => {
-    const byDate = new Map<string, number>();
-    for (const point of points) {
-      const date = typeof point.date === 'string' ? new Date(point.date) : point.date;
-      const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
-      byDate.set(key, point.count);
-    }
-    const today = new Date();
+    // API 日期是东八区的日历日期，避免浏览器把 YYYY-MM-DD 当作 UTC 零点再转本地时区。
+    const calendar = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' });
+    const byDate = new Map(points.map(point => [
+      typeof point.date === 'string' ? point.date.slice(0, 10) : calendar.format(point.date),
+      point.count,
+    ]));
+    const today = new Date(calendar.format(new Date()) + 'T12:00:00');
     const cells: HeatCell[] = [];
     for (let i = 364; i >= 0; i -= 1) {
       const date = new Date(today);
       date.setDate(today.getDate() - i);
-      const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+      const key = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, '0')).join('-');
       const count = byDate.get(key) ?? 0;
       cells.push({ date, count, lvl: toLevel(count) });
     }
@@ -69,7 +42,7 @@ function useMonthLabels(cells: HeatCell[]) {
       const d = new Date(today.getFullYear(), today.getMonth() - m, 1);
       const idx = cells.findIndex((c) => c.date.getFullYear() === d.getFullYear() && c.date.getMonth() === d.getMonth() && c.date.getDate() === 1);
       if (idx === -1) continue;
-      const week = Math.floor(idx / 7);
+      const week = Math.floor((idx + (cells[0].date.getDay() + 6) % 7) / 7);
       const col = week + 1;
       if (labels.some((l) => Math.abs(l.col - col) < 2)) continue;
       labels.unshift({ label: `${d.getMonth() + 1}月`, col });
@@ -83,11 +56,11 @@ function HeatmapTooltip({ tip }: { tip: { text: string; x: number; y: number; sh
 }
 
 export function Heatmap({ totalLabel, points }: { totalLabel?: string; points?: HeatmapPoint[] }) {
-  const cells = points ? useHeatmapDataFromPoints(points) : useHeatmapData();
+  const cells = useHeatmapDataFromPoints(points ?? []);
   const monthLabels = useMonthLabels(cells);
   const [tip, setTip] = useState<{ text: string; x: number; y: number; show: boolean }>({ text: '', x: 0, y: 0, show: false });
 
-  const total = useMemo(() => cells.reduce((s, c) => s + c.count, 0), [cells]);
+
 
   return (
     <div className="hm-wrap">
@@ -108,6 +81,7 @@ export function Heatmap({ totalLabel, points }: { totalLabel?: string; points?: 
               return (
                 <i
                   key={i}
+                  style={i === 0 ? { gridRowStart: (cell.date.getDay() + 6) % 7 + 1 } : undefined}
                   className={cell.lvl ? `l${cell.lvl}` : ''}
                   onMouseEnter={(e) => setTip({ text: tipText, x: e.clientX, y: e.clientY, show: true })}
                   onMouseMove={(e) => setTip((t) => ({ ...t, x: e.clientX, y: e.clientY }))}

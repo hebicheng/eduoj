@@ -62,7 +62,7 @@ public class AssignmentScheduleJob {
         return Wrappers.lambdaQuery(AssignmentEntity.class)
                 .eq(AssignmentEntity::getStatus, "published")
                 .eq(AssignmentEntity::getHidden, false)
-                .exists("SELECT 1 FROM courses c WHERE c.id = assignments.course_id AND c.status = 'published'")
+                .exists("SELECT 1 FROM courses c WHERE c.id = assignments.course_id AND c.status = 'published' AND NOT c.hidden")
                 .isNull(AssignmentEntity::getRemindSentAt)
                 .le(AssignmentEntity::getEndsAt, deadline)
                 .gt(AssignmentEntity::getEndsAt, now);

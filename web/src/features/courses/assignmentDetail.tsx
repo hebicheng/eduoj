@@ -88,7 +88,7 @@ export function AssignmentDetailPage({ user, toast, courseId, assignmentId }: {
   const [boardLoading, setBoardLoading] = useState(false);
   const [boardError, setBoardError] = useState<string | null>(null);
   // 我的提交总数（hero「已提交」卡）
-  const [submissionTotal, setSubmissionTotal] = useState(0);
+  const [submissionTotal, setSubmissionTotal] = useState<number | null>(null);
 
   const load = () => {
     api.getAssignment(assignmentId).then(setAssignment).catch(() => toast('error', '加载失败')).finally(() => setLoaded(true));
@@ -112,7 +112,7 @@ export function AssignmentDetailPage({ user, toast, courseId, assignmentId }: {
   const loadSubmissionTotal = useCallback(() => {
     api.listSubmissions({ contextType: 'homework', contextId: assignmentId, pageNo: 1, pageSize: 1 })
       .then((res) => setSubmissionTotal(res.page?.total ?? 0))
-      .catch(() => setSubmissionTotal(0));
+      .catch(() => setSubmissionTotal(null));
   }, [assignmentId]);
 
   useEffect(() => {
@@ -144,8 +144,9 @@ export function AssignmentDetailPage({ user, toast, courseId, assignmentId }: {
     if (!assignment) return 'running';
     const start = assignment.startsAt ? new Date(assignment.startsAt).getTime() : null;
     const end = assignment.endsAt ? new Date(assignment.endsAt).getTime() : null;
+    if (assignment.status === 'closed' || assignment.status === 'graded' || assignment.status === 'archived') return 'ended';
     if (start && now < start) return 'waiting';
-    if (end && now > end) return 'ended';
+    if (end && now >= end) return 'ended';
     return 'running';
   }, [assignment, now]);
 
@@ -186,37 +187,37 @@ export function AssignmentDetailPage({ user, toast, courseId, assignmentId }: {
           </div>
           <h1>{assignment.title}</h1>
           <p className="muted">{course?.name || '课程'} · {course?.ownerName || '教师'} · 截止 {fmt(assignment.endsAt)}
-            {assignment.allowLate === false ? '' : ' · 允许逾期提交'}</p>
+            {assignment.status !== 'published' || assignment.allowLate === false ? '' : ' · 允许逾期提交'}</p>
           <div className="hero-actions">
             <AppLink className="btn btn-ghost" href={`/course/${courseId}`}><ArrowLeft size={16} /> 返回课程</AppLink>
           </div>
         </div>
         <div className="hero-stats">
           <div className="hstat">
-            <div className="num">{problems.length}</div>
+            <div className="num">{problemRequest.loading || problemRequest.failed ? '—' : problems.length}</div>
             <div className="lbl">总题数</div>
           </div>
           <div className="hstat">
-            <div className="num" style={{ color: 'var(--ac-board)' }}>{myScored}</div>
+            <div className="num" style={{ color: 'var(--ac-board)' }}>{board ? myScored : '—'}</div>
             <div className="lbl">有得分</div>
           </div>
           <div className="hstat">
-            <div className="num">{myScore}</div>
+            <div className="num">{board ? myScore : '—'}</div>
             <div className="lbl">当前得分</div>
           </div>
           <div className="hstat">
-            <div className="num">{submissionTotal}</div>
+            <div className="num">{submissionTotal ?? '—'}</div>
             <div className="lbl">已提交</div>
           </div>
           <div className="hstat">
-            <div className="num" style={{ fontSize: 14, lineHeight: 1.5 }}>{formatRemaining(assignment.endsAt, now)}</div>
+            <div className="num" style={{ fontSize: 14, lineHeight: 1.5 }}>{phase === 'ended' ? '已截止' : formatRemaining(assignment.endsAt, now)}</div>
             <div className="lbl">剩余时间</div>
           </div>
         </div>
       </div>
 
       {/* 截止/补交提示 */}
-      {phase === 'ended' && assignment.allowLate !== false ? (
+      {phase === 'ended' && assignment.status === 'published' && assignment.allowLate !== false ? (
         <div className="callout info mt-16">
           <InfoIcon />
           <div><b>已截止，可补交：</b>截止后提交仍计入成绩，但标记「逾期」。{assignment.maxSubmissions ? `提交次数上限 ${assignment.maxSubmissions} 次。` : ''}</div>
@@ -224,8 +225,8 @@ export function AssignmentDetailPage({ user, toast, courseId, assignmentId }: {
       ) : null}
 
       <div className="tabs mt-16 tab-hscroll">
-        <button className={`tab ${tab === 'problems' ? 'active' : ''}`} onClick={() => setTab('problems')}><ListChecks />题目 {problems.length}</button>
-        <button className={`tab ${tab === 'submissions' ? 'active' : ''}`} onClick={() => setTab('submissions')}><History />提交记录 {submissionTotal}</button>
+        <button className={`tab ${tab === 'problems' ? 'active' : ''}`} onClick={() => setTab('problems')}><ListChecks />题目 {problemRequest.loading || problemRequest.failed ? '—' : problems.length}</button>
+        <button className={`tab ${tab === 'submissions' ? 'active' : ''}`} onClick={() => setTab('submissions')}><History />提交记录 {submissionTotal ?? '—'}</button>
         <button className={`tab ${tab === 'scores' ? 'active' : ''}`} onClick={() => setTab('scores')}><Trophy />成绩单</button>
       </div>
 
@@ -234,7 +235,7 @@ export function AssignmentDetailPage({ user, toast, courseId, assignmentId }: {
           <CardHeader
             title="题目"
             icon={<ListChecks style={{ color: 'var(--brand)' }} />}
-            action={<span className="muted t-sm">{problems.length} 题</span>}
+            action={<span className="muted t-sm">{problemRequest.loading || problemRequest.failed ? '—' : problems.length} 题</span>}
           />
           <div className="scroll-x"><table className="table problem-table">
             <thead><tr><th style={{ width: 64 }}>题号</th><th>标题</th><th style={{ width: 90 }}>满分</th><th style={{ width: 100 }}>我的得分</th><th style={{ width: 120 }}></th></tr></thead>

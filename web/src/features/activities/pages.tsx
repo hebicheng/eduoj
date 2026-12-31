@@ -58,7 +58,7 @@ export function ActivitiesPage({ user, toast }: { user: User | null; toast: Toas
       <div className="page-head">
         <div>
           <h2>活动报名</h2>
-          <p>{request.loading && !total ? <SkeletonBar width="75%" /> : request.failed ? null : <>共 {total} 个活动 · 报名中 {counts.open ?? 0} · 即将开始 {counts.upcoming ?? 0} · 已结束 {counts.ended ?? 0}</>}</p>
+          <p>{request.loading && !total ? <SkeletonBar width="75%" /> : request.failed ? null : <>共 {counts.all ?? total} 个活动 · 报名中 {counts.open ?? 0} · 即将开始 {counts.upcoming ?? 0} · 已结束 {counts.ended ?? 0}</>}</p>
         </div>
         <div className="sp" />
         <div className="segmented tab-hscroll">
@@ -123,7 +123,7 @@ function ActivityCard({ activity }: { activity: ActivityListItem }) {
           <span className="act-card-when"><Calendar size={12} />{formatActivityPeriod(activity.startAt, activity.endAt)}</span>
         </div>
         <div className="act-card-bar"><span className="act-card-bar-fill" style={{ width: `${pct}%` }} /></div>
-        <div className="act-card-count"><Users size={12} />{activity.registrationCount ?? 0}{activity.capacity != null ? ` / ${activity.capacity}` : ''} 人已报名</div>
+        <div className="act-card-count"><Users size={12} />{activity.registrationCount ?? 0}{activity.capacity != null ? ` / ${activity.capacity}` : ''} {activity.registrationMode === 'team' ? '队' : '人'}已报名</div>
       </div>
     </AppLink>
   );

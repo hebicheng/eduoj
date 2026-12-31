@@ -6,8 +6,7 @@ import com.eduoj.common.security.AuthPrincipal;
 import com.eduoj.contest.entity.RatingRecordEntity;
 import com.eduoj.contest.mapper.RatingRecordMapper;
 import com.eduoj.course.service.AssignmentService;
-import com.eduoj.submission.entity.SubmissionEntity;
-import com.eduoj.submission.mapper.SubmissionMapper;
+import com.eduoj.user.mapper.UserStatsMapper;
 import com.eduoj.user.entity.UserEntity;
 import com.eduoj.user.mapper.UserMapper;
 import lombok.RequiredArgsConstructor;
@@ -30,7 +29,7 @@ import java.util.Objects;
 /**
  * 排行榜（app 聚合层：依赖 user/contest/course/submission，避免模块间循环依赖）。
  * scope: course(课程能力) | weekly | monthly | total | rating
- * - course：全站学生按跨课程 graded 考试得分率均值×100 排序（与"我的课程"课程均分同口径，不区分具体课程）
+ * - course：全站学生按跨课程已发布考试加权得分率排序
  * - weekly/monthly/total：sort=rating(当前 Rating 降序) | solved(AC 题数降序)，delta 列=周期变化
  * - rating：仅按当前 Rating 排序，delta 列=近 30 天变化
  */
@@ -40,7 +39,7 @@ public class RankingController {
 
     private final UserMapper userMapper;
     private final RatingRecordMapper ratingRecordMapper;
-    private final SubmissionMapper submissionMapper;
+    private final UserStatsMapper statsMapper;
     private final AssignmentService assignmentService;
 
     /** 排行行：score=主分（rating/solved/课程得分），delta=变化列，moverDelta=冲榜先锋排序专用（近 30 天变化） */
@@ -63,10 +62,18 @@ public class RankingController {
         String period = "all";
         OffsetDateTime now = OffsetDateTime.now();
 
+        if ("rating".equals(scopeKey) || "course".equals(scopeKey)) sortKey = "rating";
+        Map<Long, Integer> solvedCount = new HashMap<>();
+        Map<Long, Integer> solvedDelta = new HashMap<>();
+        OffsetDateTime since = now.minusDays("weekly".equals(scopeKey) ? 7 : 30);
+        for (var counts : statsMapper.publicSolves(null, since)) {
+            solvedCount.put(counts.userId(), counts.solved());
+            solvedDelta.put(counts.userId(), counts.gained());
+        }
         if ("course".equals(scopeKey)) {
             period = "course";
-            // 课程能力排行：全站学生按跨课程 graded 考试得分率均值排序（不区分具体课程）
-            List<AssignmentService.CourseRankRow> ranking = assignmentService.courseAbilityRanking(me == null ? 0 : me.userId());
+            // 课程能力排行：全站学生按跨课程已发布考试加权得分率排序（不区分具体课程）
+            List<AssignmentService.CourseRankRow> ranking = assignmentService.courseAbilityRanking();
             if (!ranking.isEmpty()) {
                 Map<Long, UserEntity> userMap = userMapper.selectBatchIds(ranking.stream().map(AssignmentService.CourseRankRow::userId).toList())
                         .stream().collect(java.util.stream.Collectors.toMap(UserEntity::getId, u -> u, (a, b) -> a));
@@ -74,7 +81,7 @@ public class RankingController {
                     UserEntity u = userMap.get(r.userId());
                     if (u == null || !isStudent(u)) continue; // 仅学生上榜
                     int rating = u.getRating() == null ? 1500 : u.getRating();
-                    int solved = u.getSolved() == null ? 0 : u.getSolved();
+                    int solved = solvedCount.getOrDefault(u.getId(), 0);
                     rows.add(new Row(r.userId(), r.score(), solved, rating, 0, 0));
                 }
             }
@@ -114,75 +121,25 @@ public class RankingController {
                 ratingDelta.merge(rec.getUserId(), rec.getDelta() == null ? 0 : rec.getDelta(), Integer::sum);
             }
         }
-        // AC 数：users.solved 快照未维护（恒 0），从 submissions 实时聚合（全场景 AC 去重 problem_id）
-        Map<Long, Integer> solvedCount = new HashMap<>();
-        {
-            List<SubmissionEntity> allAc = submissionMapper.selectList(Wrappers.lambdaQuery(SubmissionEntity.class)
-                    .select(SubmissionEntity::getUserId, SubmissionEntity::getProblemId)
-                    .eq(SubmissionEntity::getJudgeStatus, "finished")
-                    .eq(SubmissionEntity::getVerdict, "AC")
-                    .eq(SubmissionEntity::getContextType, "public") // 全站解题数口径=公开刷题（对齐个人主页 solvedCount）
-                    .and(w -> w.eq(SubmissionEntity::getRejudgeRunKind, "submit").or().isNull(SubmissionEntity::getRejudgeRunKind)));
-            Map<Long, java.util.Set<Integer>> seen = new HashMap<>();
-            for (SubmissionEntity s : allAc) {
-                if (s.getUserId() == null || s.getProblemId() == null) continue;
-                seen.computeIfAbsent(s.getUserId(), k -> new java.util.HashSet<>()).add(s.getProblemId());
-            }
-            seen.forEach((uid, set) -> solvedCount.put(uid, set.size()));
-        }
-        // solved 排序的 delta：周期内新增 AC（按 submitted_at 过滤去重 problem_id；total 无 delta 列）
-        Map<Long, Integer> solvedDelta = new HashMap<>();
-        if ("solved".equals(sortKey) && deltaStart != null) {
-            List<SubmissionEntity> subs = submissionMapper.selectList(Wrappers.lambdaQuery(SubmissionEntity.class)
-                    .select(SubmissionEntity::getUserId, SubmissionEntity::getProblemId)
-                    .eq(SubmissionEntity::getJudgeStatus, "finished")
-                    .eq(SubmissionEntity::getVerdict, "AC")
-                    .eq(SubmissionEntity::getContextType, "public") // 全站解题数口径=公开刷题（对齐个人主页 solvedCount）
-                    .and(w -> w.eq(SubmissionEntity::getRejudgeRunKind, "submit").or().isNull(SubmissionEntity::getRejudgeRunKind))
-                    .ge(SubmissionEntity::getSubmittedAt, deltaStart));
-            Map<Long, java.util.Set<Integer>> seen = new HashMap<>();
-            for (SubmissionEntity s : subs) {
-                if (s.getUserId() == null || s.getProblemId() == null) continue;
-                seen.computeIfAbsent(s.getUserId(), k -> new java.util.HashSet<>()).add(s.getProblemId());
-            }
-            seen.forEach((uid, set) -> solvedDelta.put(uid, set.size()));
-        }
-
-        // 冲榜先锋专用：始终按「近 30 天变化」排序（周/月/rating 的 delta 已是周期变化，直接用；总榜需另算近 30 天）
-        Map<Long, Integer> moverDelta;
-        if ("total".equals(scopeKey)) {
+        Map<Long, Integer> moverDelta = ratingDelta;
+        if ("solved".equals(sortKey)) {
+            moverDelta = solvedDelta;
+        } else if ("total".equals(scopeKey)) {
             moverDelta = new HashMap<>();
-            OffsetDateTime r30 = now.minusDays(30);
-            if ("solved".equals(sortKey)) {
-                List<SubmissionEntity> subs = submissionMapper.selectList(Wrappers.lambdaQuery(SubmissionEntity.class)
-                        .select(SubmissionEntity::getUserId, SubmissionEntity::getProblemId)
-                        .eq(SubmissionEntity::getJudgeStatus, "finished")
-                        .eq(SubmissionEntity::getVerdict, "AC")
-                        .eq(SubmissionEntity::getContextType, "public") // 全站解题数口径=公开刷题（对齐个人主页 solvedCount）
-                        .and(w -> w.eq(SubmissionEntity::getRejudgeRunKind, "submit").or().isNull(SubmissionEntity::getRejudgeRunKind))
-                        .ge(SubmissionEntity::getSubmittedAt, r30));
-                Map<Long, java.util.Set<Integer>> seen = new HashMap<>();
-                for (SubmissionEntity s : subs) {
-                    if (s.getUserId() == null || s.getProblemId() == null) continue;
-                    seen.computeIfAbsent(s.getUserId(), k -> new java.util.HashSet<>()).add(s.getProblemId());
-                }
-                seen.forEach((uid, set) -> moverDelta.put(uid, set.size()));
-            } else {
-                List<RatingRecordEntity> recs = ratingRecordMapper.selectList(Wrappers.lambdaQuery(RatingRecordEntity.class)
-                        .ge(RatingRecordEntity::getSettledAt, r30));
-                for (RatingRecordEntity rec : recs) {
-                    if (rec.getUserId() == null) continue;
-                    moverDelta.merge(rec.getUserId(), rec.getDelta() == null ? 0 : rec.getDelta(), Integer::sum);
+            for (var rec : ratingRecordMapper.selectList(Wrappers.lambdaQuery(RatingRecordEntity.class)
+                    .ge(RatingRecordEntity::getSettledAt, since))) {
+                if (rec.getUserId() != null && rec.getDelta() != null) {
+                    moverDelta.merge(rec.getUserId(), rec.getDelta(), Integer::sum);
                 }
             }
-        } else {
-            moverDelta = "solved".equals(sortKey) ? solvedDelta : ratingDelta;
         }
 
         for (UserEntity u : users) {
             int rating = u.getRating() == null ? 1500 : u.getRating();
             int solved = solvedCount.getOrDefault(u.getId(), 0);
-            int delta = "solved".equals(sortKey) ? solvedDelta.getOrDefault(u.getId(), 0) : ratingDelta.getOrDefault(u.getId(), 0);
+            int delta = "solved".equals(sortKey)
+                    ? (deltaStart == null ? 0 : solvedDelta.getOrDefault(u.getId(), 0))
+                    : ratingDelta.getOrDefault(u.getId(), 0);
             int score = "solved".equals(sortKey) ? solved : rating;
             rows.add(new Row(u.getId(), score, solved, rating, delta, moverDelta.getOrDefault(u.getId(), 0)));
         }
@@ -195,7 +152,7 @@ public class RankingController {
 
     /** 学生身份：active 且角色含 USER（教师/管理员/超管不上榜） */
     private boolean isStudent(UserEntity u) {
-        if (u == null || u.getRoles() == null) return false;
+        if (u == null || !"active".equals(u.getStatus()) || u.getRoles() == null) return false;
         return u.getRoles().contains("USER");
     }
 
@@ -214,7 +171,7 @@ public class RankingController {
             rankByUser.put(r.userId(), rk);
         }
         // 分页切片（按已排序的 rows 顺序）
-        int from = Math.max(0, (pageNo - 1) * pageSize);
+        int from = (int) Math.min(total, (long) (pageNo - 1) * pageSize);
         int to = Math.min(total, from + pageSize);
         List<Row> pageRows = from >= total ? List.of() : rows.subList(from, to);
         List<Map<String, Object>> list = new ArrayList<>();
@@ -305,6 +262,7 @@ public class RankingController {
             moverByUser.put(r.userId(), r.moverDelta());
         }
         List<Map<String, Object>> movers = rows.stream()
+                .filter(r -> r.moverDelta() > 0)
                 .sorted(Comparator.comparingInt(Row::moverDelta).reversed()
                         .thenComparing(r -> r.userId))
                 .limit(3)

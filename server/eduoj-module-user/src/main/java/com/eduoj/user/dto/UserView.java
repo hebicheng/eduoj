@@ -32,7 +32,7 @@ public record UserView(
         String lastLoginAt,
         Set<String> capabilities) {
 
-    public static UserView from(UserEntity u) {
+    public static UserView from(UserEntity u, int solved, int submissions) {
         Set<String> caps = new LinkedHashSet<>();
         for (String r : u.getRoles()) {
             caps.addAll(Role.defaultCapabilities(Role.valueOf(r)));
@@ -43,7 +43,7 @@ public record UserView(
                 String.valueOf(u.getId()), u.getUsername(), u.getHandle(), u.getRealName(),
                 u.getAvatarText(), u.getAvatarUrl(), u.getEmail(), u.getStudentNo(), u.getClassName(), u.getDepartment(),
                 roles.isEmpty() ? "user" : roles.get(0), roles, u.getStatus(),
-                u.getRating(), u.getSolved(), u.getSubmissions(),
+                u.getRating(), solved, submissions,
                 u.getRegisteredAt() == null ? null : u.getRegisteredAt().toString(),
                 u.getLastLoginAt() == null ? null : u.getLastLoginAt().toString(),
                 caps);

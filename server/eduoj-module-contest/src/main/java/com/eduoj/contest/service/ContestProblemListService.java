@@ -56,15 +56,8 @@ public class ContestProblemListService {
             if (assignmentId == null) return List.of(); // 课程活动但无对应作业：无题目状态可查（安全默认）
         }
         LambdaQueryWrapper<SubmissionEntity> subQuery = new LambdaQueryWrapper<>();
-        if (courseOrigin) {
-            // context_id 列为 varchar，assignmentId 需转字符串（否则 PG: character varying = bigint）
-            subQuery.and(w -> w.eq(SubmissionEntity::getContextType, "homework")
-                            .or().eq(SubmissionEntity::getContextType, "exam"))
-                    .eq(SubmissionEntity::getContextId, String.valueOf(assignmentId));
-        } else {
-            subQuery.eq(SubmissionEntity::getContextType, "contest")
-                    .eq(SubmissionEntity::getContextId, contestId);
-        }
+        List<String> contextIds = courseOrigin ? List.of(contestId, String.valueOf(assignmentId)) : List.of(contestId);
+        subQuery.and(q -> SubmissionMapper.matchActivity(q, contextIds));
         subQuery.eq(SubmissionEntity::getContestRunKind, "official")
                 .eq(SubmissionEntity::getContestScoreEligible, true)
                 .and(query -> query.eq(SubmissionEntity::getRejudgeRunKind, "submit")
@@ -80,8 +73,8 @@ public class ContestProblemListService {
         String personalRunKind = decision.virtualParticipant() ? "virtual" : "official";
         boolean manager = decision.manager();
         ContestRegistrationEntity virtualReg = decision.virtualRegistration();
-        OffsetDateTime virtualStart = virtualReg == null ? null : virtualReg.getVirtualStartAt();
-        OffsetDateTime virtualEnd = virtualReg == null ? null : virtualReg.getVirtualEndAt();
+        OffsetDateTime virtualStart = !decision.virtualParticipant() || virtualReg == null ? null : virtualReg.getVirtualStartAt();
+        OffsetDateTime virtualEnd = !decision.virtualParticipant() || virtualReg == null ? null : virtualReg.getVirtualEndAt();
         List<SubmissionEntity> personalSubmissions = userId == null ? List.of() : submissionMapper.selectList(
                 Wrappers.lambdaQuery(SubmissionEntity.class)
                         .eq(SubmissionEntity::getUserId, userId)
@@ -93,30 +86,15 @@ public class ContestProblemListService {
                         .lt(virtualEnd != null, SubmissionEntity::getSubmittedAt, virtualEnd)
                         .and(query -> query.eq(SubmissionEntity::getRejudgeRunKind, "submit")
                                 .or().isNull(SubmissionEntity::getRejudgeRunKind))
-                        .and(query -> {
-                            if (courseOrigin) {
-                                query.eq(SubmissionEntity::getContextType, "homework")
-                                        .or().eq(SubmissionEntity::getContextType, "exam");
-                            } else {
-                                query.eq(SubmissionEntity::getContextType, "contest");
-                            }
-                        })
-                        .eq(SubmissionEntity::getContextId, courseOrigin ? String.valueOf(assignmentId) : contestId));
+                        .and(q -> SubmissionMapper.matchActivity(q, contextIds)));
         boolean hideOwnResults = freezeAt != null && ContestAccess.hideOwnResult(contest)
                 && !decision.manager() && !decision.virtualParticipant();
         Map<Integer, List<SubmissionEntity>> publicByProblem = publicRows.stream().collect(Collectors.groupingBy(SubmissionEntity::getProblemId));
         Map<Integer, List<SubmissionEntity>> personalByProblem = personalSubmissions.stream().collect(Collectors.groupingBy(SubmissionEntity::getProblemId));
-        // 题目可见性：管理全见；否则仅已放出的题。历史数据可能全部未 release（未走 publish），
-        // 对齐 toViews 的兼容逻辑——非草稿且非"部分放出"时对学生可见，避免"配置了题但列表空白"。
-        boolean selectiveRelease = refs.stream().anyMatch(ref -> Boolean.TRUE.equals(ref.getReleased()))
-                && refs.stream().anyMatch(ref -> !Boolean.TRUE.equals(ref.getReleased()));
-        String lifecycle = contest.getLifecycleStatus();
-        boolean publishedLifecycle = lifecycle != null && !"waiting".equals(lifecycle) && !"archived".equals(lifecycle);
+        // 与做题上下文一致。整场都未放题时不能把未放出当作全部可见。
         List<ContestProblemListItemView> result = refs.stream()
-                .filter(ref -> decision.manager()
-                        || Boolean.TRUE.equals(ref.getReleased())
-                        || (publishedLifecycle && !selectiveRelease)
-                        || "ended".equals(decision.phase()))
+                .filter(ref -> decision.manager() || Boolean.TRUE.equals(ref.getReleased())
+                        || (!courseOrigin && ("ended".equals(decision.phase()) || decision.virtualParticipant())))
                 .map(ref -> view(ref, problems.get(ref.getProblemId()),
                         publicByProblem.getOrDefault(ref.getProblemId(), List.of()),
                         personalByProblem.getOrDefault(ref.getProblemId(), List.of()),
@@ -176,5 +154,5 @@ public class ContestProblemListService {
     private boolean isBefore(SubmissionEntity row, OffsetDateTime cutoff) {
         return row.getSubmittedAt() != null && row.getSubmittedAt().isBefore(cutoff);
     }
-    private boolean accepted(SubmissionEntity row) { return "AC".equals(row.getVerdict()) || (row.getScore() != null && row.getScore() >= 100); }
+    private boolean accepted(SubmissionEntity row) { return "AC".equals(row.getVerdict()); }
 }

@@ -61,10 +61,13 @@ public interface SubmissionMapper extends BaseMapper<SubmissionEntity> {
     @Select("""
             <script>
             SELECT COUNT(*) AS total,
-                   COUNT(*) FILTER (WHERE verdict = 'AC') AS accepted,
+                   COUNT(*) FILTER (WHERE verdict = 'AC' AND judge_status = 'finished' AND
+            """ + com.eduoj.user.mapper.UserStatsMapper.RESULT_VISIBLE + """
+                   ) AS accepted,
                    COUNT(*) FILTER (WHERE submitted_at &gt;= #{todayStart}) AS today
             FROM submissions
             WHERE (rejudge_run_kind = 'submit' OR rejudge_run_kind IS NULL)
+              AND contest_run_kind IS DISTINCT FROM 'admin_test'
             <if test="contextType != null">AND context_type = #{contextType}</if>
             <if test="userId != null">AND user_id = #{userId}</if>
             </script>
@@ -79,6 +82,7 @@ public interface SubmissionMapper extends BaseMapper<SubmissionEntity> {
             FROM submissions
             WHERE user_id = #{userId} AND submitted_at >= #{from}
               AND (rejudge_run_kind = 'submit' OR rejudge_run_kind IS NULL)
+              AND contest_run_kind IS DISTINCT FROM 'admin_test'
             GROUP BY 1
             """)
     List<Map<String, Object>> selectActivityDayCounts(@Param("userId") Long userId,
@@ -95,7 +99,7 @@ public interface SubmissionMapper extends BaseMapper<SubmissionEntity> {
 
     /** 题目全量重判预览：按上下文分组统计（提交数降序） */
     @Select("""
-            SELECT context_type AS contextType, context_id AS contextId, COUNT(*) AS cnt
+            SELECT context_type AS "contextType", context_id AS "contextId", COUNT(*) AS cnt
             FROM submissions
             WHERE problem_id = #{problemId}
             GROUP BY context_type, context_id

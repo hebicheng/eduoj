@@ -132,7 +132,7 @@ export function ContestsPage({ user, toast }: { user: User | null; toast: ToastF
       <div className="page-head">
         <div>
           <h2>比赛</h2>
-          <p>{request.loading && !total ? <SkeletonBar width="75%" /> : request.failed ? null : <>共 {total} 场比赛 · 进行中 {runningCount} · 未开始 {waitingCount}{user ? ` · 已参赛 ${myCount} 场` : ''}</>}</p>
+          <p>{request.loading && !total ? <SkeletonBar width="75%" /> : request.failed ? null : <>共 {counts.all ?? total} 场比赛 · 进行中 {runningCount} · 未开始 {waitingCount}{user ? ` · 已参赛 ${myCount} 场` : ''}</>}</p>
         </div>
         <div className="sp" />
         <div className="segmented tab-hscroll">

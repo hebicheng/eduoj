@@ -138,6 +138,27 @@ public class ContestStandingService {
                 ? standingRowMapper.selectList(baseQuery)
                 : standingRowMapper.selectList(baseQuery.clone().eq(ContestStandingRowEntity::getVirtual, false));
         boolean acm = isAcmFormat(contest.getFormat());
+        List<ContextProblemEntity> problems = listProblems(contestId);
+        if ("course".equals(contest.getOrigin()) && !acm) {
+            // 撤题后物化成绩仍可能含旧单元格。先按当前放出的题单投影，再排名和统计。
+            problems = problems.stream().filter(p -> Boolean.TRUE.equals(p.getReleased())).toList();
+            var labels = problems.stream().map(ContextProblemEntity::getLabel).collect(Collectors.toSet());
+            for (var row : rows) {
+                if (row.getCellsJson() == null || labels.containsAll(row.getCellsJson().keySet())) continue;
+                var cells = new LinkedHashMap<>(row.getCellsJson());
+                cells.keySet().retainAll(labels);
+                row.setCellsJson(cells);
+                int total = 0;
+                Long latest = null;
+                for (Object value : cells.values()) {
+                    if (!(value instanceof Map<?, ?> cell)) continue;
+                    if (cell.get("score") instanceof Number score) total += score.intValue();
+                    if (cell.get("scoreTimeMs") instanceof Number time) latest = laterTime(latest, time);
+                }
+                row.setTotalScore(total);
+                row.setScoreTimeMs(latest);
+            }
+        }
         rows.sort(acm ? acmComparator() : oiComparator());
         // 混排后统一 rank 1..N（覆盖物化行的分组 rank_no，仅展示层）
         for (int i = 0; i < rows.size(); i++) {
@@ -147,8 +168,6 @@ public class ContestStandingService {
         // 此处读库后按正式行内存标记（与冻结榜 rankSnapshotRows 行为一致）
         markFirstBlood(rows.stream().filter(r -> !Boolean.TRUE.equals(r.getVirtual())).toList());
         Map<Long, UserEntity> users = loadUsers(rows.stream().map(ContestStandingRowEntity::getUserId).toList());
-        List<ContextProblemEntity> problems = listProblems(contestId);
-
         List<StandingView.StandingRowView> views = new ArrayList<>();
         for (ContestStandingRowEntity row : rows) {
             UserEntity user = users.get(row.getUserId());
@@ -803,7 +822,7 @@ public class ContestStandingService {
                 String state = String.valueOf(cell.get("state"));
                 if ("empty".equals(state)) continue;
                 attemptCount += 1;
-                if ("ac".equals(state) || ("score".equals(state) && ((Number) cell.getOrDefault("score", 0)).intValue() > 0)) {
+                if (StandingView.passed(cell)) {
                     solvedCount += 1;
                     if ("ac".equals(state) && Boolean.TRUE.equals(cell.get("first"))) {
                         bestTime = ((Number) cell.getOrDefault("time", Integer.MAX_VALUE)).intValue();

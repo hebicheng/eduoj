@@ -1,3 +1,4 @@
+import { canManageCourse } from '../../shared/auth/policy';
 import { useListRequest } from '../../shared/hooks/useListRequest';
 import { ListPlaceholder } from '../../shared/components/ListPlaceholder';
 import { Skeleton } from '../../shared/ui/Skeleton';
@@ -68,6 +69,7 @@ export function CourseDetailPage({ user, toast, courseId }: { user: User; toast:
   const [course, setCourse] = useState<Course | null>(null);
   const lessons = useListRequest();
   const notices = useListRequest();
+  const metrics = useListRequest();
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [stats, setStats] = useState<CourseStats | null>(null);
   const [announcements, setAnnouncements] = useState<CourseAnnouncement[]>([]);
@@ -75,31 +77,33 @@ export function CourseDetailPage({ user, toast, courseId }: { user: User; toast:
   const [detailOpen, setDetailOpen] = useState(false);
   const [tab, setTab] = useState<Tab>('overview');
   const [code, setCode] = useState('');
-  const [notFound, setNotFound] = useState(false);
   // 封面 URL 有值但加载失败（失效链接/被删）时回退默认封面，避免破图
   const [coverError, setCoverError] = useState(false);
 
-  const joined = course != null && course.myRole != null;
+  const canViewStats = (c: Course) => c.myRole != null || canManageCourse(user, c)
+    || !!user.capabilities?.includes('course.manage.all');
+  const joined = course != null && canViewStats(course);
 
+  const courseRequest = useListRequest();
   const load = () => {
     setCoverError(false);
-    api.getCourse(courseId).then((c) => {
+    courseRequest.run(() => api.getCourse(courseId), c => {
       setCourse(c);
-      if (c.myRole != null) {
+      if (canViewStats(c)) {
         lessons.run(() => api.listAssignments(courseId), setAssignments);
-        api.getCourseStats(courseId).then(setStats).catch(() => {});
+        metrics.run(() => api.getCourseStats(courseId), setStats);
         notices.run(() => api.listCourseAnnouncements(courseId), setAnnouncements);
       } else {
         setAssignments([]); setStats(null); setAnnouncements([]);
       }
-    }).catch(() => setNotFound(true));
+    });
   };
   useEffect(() => { load(); }, [user, courseId]);
 
-  if (notFound) {
+  if (courseRequest.failed) {
     return <ResourceNotFound title="课程不存在或未加入" detail="请联系课程教师获取加课码，或检查链接是否正确。" backHref="/courses/browse" backLabel="返回课程列表" />;
   }
-  if (!course) return <Skeleton layout="detail" />;
+  if (!course || course.id !== courseId) return <Skeleton layout="detail" />;
 
   const join = async () => {
     if (!code.trim()) return toast('error', '请输入加课码');
@@ -114,7 +118,8 @@ export function CourseDetailPage({ user, toast, courseId }: { user: User; toast:
 
   const homeworkList = assignments.filter((a) => a.type === 'homework');
   const examList = assignments.filter((a) => a.type === 'exam');
-  const scoreOf = (assignmentId: string) => stats?.assignmentScores.find((s) => s.assignmentId === assignmentId);
+  const manager = canManageCourse(user, course) || user.capabilities?.includes('course.manage.all');
+  const scoreOf = (assignmentId: string) => manager ? undefined : stats?.assignmentScores?.find((s) => s.assignmentId === assignmentId);
   const status = courseStatusMeta(course.status);
   // 归档课程只读可见：作业/考试停止开放（后端 getAssignment 亦拦截，这里前端提示）
   const archived = course.status === 'archived';
@@ -197,25 +202,26 @@ export function CourseDetailPage({ user, toast, courseId }: { user: User; toast:
               </div>
             </div>
             <div className="hero-stats">
-              <div className="stat">
-                <div className="top"><span className="ico"><NotebookPen /></span>待完成</div>
-                <div className="num">{stats?.pendingCount ?? 0}</div>
-                <span className="muted t-sm">共 {assignments.length} 次作业/考试</span>
-              </div>
-              <div className="stat">
-                <div className="top"><span className="ico"><Award /></span>我的得分</div>
-                <div className="num">{stats?.myScore ?? '-'}<small>{stats?.myScore != null ? '%' : ''}</small></div>
-                {(user.roles ?? []).some((r) => r === 'teacher' || r === 'admin' || r === 'super') ? (
-                  <span className="muted t-sm">班级均分 {stats?.classAvgScore ?? '-'}</span>
-                ) : (
-                  <span className="muted t-sm">通过 {stats?.mySolved ?? 0} 题</span>
-                )}
-              </div>
-              <div className="stat">
-                <div className="top"><span className="ico c"><Target /></span>课程题目</div>
-                <div className="num">{stats?.problemCount ?? 0}</div>
-                <span className="muted t-sm">全部题单去重</span>
-              </div>
+              {metrics.loading || metrics.failed || !stats ? (
+                <ListPlaceholder request={metrics} layout="metrics" />
+              ) : <>
+                <div className="stat">
+                  <div className="top"><span className="ico"><NotebookPen /></span>{manager ? '已批改' : '课程待办'}</div>
+                  <div className="num">{manager ? stats.gradedCount : stats.pendingCount}</div>
+                  <span className="muted t-sm">共 {stats.homeworkCount + stats.examCount} 次作业/考试</span>
+                </div>
+                <div className="stat">
+                  <div className="top"><span className="ico"><Award /></span>{manager ? '班级均分' : '考试平均得分率'}</div>
+                  <div className="num">{manager ? (stats.classAvgScore ?? '—') : (stats.myScore ?? '—')}
+                    <small>{!manager && stats.myScore != null ? '%' : ''}</small></div>
+                  <span className="muted t-sm">{manager ? '按学生累计分计算' : '已公布成绩中通过 ' + stats.mySolved + ' 题'}</span>
+                </div>
+                <div className="stat">
+                  <div className="top"><span className="ico c"><Target /></span>课程题目</div>
+                  <div className="num">{stats.problemCount}</div>
+                  <span className="muted t-sm">全部题单去重</span>
+                </div>
+              </>}
             </div>
           </div>
 
@@ -292,9 +298,9 @@ function OverviewTab({ notices, course, assignments, announcements, onOpenAnn, o
                     </div>
                     <div className="ct-meta">
                       <Badge tone="info">{a.type === 'exam' ? '考试' : '作业'}</Badge>
-                      <span className="muted t-sm">{a.problemCount} 题{a.allowLate === false ? '' : ' · 允许逾期'}</span>
+                      <span className="muted t-sm">{a.problemCount} 题{a.type === 'homework' && a.status === 'published' && a.allowLate !== false ? ' · 允许逾期' : ''}</span>
                       <div className="sp" />
-                      <Badge tone={assignmentStatusMeta(a.status, { startsAt: a.startsAt, endsAt: a.endsAt }).tone}>{assignmentStatusMeta(a.status, { startsAt: a.startsAt, endsAt: a.endsAt }).label}</Badge>
+                      <Badge tone={assignmentStatusMeta(a.status, a).tone}>{assignmentStatusMeta(a.status, a).label}</Badge>
                       <span className="muted t-sm">截止 {fmt(a.endsAt)}</span>
                     </div>
                   </div>
@@ -377,13 +383,13 @@ function AssignmentListTab({ kind, assignments, courseId, scoreOf, toast }: {
             <tbody>
               {assignments.map((a) => {
                 const score = scoreOf(a.id);
-                const status = assignmentStatusMeta(a.status, { startsAt: a.startsAt, endsAt: a.endsAt });
+                const status = assignmentStatusMeta(a.status, a);
                 const href = isExam ? `/courses/${courseId}/exam/${a.id}` : `/courses/${courseId}/homework/${a.id}`;
                 return (
                   <tr key={a.id}>
                     <td>
                       <AppLink className="title" href={href}>{a.title}</AppLink>
-                      <div className="muted t-sm mt-4">{a.allowLate === false ? '不允许逾期提交' : '允许逾期提交'}{a.maxSubmissions ? ` · 最多 ${a.maxSubmissions} 次提交` : ''}</div>
+                      <div className="muted t-sm mt-4">{a.status !== 'published' ? status.label : isExam || a.allowLate === false ? '不允许逾期提交' : '允许逾期提交'}{a.maxSubmissions ? ` · 最多 ${a.maxSubmissions} 次提交` : ''}</div>
                     </td>
                     <td className="muted"><Calendar style={{ width: 14, height: 14 }} />{fmt(a.startsAt)} ~ {fmt(a.endsAt)}</td>
                     <td className="tabnum">{a.problemCount}</td>

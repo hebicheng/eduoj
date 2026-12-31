@@ -9,7 +9,7 @@ import java.util.List;
 public record CourseStatsView(
         int homeworkCount,     // 作业总数
         int examCount,         // 考试总数
-        int pendingCount,      // 发布中（学生可做/待完成）
+        int pendingCount,      // 当前用户的课程待办（含预告、可补交，不含验题身份）
         int closedCount,       // 已关闭
         int gradedCount,       // 已批改（成绩已发布）
         int problemCount,      // 题目总数（课程下全部题单去重）

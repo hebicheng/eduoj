@@ -26,20 +26,20 @@ function Greeting({ user, courseCount, pendingTotal, avgScore }: { user: User; c
         <span className="spark s3"><Sparkle /></span>
       </div>
       <div className="copy">
-        <Badge tone="info"><GraduationCap />本学期</Badge>
+        <Badge tone="info"><GraduationCap />我的课程</Badge>
         <h2>{greet}，{displayName(user)}</h2>
-        <p>你已加入 {courseCount} 门课程{pendingTotal > 0 ? `，还有 ${pendingTotal} 项作业/考试待完成` : '，保持节奏'}{courseCount ? '，把每天的小进步积累成能力。' : '，去右上角用加课码加入第一门课吧。'}</p>
+        <p>你已加入 {courseCount} 门课程{pendingTotal > 0 ? `，还有 ${pendingTotal} 项课程待办` : '，保持节奏'}{courseCount ? '，把每天的小进步积累成能力。' : '，去右上角用加课码加入第一门课吧。'}</p>
       </div>
       <div className="metric" style={{ minWidth: 160 }}>
-        <div className="label"><Award />课程均分</div>
+        <div className="label"><Award />考试平均得分率</div>
         <div className="value">{avgScore != null ? avgScore : '-'}<small>{avgScore != null ? '%' : ''}</small></div>
-        <p className="muted t-sm mt-8">已发布成绩课程平均</p>
+        <p className="muted t-sm mt-8">按已公布成绩的考试场次平均</p>
       </div>
     </div>
   );
 }
 
-function CourseCard({ course, stats, onClick }: { course: Course; stats?: CourseStats; onClick: () => void }) {
+function CourseCard({ course, stats, manager, failed, onClick }: { course: Course; stats?: CourseStats; manager: boolean; failed: boolean; onClick: () => void }) {
   const status = courseStatusMeta(course.status);
   return (
     <button className="course-card" onClick={onClick} style={{ textAlign: 'left', cursor: 'pointer' }}>
@@ -61,8 +61,12 @@ function CourseCard({ course, stats, onClick }: { course: Course; stats?: Course
             <Badge tone={status.tone}>{status.label}</Badge>
           </div>
           <div className="sp" />
-          <div className="score"><BarChart3 />{stats ? `得分 ${stats.myScore ?? '-'}${stats.myScore != null ? '%' : ''}` : '暂无成绩'}</div>
-          {(stats?.pendingCount ?? 0) > 0 ? <Badge tone="info"><Clock />{stats!.pendingCount} 待完成</Badge> : <Badge tone="info"><CheckCircle2 />暂无待办</Badge>}
+          {!stats ? (failed ? <span className="muted">统计加载失败</span> : <SkeletonBar width={100} />) : manager ? (
+            <Badge tone="info"><CheckCircle2 />已批改 {stats.gradedCount} 项</Badge>
+          ) : <>
+            <div className="score"><BarChart3 />考试均分 {stats.myScore == null ? '—' : stats.myScore + '%'}</div>
+            {stats.pendingCount > 0 ? <Badge tone="info"><Clock />{stats.pendingCount} 项待办</Badge> : <Badge tone="info"><CheckCircle2 />暂无待办</Badge>}
+          </>}
         </div>
       </div>
     </button>
@@ -77,6 +81,7 @@ export function CourseListPage({ user, toast }: { user: User; toast: ToastFn }) 
   const [page, setPage] = useState(1);
   const [pageSize] = useState(12);
   const { inputValue: keywordInput, keyword, setInputValue: setKeywordInput, commitKeyword } = useSearchKeywordState();
+  const [batchFailed, setBatchFailed] = useState(false);
   const [statsMap, setStatsMap] = useState<Record<string, CourseStats>>({});
   // 跨课程聚合统计（GET /api/courses/stats/my）：主页 KPI 用，不随分页/搜索变化
   const statsRequest = useListRequest();
@@ -89,12 +94,13 @@ export function CourseListPage({ user, toast }: { user: User; toast: ToastFn }) 
     request.run(() => api.listCourses({ keyword: keyword || undefined, pageNo: page, pageSize }), (result, isCurrent) => {
       setCourses(result.items);
       setTotal(result.total);
+      setBatchFailed(false);
       setStatsMap({}); // 分页/搜索变化后重置，仅聚合当前页
       if (result.items.length) {
         // 批量取统计，避免逐课 N+1
         api.getCourseStatsBatch(result.items.map((course) => course.id))
           .then(stats => { if (isCurrent()) setStatsMap(stats); })
-          .catch(() => {});
+          .catch(() => { if (isCurrent()) setBatchFailed(true); });
       }
     });
   };
@@ -130,6 +136,7 @@ export function CourseListPage({ user, toast }: { user: User; toast: ToastFn }) 
       toast('success', `已加入「${course.name}」`);
       setJoinOpen(false); setCode(''); setPreviewed(null);
       load();
+      statsRequest.run(() => api.getMyCourseStats(), setMyStats);
     } catch (e) {
       toast('error', e instanceof Error && e.message ? e.message : '加课码无效');
     } finally {
@@ -146,7 +153,7 @@ export function CourseListPage({ user, toast }: { user: User; toast: ToastFn }) 
   return (
     <div className="my-courses-page">
       <div className="page-head">
-        <div className="copy"><h2>我的课程</h2><p>{statsRequest.loading ? <SkeletonBar width={156} /> : statsRequest.failed ? null : <>已加入 {myStats.courseCount} 门课程 · 待完成 {myStats.pendingCount} 项 · 共 {myStats.problemCount} 道题目</>}</p></div>
+        <div className="copy"><h2>我的课程</h2><p>{statsRequest.loading ? <SkeletonBar width={156} /> : statsRequest.failed ? null : <>已加入 {myStats.courseCount} 门课程 · 课程待办 {myStats.pendingCount} 项 · 共 {myStats.problemCount} 道题目</>}</p></div>
         <SearchBox
           value={keywordInput}
           onChange={setKeywordInput}
@@ -174,7 +181,7 @@ export function CourseListPage({ user, toast }: { user: User; toast: ToastFn }) 
             <p className="muted t-sm mt-8">门课程</p>
           </div>
           <div className="metric">
-            <div className="label"><NotebookPen />待完成</div>
+            <div className="label"><NotebookPen />课程待办</div>
             <div className="value">{myStats.pendingCount}</div>
             <p className="muted t-sm mt-8">项作业/考试</p>
           </div>
@@ -204,6 +211,8 @@ export function CourseListPage({ user, toast }: { user: User; toast: ToastFn }) 
                     key={course.id}
                     course={course}
                     stats={statsMap[course.id]}
+                    manager={course.myRole !== 'student' || user.roles.includes('super') || !!user.capabilities?.includes('course.manage.all')}
+                    failed={batchFailed}
                     onClick={() => { navigate(`/course/${course.id}`); }}
                   />
                 ))}

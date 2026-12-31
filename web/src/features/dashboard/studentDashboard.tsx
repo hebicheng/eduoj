@@ -1,3 +1,4 @@
+import { useListRequest } from '../../shared/hooks/useListRequest';
 import { Skeleton } from '../../shared/ui/Skeleton';
 import { AppLink } from '../../shared/ui/AppLink';
 import {
@@ -75,22 +76,6 @@ import { ActivityHeroCarousel } from '../activities/ActivityHeroCarousel';
 import type { ActivityListItem } from '../../shared/types';
 
 type ToastFn = (type: 'success' | 'error' | 'info', message: string) => void;
-
-const EMPTY_STATS: UserStats = {
-  solvedCount: 0,
-  totalSubmissions: 0,
-  acceptanceRate: 0,
-  currentStreak: 0,
-  longestStreak: 0,
-  contestCount: 0,
-  rating: 0,
-  rank: 0,
-  solvedByDiff: { easy: 0, mid: 0, hard: 0 },
-  monthlySubmissions: 0,
-  yearlySubmissions: 0,
-  activeDaysPastYear: 0,
-  peakDailySubmissionsPastYear: 0,
-};
 
 function isStats(value: unknown): value is UserStats {
   return !!value && typeof value === 'object' && 'solvedCount' in value && 'monthlySubmissions' in value;
@@ -184,6 +169,20 @@ function buildContestTask(contest: ContestListItem): DashboardTask {
   };
 }
 
+async function loadContestTodos() {
+  async function loadPhase(status: 'waiting' | 'running') {
+    const items: ContestListItem[] = [];
+    for (let pageNo = 1; ; pageNo++) {
+      const page = await api.listContests({ status, participated: true, pageNo, pageSize: 100 });
+      if (!Array.isArray(page?.items) || !Number.isFinite(page.total)) throw new Error('比赛待办数据异常');
+      items.push(...page.items.filter(c => c.status === status));
+      if (!page.items.length || pageNo * (page.pageSize || 100) >= page.total) return items;
+    }
+  }
+  const groups = await Promise.all([loadPhase('waiting'), loadPhase('running')]);
+  return [...new Map(groups.flat().map(c => [c.id, c])).values()];
+}
+
 async function loadDailyProblem() {
   const unsolved = await api.getRandomProblem('unsolved');
   if (unsolved) return unsolved;
@@ -200,7 +199,8 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
   const [attempt, setAttempt] = useState(0);
   const [tasks, setTasks] = useState<DashboardTask[]>([]);
   const [runningContests, setRunningContests] = useState<ContestListItem[]>([]);
-  const [stats, setStats] = useState<UserStats>(EMPTY_STATS);
+  const [stats, setStats] = useState<UserStats | null>(null);
+  const [errors, setErrors] = useState<string[]>([]);
   const [recommended, setRecommended] = useState<UserRecommendedProblem[]>([]);
   const [activity, setActivity] = useState<UserSubmissionActivity[]>([]);
   const [dailyProblem, setDailyProblem] = useState<Problem | null>(null);
@@ -213,17 +213,15 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
   const [annPage, setAnnPage] = useState(1);
   // 待办分页（默认每页 5 条）
   const [todoPage, setTodoPage] = useState(1);
-  const [annLoading, setAnnLoading] = useState(false);
+  const announcementRequest = useListRequest();
   const [activityDay, setActivityDay] = useState('今天');
-  const loadAnnouncements = (page: number) => {
-    setAnnLoading(true);
-    api.listMyAnnouncements({ pageNo: page, pageSize: 10 })
-      .then((res) => { setAnnouncements((res.items ?? []).map(toAnnListItem)); setAnnTotal(res.total ?? 0); })
-      .catch(() => { setAnnouncements([]); setAnnTotal(0); })
-      .finally(() => setAnnLoading(false));
-  };
-  useEffect(() => { if (user) loadAnnouncements(1); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [user?.id]);
-  useEffect(() => { if (annOpen) loadAnnouncements(annPage); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [annOpen, annPage]);
+  useEffect(() => {
+    // 关闭分页弹窗后，首页继续展示最新三条。
+    announcementRequest.run(() => api.listMyAnnouncements({ pageNo: annOpen ? annPage : 1, pageSize: 10 }), res => {
+      setAnnouncements((res.items ?? []).map(toAnnListItem));
+      setAnnTotal(res.total ?? 0);
+    });
+  }, [user.id, annOpen, annPage]);
   // 工作台活动横幅:已发布 + 开启横幅 + 在报名窗内的活动(后端已过滤)
   useEffect(() => {
     api.listActivityBanners().then(setActivityBanners).catch(() => setActivityBanners([]));
@@ -233,7 +231,7 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
     setDashboard('loading');
     Promise.allSettled([
       loadActiveAssignments(),
-      api.listContests({ status: 'all', participated: true, pageNo: 1, pageSize: 50 }),
+      loadContestTodos(),
       api.getMyStats(),
       api.getMyRecommendedProblems(4),
       api.getMySubmissionActivity(7),
@@ -248,13 +246,16 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
       const activeTasks = nextTasks.status === 'fulfilled' && Array.isArray(nextTasks.value)
         ? nextTasks.value
         : [];
-      // 已参赛的比赛：进行中 + 未开始都进待办；已结束剔除
-      const contestItems = nextContests.status === 'fulfilled' && Array.isArray(nextContests.value?.items)
-        ? nextContests.value.items.filter((c: ContestListItem) => c.status === 'running' || c.status === 'waiting')
-        : [];
-      const statsData = nextStats.status === 'fulfilled' && isStats(nextStats.value)
-        ? nextStats.value
-        : EMPTY_STATS;
+      const contestItems = nextContests.status === 'fulfilled' ? nextContests.value : [];
+      const statsData = nextStats.status === 'fulfilled' && isStats(nextStats.value) ? nextStats.value : null;
+      setErrors([
+        ...(nextTasks.status === 'rejected' ? ['课程待办'] : []),
+        ...(nextContests.status === 'rejected' ? ['比赛待办'] : []),
+        ...(!statsData ? ['个人统计'] : []),
+        ...(nextActivity.status === 'rejected' ? ['提交活动'] : []),
+        ...(nextDaily.status === 'rejected' ? ['每日一题'] : []),
+        ...(nextRecommended.status === 'rejected' ? ['推荐练习'] : []),
+      ]);
       const recommendedItems = nextRecommended.status === 'fulfilled' && Array.isArray(nextRecommended.value)
         ? nextRecommended.value
         : [];
@@ -287,34 +288,39 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
   if (dashboard === 'failed') return <EmptyState title="工作台加载失败" tone="warn"
     action={<Button onClick={() => setAttempt(n => n + 1)}>重试</Button>} />;
   const todayLabel = dashboardDateLabel();
+  const hour = new Date().getHours();
+  const greeting = hour < 6 ? '夜深了' : hour < 12 ? '早上好' : hour < 18 ? '下午好' : '晚上好';
+  const retry = <Button onClick={() => setAttempt(n => n + 1)}>重试</Button>;
+  const todoErrors = errors.filter(label => label.endsWith('待办'));
   return (
     <div>
       {activityBanners?.length ? <ActivityHeroCarousel activities={activityBanners} /> : null}
 
       <div className="greet">
         <div>
-          <h2>下午好，{displayName(user)}</h2>
-          <p><Flame />{todayLabel} · 你已连续打卡 {stats.currentStreak} 天</p>
+          <h2>{greeting}，{displayName(user)}</h2>
+          <p><Flame />{todayLabel}{stats ? ' · 你已连续打卡 ' + stats.currentStreak + ' 天' : ''}</p>
         </div>
         <div className="sp" />
         <AppLink href="/problems" className="btn btn-primary"><Play />开始刷题</AppLink>
       </div>
 
-      <div className="grid grid-3">
+      {stats ? <div className="grid grid-3">
         <StatTile icon={<CircleCheck />} label="已解决题目" value={stats.solvedCount} delta={`当前连续 ${stats.currentStreak} 天`} />
-        <StatTile icon={<TrendingUp />} label="当前 Rating" value={stats.rating} delta={`全校 #${stats.rank}`} />
-        <StatTile icon={<Send />} label="本月提交" value={stats.monthlySubmissions} delta={`通过率 ${stats.acceptanceRate}%`} />
-      </div>
+        <StatTile icon={<TrendingUp />} label="当前 Rating" value={stats.rating} delta={stats.rank ? '学生榜 #' + stats.rank : '未上榜'} />
+        <StatTile icon={<Send />} label="本月提交" value={stats.monthlySubmissions} delta={`累计通过率 ${stats.acceptanceRate}%`} />
+      </div> : <EmptyState title="个人统计加载失败" tone="warn" action={retry} />}
 
       <div className="dash">
         <div className="flex col gap-16">
           <Card>
-            <CardHeader title="待办" icon={<ListTodo style={{ color: 'var(--brand)' }} />} action={<span className="muted t-xs">{tasks.length} 项作业/考试 · {runningContests.length} 场比赛</span>} />
-            {todoItems.length === 0 ? (
-              <div className="card-bd"><EmptyState title="暂无待办任务" detail="已发布且未截止的作业/考试，以及你已参赛的比赛会显示在这里。" icon={<ListTodo />} /></div>
+            <CardHeader title="待办" icon={<ListTodo style={{ color: 'var(--brand)' }} />} action={todoErrors.length ? retry : <span className="muted t-xs">{tasks.length} 项作业/考试 · {runningContests.length} 场比赛</span>} />
+            {todoErrors.length ? <div role="alert" className="card-bd">{todoErrors.join('、')}加载失败</div> : null}
+            {!todoErrors.length && todoItems.length === 0 ? (
+              <div className="card-bd"><EmptyState title="暂无待办任务" detail="这里会显示课程预告、进行中和可补交的任务，以及即将开始和进行中的已报名比赛。" icon={<ListTodo />} /></div>
             ) : null}
             {pageTodos.map((task) => (
-              <div className="task-row" key={task.id}>
+              <div className="task-row" key={task.href}>
                 <span className="tico">{task.icon}</span>
                 <div className="body">
                   <b>{task.title}</b>
@@ -333,7 +339,7 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
 
           <Card>
             <CardHeader title="推荐练习" icon={<Target style={{ color: 'var(--brand)' }} />} action={<span className="muted t-xs">基于最近练习与公开题热度</span>} />
-            {recommended.length > 0
+            {errors.includes('推荐练习') ? <EmptyState title="推荐练习加载失败" tone="warn" action={retry} /> : recommended.length > 0
               ? recommended.map((problem) => <RecommendedProblem key={problem.id} problem={problem} />)
               : <div className="card-bd"><EmptyState title="暂无推荐练习" detail="先去题库做几道题，系统会逐步给出更合适的推荐。" /></div>}
           </Card>
@@ -342,7 +348,7 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
         <div className="flex col gap-16">
           <Card className="card-pad daily">
             <div className="lbl"><ZapIcon />每日一题</div>
-            {dailyProblem ? (
+            {errors.includes('每日一题') ? <EmptyState title="每日一题加载失败" tone="warn" action={retry} /> : dailyProblem ? (
               <>
                 <h3>{dailyProblem.title}</h3>
                 <div className="dchips">
@@ -363,7 +369,8 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
               <div className="sp" />
               <button className="filter-pill" onClick={() => { setAnnPage(1); setAnnOpen(true); }}>查看全部</button>
             </div>
-            {annLoading && !announcements.length ? <Skeleton layout="text" /> : announcements.length ? (
+            {announcementRequest.failed ? <EmptyState title="公告加载失败" action={<Button onClick={announcementRequest.retry}>重试</Button>} />
+              : announcementRequest.loading ? <Skeleton layout="text" /> : announcements.length ? (
               <AnnouncementList announcements={announcements.slice(0, 3)} onOpen={openAnnouncement} />
             ) : <EmptyState title="暂无公告" icon={<Megaphone />} />}
           </Card>
@@ -371,6 +378,7 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
           <Card>
             <CardHeader title="提交活动" icon={<BarChart3 style={{ color: 'var(--brand)' }} />} action={<span className="muted t-xs">近 7 天</span>} />
             <div className="card-bd">
+              {errors.includes('提交活动') ? <EmptyState title="提交活动加载失败" tone="warn" action={retry} /> : null}
               <div className="bars">
                 {activity.map((item) => {
                   const label = item.dayLabel ?? item.day ?? item.date ?? '今天';
@@ -405,7 +413,9 @@ export function StudentDashboard({ user, toast }: { user: User; toast: ToastFn }
             </div>
             <RichText text={viewingAnn.body || viewingAnn.preview} />
           </article>
-        ) : annLoading && !announcements.length ? (
+        ) : announcementRequest.failed ? (
+          <EmptyState title="公告加载失败" action={<Button onClick={announcementRequest.retry}>重试</Button>} />
+        ) : announcementRequest.loading ? (
           <Skeleton layout="list" />
         ) : !announcements.length ? (
           <EmptyState title="暂无公告" detail="系统公告与您参与的课程/比赛公告会汇总显示在这里。" icon={<Megaphone />} />

@@ -43,8 +43,8 @@ export function PracticeAdminPage({ user, toast, superMode = false }: { user: Us
         setItems(result.items);
         setTotal(result.total);
         const c = result.counts ?? {};
-        // 未开放口径 = 当前不在开放窗口内（后端 counts.ended = waiting∪ended）
-        setCounts({ all: c.all ?? result.total, open: c.open ?? 0, notopen: c.ended ?? 0 });
+        // 未开放口径 = 当前不在开放窗口内（后端 counts.notopen = waiting∪ended）
+        setCounts({ all: c.all ?? result.total, open: c.open ?? 0, notopen: c.notopen ?? ((c.waiting ?? 0) + (c.ended ?? 0)) });
       });
   };
   useEffect(() => { refresh(); }, [user.id, superMode, tab, keyword, page]);

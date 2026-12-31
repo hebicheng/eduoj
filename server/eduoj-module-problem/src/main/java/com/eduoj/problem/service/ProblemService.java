@@ -214,15 +214,10 @@ public class ProblemService {
         } else {
             pageItems.forEach(v -> v.setFavorited(false));
         }
-        // 标签筛选条必须基于全量筛选结果而非当前页：DB 分页路径的 views 已被 LIMIT，
-        // 按当前页统计会导致标签条只剩当前页碰巧出现的标签，需另查一次全量 tag_ids 聚合
-        Map<String, Object> meta = buildProblemListMeta(fullFiltered);
-        if (!memoryStatusFilter) {
-            Map<String, Object> bankStats = buildBankTopicStats(
-                    problemMapper.selectList(buildListWrapper(userId, canManageAll, query).select(ProblemEntity::getTagIds)));
-            meta.put("topicTags", bankStats.get("topicTags"));
-            meta.put("topicTagMoreCount", bankStats.get("topicTagMoreCount"));
-        }
+        // 摘要和标签按完整筛选结果计算，翻页不应改变通过数或知识点数。
+        Map<String, Object> meta = memoryStatusFilter ? buildProblemListMeta(fullFiltered)
+                : buildBankTopicStats(problemMapper.selectList(buildListWrapper(userId, canManageAll, query)
+                        .select(ProblemEntity::getId, ProblemEntity::getTagIds)), userId);
         meta.put("counts", buildProblemTabCounts(userId, canManageAll, owner, manageScope));
         if (pageSize <= 0) pageSize = Math.max(1, pageItems.size());
         return new ProblemListResult(pageItems, pageNo, pageSize, total, meta);
@@ -232,7 +227,7 @@ public class ProblemService {
      * 题库级标签聚合：基于全量题目的 tag_ids 统计 top7 已审核标签。
      * 标签筛选条以全库为口径；同一题的重复标签只计一次。tagService.approvedIdNameMap 过滤未审核标签。
      */
-    private Map<String, Object> buildBankTopicStats(List<ProblemEntity> rows) {
+    private Map<String, Object> buildBankTopicStats(List<ProblemEntity> rows, Long userId) {
         Map<Long, Integer> counts = new HashMap<>();
         for (ProblemEntity p : rows) {
             List<Long> ids = p.getTagIds();
@@ -255,7 +250,11 @@ public class ProblemService {
         }
         Map<String, Object> meta = new LinkedHashMap<>();
         meta.put("topicTags", topicTags);
-        meta.put("topicTagMoreCount", Math.max(0, approved.size() - topicTags.size()));
+        int knowledge = (int) counts.keySet().stream().filter(approved::containsKey).count();
+        Set<Integer> solved = userId == null || rows.isEmpty() ? Set.of() : userProblemStateMapper.publicSolvedIds(userId);
+        meta.put("summary", Map.of("total", rows.size(), "knowledgePointCount", knowledge,
+                "solvedByMe", (int) rows.stream().filter(p -> solved.contains(p.getId())).count()));
+        meta.put("topicTagMoreCount", Math.max(0, knowledge - topicTags.size()));
         return meta;
     }
 
@@ -303,13 +302,14 @@ public class ProblemService {
             return new HashMap<>();
         }
         w.eq(ProblemEntity::getKind, "asset");
-        List<ProblemEntity> rows = problemMapper.selectList(w.select(ProblemEntity::getOwnerType,
+        List<ProblemEntity> rows = problemMapper.selectList(w.select(ProblemEntity::getId, ProblemEntity::getOwnerType,
                 ProblemEntity::getAssetScope, ProblemEntity::getReviewStatus, ProblemEntity::getStatus,
                 ProblemEntity::getVisibility, ProblemEntity::getReferenceCount, ProblemEntity::getCourseId));
+        Set<Integer> highReferences = problemMapper.frequentlyReferencedIds();
         Map<String, Long> counts = new HashMap<>();
         for (ProblemEntity row : rows) {
             String ot = row.getOwnerType() == null ? "teacher" : row.getOwnerType();
-            String scope = row.getAssetScope() == null ? "personal" : row.getAssetScope();
+            String scope = currentAssetScope(row);
             String rv = row.getReviewStatus() == null ? "none" : row.getReviewStatus();
             String st = row.getStatus() == null ? "draft" : row.getStatus();
             counts.merge("owner." + ot, 1L, Long::sum);
@@ -319,7 +319,7 @@ public class ProblemService {
             if ("course".equals(row.getVisibility()) || row.getCourseId() != null) {
                 counts.merge("visibility.course", 1L, Long::sum);
             }
-            if ((row.getReferenceCount() != null && row.getReferenceCount() >= 8)) {
+            if (highReferences.contains(row.getId())) {
                 counts.merge("ref.high", 1L, Long::sum);
             }
             if ("published".equals(st) && !"public".equals(scope) && !"pending".equals(rv)) {
@@ -672,14 +672,18 @@ public class ProblemService {
     private void decorateReferenceCounts(List<ProblemView> views) {
         List<Integer> ids = views.stream().map(ProblemView::getIdInt)
                 .filter(java.util.Objects::nonNull).distinct().toList();
-        if (ids.isEmpty()) return;
-        Map<Integer, Long> refs = problemMapper.selectList(new LambdaQueryWrapper<ProblemEntity>()
+        Map<Integer, Long> refs = referenceCounts(ids);
+        views.forEach(v -> v.setReferenceCount((int) (long) refs.getOrDefault(v.getIdInt(), 0L)));
+    }
+
+    private Map<Integer, Long> referenceCounts(List<Integer> ids) {
+        if (ids.isEmpty()) return Map.of();
+        return problemMapper.selectList(new LambdaQueryWrapper<ProblemEntity>()
                         .in(ProblemEntity::getOriginProblemId, ids)
                         .isNotNull(ProblemEntity::getSourceContextType)
                         .select(ProblemEntity::getOriginProblemId))
                 .stream()
                 .collect(Collectors.groupingBy(ProblemEntity::getOriginProblemId, Collectors.counting()));
-        views.forEach(v -> v.setReferenceCount((int) (long) refs.getOrDefault(v.getIdInt(), 0L)));
     }
 
     public ProblemView get(Long userId, boolean canManageAll, Integer id) {

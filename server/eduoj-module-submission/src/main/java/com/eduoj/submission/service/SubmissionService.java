@@ -16,6 +16,8 @@ import com.eduoj.judge.service.JudgerClient;
 import com.eduoj.problem.entity.ProblemEntity;
 import com.eduoj.problem.mapper.ProblemMapper;
 import com.eduoj.problem.service.ProblemSolveContextResolver;
+import com.eduoj.problem.service.ProblemService;
+import com.eduoj.user.mapper.UserStatsMapper;
 import com.eduoj.problem.mapper.TestcaseMapper;
 import com.eduoj.problem.service.TestcaseService;
 import com.eduoj.submission.config.AmqpConfig;
@@ -45,7 +47,6 @@ import java.util.Objects;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
 
 import java.util.ArrayList;
@@ -931,7 +932,8 @@ public class SubmissionService {
         String keyword = filter.get("keyword");
         long pageNo = parseLong(filter.get("pageNo"), 1);
         long pageSize = parseLong(filter.get("pageSize"), 20);
-        pageSize = Math.min(pageSize, 100);  // 上限 100
+        pageNo = Math.max(1, Math.min(pageNo, Integer.MAX_VALUE));
+        pageSize = Math.max(1, Math.min(pageSize, 100));
 
         // 全局公开视图: public 且无 contextId 且无 userId 过滤 → 所有人可见
         boolean isPublicGlobal = "public".equals(contextType) && (contextId == null || contextId.isEmpty())
@@ -1186,22 +1188,28 @@ public class SubmissionService {
         String scope = filter.getOrDefault("scope", "public");
         String userIdFilter = filter.get("userId");
         Long userIdFilterLong = parseNullableLong(userIdFilter);
-        boolean isPublicGlobal = "public".equals(scope) && userIdFilterLong == null;
-
-        // scope → context_type 过滤（与 applySummaryScope 口径一致；null 表示 scope=all 不过滤）
+        if (userIdFilter != null && !userIdFilter.isBlank() && userIdFilterLong == null) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "用户编号无效");
+        }
         String contextType = switch (scope) {
-            case "contest" -> "contest";
-            case "homework" -> "homework";
+            case "contest", "homework", "exam", "practice", "public" -> scope;
             case "all" -> null;
-            default -> "public";
+            default -> throw new ApiException(ErrorCode.VALIDATION_FAILED, "未知的统计范围");
         };
         Long summaryUserId = userIdFilterLong;
-        if (summaryUserId == null && !isPublicGlobal && !canManageAll) {
-            if (userId == null) throw ApiException.unauthorized();
-            summaryUserId = userId;
+        if (!canManageAll && !"public".equals(scope)) {
+            boolean other = userIdFilterLong != null && !userIdFilterLong.equals(userId);
+            if (other || userId == null) {
+                // 与列表相同：查看他人仅允许公开提交，显式指定非公开上下文时交集为空。
+                if (!"all".equals(scope)) return SubmissionSummaryView.builder()
+                        .total(0).accepted(0).acceptanceRate(0.0).today(0).build();
+                contextType = "public";
+            } else {
+                summaryUserId = userId;
+            }
         }
-        // 「今天」起点按 JVM 默认时区取，与原 sameDay(submittedAt, OffsetDateTime.now()) 口径一致
-        OffsetDateTime todayStart = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toOffsetDateTime();
+        ZoneOffset zone = ZoneOffset.ofHours(8);
+        OffsetDateTime todayStart = LocalDate.now(zone).atStartOfDay().atOffset(zone);
         // 数据库侧聚合：避免把整表（含 code/testcase_results 大字段）拉进内存计数
         Map<String, Object> agg = submissionMapper.selectSummaryCount(contextType, summaryUserId, todayStart);
         long total = ((Number) agg.getOrDefault("total", 0L)).longValue();
@@ -1221,6 +1229,7 @@ public class SubmissionService {
         var w = new LambdaQueryWrapper<SubmissionEntity>()
                 .select(SubmissionEntity::getProblemId, SubmissionEntity::getVerdict, SubmissionEntity::getSubmittedAt)
                 .eq(SubmissionEntity::getUserId, userId)
+                .apply("contest_run_kind IS DISTINCT FROM 'admin_test'")
                 .eq(SubmissionEntity::getContextType, "public")
                 .and(x -> x.eq(SubmissionEntity::getRejudgeRunKind, "submit").or().isNull(SubmissionEntity::getRejudgeRunKind))
                 .orderByDesc(SubmissionEntity::getSubmittedAt)
@@ -1246,14 +1255,24 @@ public class SubmissionService {
                 .toList();
     }
 
+    private static LambdaQueryWrapper<ProblemEntity> publicRecommendationQuery() {
+        var query = new LambdaQueryWrapper<ProblemEntity>()
+                .eq(ProblemEntity::getKind, "asset")
+                .eq(ProblemEntity::getStatus, "published");
+        ProblemService.applyPublicAssetClause(query);
+        return query;
+    }
+
     public List<UserRecommendedProblemView> recommendedProblems(Long userId, int limit) {
         int safeLimit = Math.max(1, Math.min(limit, 12));
 
-        // 1. 全场景已解决：任意上下文中正式提交 AC 过的题，一律不再推荐
+        // 1. 全场景已解决：仅依据已可见的正式 AC 排除题目
         // groupBy 在 DB 侧去重，避免把用户全部 AC 提交逐行拉回
         List<Integer> solvedProblemIds = submissionMapper.selectList(new LambdaQueryWrapper<SubmissionEntity>()
                         .select(SubmissionEntity::getProblemId)
                         .eq(SubmissionEntity::getUserId, userId)
+                        .apply("contest_run_kind IS DISTINCT FROM 'admin_test'")
+                        .apply(UserStatsMapper.RESULT_VISIBLE)
                         .eq(SubmissionEntity::getJudgeStatus, "finished")
                         .eq(SubmissionEntity::getVerdict, "AC")
                         .and(x -> x.eq(SubmissionEntity::getRejudgeRunKind, "submit").or().isNull(SubmissionEntity::getRejudgeRunKind))
@@ -1270,6 +1289,7 @@ public class SubmissionService {
         List<SubmissionEntity> recentAttempts = submissionMapper.selectList(new LambdaQueryWrapper<SubmissionEntity>()
                 .select(SubmissionEntity::getProblemId)
                 .eq(SubmissionEntity::getUserId, userId)
+                .apply("contest_run_kind IS DISTINCT FROM 'admin_test'")
                 .and(x -> x.eq(SubmissionEntity::getRejudgeRunKind, "submit").or().isNull(SubmissionEntity::getRejudgeRunKind))
                 .orderByDesc(SubmissionEntity::getSubmittedAt)
                 .last("LIMIT 200"));
@@ -1281,10 +1301,8 @@ public class SubmissionService {
             }
         }
         if (!attemptedIds.isEmpty()) {
-            Map<Integer, ProblemEntity> attemptedProblems = problemMapper.selectList(new LambdaQueryWrapper<ProblemEntity>()
-                            .in(ProblemEntity::getId, attemptedIds)
-                            .eq(ProblemEntity::getVisibility, "public")
-                            .eq(ProblemEntity::getStatus, "published"))
+            Map<Integer, ProblemEntity> attemptedProblems = problemMapper.selectList(publicRecommendationQuery()
+                            .in(ProblemEntity::getId, attemptedIds))
                     .stream()
                     .collect(java.util.stream.Collectors.toMap(ProblemEntity::getId, p -> p, (a, b) -> a));
             for (Integer problemId : attemptedIds) {
@@ -1300,6 +1318,8 @@ public class SubmissionService {
         List<SubmissionEntity> recentAc = submissionMapper.selectList(new LambdaQueryWrapper<SubmissionEntity>()
                 .select(SubmissionEntity::getProblemId)
                 .eq(SubmissionEntity::getUserId, userId)
+                .apply("contest_run_kind IS DISTINCT FROM 'admin_test'")
+                .apply(UserStatsMapper.RESULT_VISIBLE)
                 .eq(SubmissionEntity::getJudgeStatus, "finished")
                 .eq(SubmissionEntity::getVerdict, "AC")
                 .and(x -> x.eq(SubmissionEntity::getRejudgeRunKind, "submit").or().isNull(SubmissionEntity::getRejudgeRunKind))
@@ -1325,9 +1345,7 @@ public class SubmissionService {
 
         // 4. 热度候选（题库题）：优先同难度，再补其他难度
         if (candidateIds.size() < safeLimit) {
-            LambdaQueryWrapper<ProblemEntity> popularWrapper = new LambdaQueryWrapper<ProblemEntity>()
-                    .eq(ProblemEntity::getVisibility, "public")
-                    .eq(ProblemEntity::getStatus, "published")
+            LambdaQueryWrapper<ProblemEntity> popularWrapper = publicRecommendationQuery()
                     .orderByDesc(ProblemEntity::getSubmissionCount)
                     .orderByAsc(ProblemEntity::getId)
                     .last("LIMIT " + Math.max(safeLimit * 6, 36));
@@ -1353,9 +1371,7 @@ public class SubmissionService {
 
         // 5. 随机兜底：候选仍不足时，从未做过的题库题中随机补足，保证不返回空
         if (candidateIds.size() < safeLimit) {
-            LambdaQueryWrapper<ProblemEntity> fallbackWrapper = new LambdaQueryWrapper<ProblemEntity>()
-                    .eq(ProblemEntity::getVisibility, "public")
-                    .eq(ProblemEntity::getStatus, "published");
+            LambdaQueryWrapper<ProblemEntity> fallbackWrapper = publicRecommendationQuery();
             if (!solvedProblemIds.isEmpty()) {
                 fallbackWrapper.notIn(ProblemEntity::getId, solvedProblemIds);
             }
@@ -1371,14 +1387,13 @@ public class SubmissionService {
 
         if (candidateIds.isEmpty()) return List.of();
 
-        Map<Integer, ProblemEntity> problemMap = problemMapper.selectList(new LambdaQueryWrapper<ProblemEntity>()
+        Map<Integer, ProblemEntity> problemMap = problemMapper.selectList(publicRecommendationQuery()
                         .in(ProblemEntity::getId, candidateIds))
                 .stream()
                 .collect(java.util.stream.Collectors.toMap(ProblemEntity::getId, item -> item));
         return candidateIds.stream()
                 .map(problemMap::get)
                 .filter(java.util.Objects::nonNull)
-                .filter(problem -> "public".equals(problem.getVisibility()) && "published".equals(problem.getStatus()))
                 .limit(safeLimit)
                 .map(problem -> new UserRecommendedProblemView(
                         "P" + problem.getId(),

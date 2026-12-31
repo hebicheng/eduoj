@@ -117,7 +117,7 @@ public class ContestService {
                     .stream().map(ContestRegistrationEntity::getContestId).distinct().toList();
             if (mineIds.isEmpty()) {
                 return new ContestPageResult(List.of(), 0L, pageNo == null ? 1 : pageNo, pageSize == null ? 20 : pageSize,
-                        withMyCount(scopeStatusCounts(countBase), userId));
+                        Map.of("all", 0L, "running", 0L, "waiting", 0L, "ended", 0L, "archived", 0L, "my", 0L));
             }
             query.in(ContestEntity::getId, mineIds);
             countBase.in(ContestEntity::getId, mineIds);
@@ -147,18 +147,18 @@ public class ContestService {
         }
         // total：过滤后总数（不含分页；PG 的 COUNT 不允许带 ORDER BY，排序在 count 之后追加）
         Long total = contestMapper.selectCount(query);
-        query.orderByDesc(ContestEntity::getPinned).orderByDesc(ContestEntity::getStartAt).orderByDesc(ContestEntity::getCreatedAt);
+        query.orderByDesc(ContestEntity::getPinned).orderByDesc(ContestEntity::getStartAt).orderByDesc(ContestEntity::getCreatedAt).orderByDesc(ContestEntity::getId);
         int page = pageNo == null || pageNo < 1 ? 1 : pageNo;
         int size = pageSize == null || pageSize < 1 ? 20 : Math.min(pageSize, 200);
         query.last("LIMIT " + size + " OFFSET " + Math.max(0, (page - 1) * size));
         List<ContestEntity> entities = contestMapper.selectList(query);
         entities = filterVisibleContests(entities, userId, canManageAll);
         List<ContestListItemView> views = toListItems(entities, userId, canManageAll);
-        return new ContestPageResult(views, total == null ? 0L : total, page, size, withMyCount(scopeStatusCounts(countBase), userId));
+        return new ContestPageResult(views, total == null ? 0L : total, page, size, withMyCount(scopeStatusCounts(countBase), userId, canManageAll));
     }
 
     /** 在状态计数基础上补充"我参赛/进入过"的比赛数（my tab 统计） */
-    private Map<String, Long> withMyCount(Map<String, Long> counts, Long userId) {
+    private Map<String, Long> withMyCount(Map<String, Long> counts, Long userId, boolean canManageAll) {
         if (userId == null) return counts;
         // 与 participated 列表完全同口径：按 contestId 去重（正式+虚拟对同一比赛最多 2 条记录），
         // 且排除课程活动（origin 非空）与归档比赛——否则"已参赛 N 场"会用记录数导致虚高（如 11 场 vs 10 条）。
@@ -171,6 +171,8 @@ public class ContestService {
             Long cnt = contestMapper.selectCount(Wrappers.lambdaQuery(ContestEntity.class)
                     .isNull(ContestEntity::getOrigin)
                     .ne(ContestEntity::getLifecycleStatus, "archived")
+                    .and(!canManageAll, q -> q.ne(ContestEntity::getVisibility, "private")
+                            .or().eq(ContestEntity::getCreatorId, userId))
                     .in(ContestEntity::getId, mineIds));
             my = cnt == null ? 0 : cnt;
         }
@@ -225,7 +227,7 @@ public class ContestService {
     public List<Map<String, Object>> calendar(String month) {
         YearMonth ym;
         if (month == null || month.isBlank()) {
-            ym = YearMonth.now();
+            ym = YearMonth.now(java.time.ZoneOffset.ofHours(8));
         } else {
             try {
                 ym = YearMonth.parse(month);
@@ -234,8 +236,8 @@ public class ContestService {
                 throw new ApiException(ErrorCode.VALIDATION_FAILED, "月份格式不正确（应为 yyyy-MM）");
             }
         }
-        OffsetDateTime from = ym.atDay(1).atStartOfDay().atOffset(java.time.ZoneOffset.UTC);
-        OffsetDateTime to = ym.plusMonths(1).atDay(1).atStartOfDay().atOffset(java.time.ZoneOffset.UTC);
+        OffsetDateTime from = ym.atDay(1).atStartOfDay().atOffset(java.time.ZoneOffset.ofHours(8));
+        OffsetDateTime to = ym.plusMonths(1).atDay(1).atStartOfDay().atOffset(java.time.ZoneOffset.ofHours(8));
         LambdaQueryWrapper<ContestEntity> query = Wrappers.lambdaQuery(ContestEntity.class)
                 .isNull(ContestEntity::getOrigin) // 课程活动不出现在比赛日历
                 .ge(ContestEntity::getStartAt, from)
@@ -245,7 +247,7 @@ public class ContestService {
         // 按日分组
         Map<Integer, List<Map<String, Object>>> byDay = new TreeMap<>();
         for (ContestEntity c : contests) {
-            int day = c.getStartAt().getDayOfMonth();
+            int day = c.getStartAt().withOffsetSameInstant(java.time.ZoneOffset.ofHours(8)).getDayOfMonth();
             byDay.computeIfAbsent(day, k -> new ArrayList<>()).add(Map.of(
                     "id", c.getId(),
                     "title", c.getTitle() == null ? "" : c.getTitle(),
@@ -267,24 +269,10 @@ public class ContestService {
 
     /** 管理员工作台统计卡。 */
     public Map<String, Object> stats() {
-        Long running = contestMapper.selectCount(Wrappers.lambdaQuery(ContestEntity.class)
-                .isNull(ContestEntity::getOrigin) // 课程作业/考试活动不计入比赛统计
-                .eq(ContestEntity::getLifecycleStatus, "running"));
-        Long waiting = contestMapper.selectCount(Wrappers.lambdaQuery(ContestEntity.class)
-                .isNull(ContestEntity::getOrigin)
-                .eq(ContestEntity::getLifecycleStatus, "waiting"));
-        Long ended = contestMapper.selectCount(Wrappers.lambdaQuery(ContestEntity.class)
-                .isNull(ContestEntity::getOrigin)
-                .eq(ContestEntity::getLifecycleStatus, "ended"));
-        Long archived = contestMapper.selectCount(Wrappers.lambdaQuery(ContestEntity.class)
-                .isNull(ContestEntity::getOrigin)
-                .eq(ContestEntity::getLifecycleStatus, "archived"));
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("running", running);
-        result.put("waiting", waiting);
-        result.put("ended", ended);
-        result.put("archived", archived);
-        result.put("total", running + waiting + ended + archived);
+        Map<String, Long> counts = scopeStatusCounts(Wrappers.lambdaQuery(ContestEntity.class)
+                .isNull(ContestEntity::getOrigin));
+        Map<String, Object> result = new LinkedHashMap<>(counts);
+        result.put("total", counts.get("all") + counts.get("archived"));
         return result;
     }
 
@@ -298,7 +286,7 @@ public class ContestService {
         OffsetDateTime to = now.plusDays(days);
         LambdaQueryWrapper<ContestEntity> query = Wrappers.lambdaQuery(ContestEntity.class)
                 .isNull(ContestEntity::getOrigin) // 课程作业/考试活动不出现在比赛工作台
-                .in(ContestEntity::getLifecycleStatus, List.of("waiting", "running"))
+                .ne(ContestEntity::getLifecycleStatus, "archived")
                 .ge(ContestEntity::getStartAt, now)
                 .le(ContestEntity::getStartAt, to)
                 .orderByAsc(ContestEntity::getStartAt);
@@ -857,6 +845,9 @@ public class ContestService {
                     patch.get("content"), patch.containsKey("label") ? ref.getLabel() : null);
         }
         contextProblemMapper.updateMetadata(ref, patch);
+        if (patch.containsKey("released") || patch.containsKey("label") || patch.containsKey("weight")) {
+            contestStandingService.evictContestCache(contestId);
+        }
         return toView(contestId, userId, canManageAll, true);
     }
 
@@ -988,18 +979,9 @@ public class ContestService {
             List<ContestView.ContestProblemRefView> items = List.of();
             if (canViewProblems) {
                 List<ContextProblemEntity> refs = refsByContest.getOrDefault(contest.getId(), List.of());
-                // released 用于分时放题：仅当存在“部分放出”时才对学生隐藏未放出题。
-                // 若比赛已非草稿且全部未放出（常见于未走 publish 的历史数据），则对学生可见，避免“配置了题但前端空白”。
-                boolean selectiveRelease = refs.stream().anyMatch(ref -> Boolean.TRUE.equals(ref.getReleased()))
-                        && refs.stream().anyMatch(ref -> !Boolean.TRUE.equals(ref.getReleased()));
-                String lifecycle = contest.getLifecycleStatus();
-                boolean publishedLifecycle = lifecycle != null
-                        && !"waiting".equals(lifecycle)
-                        && !"archived".equals(lifecycle);
+                boolean review = contest.getOrigin() == null && ("ended".equals(decision.phase()) || registeredVirtual);
                 items = refs.stream()
-                        .filter(ref -> canSeeAllProblems
-                                || Boolean.TRUE.equals(ref.getReleased())
-                                || (publishedLifecycle && !selectiveRelease))
+                        .filter(ref -> canSeeAllProblems || Boolean.TRUE.equals(ref.getReleased()) || review)
                         .map(ref -> ContestView.ContestProblemRefView.from(ref, problemMap.get(ref.getProblemId()), ref.getScore()))
                         .toList();
             }

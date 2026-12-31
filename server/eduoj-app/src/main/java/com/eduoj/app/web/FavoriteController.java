@@ -62,11 +62,11 @@ public class FavoriteController {
     @GetMapping("/api/favorites/counts")
     public ApiResponse<java.util.Map<String, Long>> counts(@AuthenticationPrincipal AuthPrincipal me) {
         return ApiResponse.ok(java.util.Map.of(
-                "problem", favoriteService.countByType(me.userId(), "problem"),
-                "course", favoriteService.countByType(me.userId(), "course"),
-                "contest", favoriteService.countByType(me.userId(), "contest"),
-                "practice", favoriteService.countByType(me.userId(), "practice"),
-                "practice_collection", favoriteService.countByType(me.userId(), "practice_collection")));
+                "problem", favoriteService.countByType(me, "problem"),
+                "course", favoriteService.countByType(me, "course"),
+                "contest", favoriteService.countByType(me, "contest"),
+                "practice", favoriteService.countByType(me, "practice"),
+                "practice_collection", favoriteService.countByType(me, "practice_collection")));
     }
 
     /** 我的收藏分页（type 必填；items 为目标对象视图，按收藏时间倒序） */
@@ -76,7 +76,9 @@ public class FavoriteController {
                                                 @RequestParam(defaultValue = "1") int pageNo,
                                                 @RequestParam(defaultValue = "10") int pageSize) {
         validateType(type);
-        FavoriteService.FavoritePage page = favoriteService.listPage(me.userId(), type, pageNo, pageSize);
+        pageNo = Math.max(1, pageNo);
+        pageSize = Math.max(1, Math.min(pageSize, 50));
+        FavoriteService.FavoritePage page = favoriteService.listPage(me, type, pageNo, pageSize);
         List<String> ids = page.items().stream().map(FavoriteEntity::getTargetId).toList();
         List<?> items;
         switch (type) {
@@ -90,6 +92,18 @@ public class FavoriteController {
                     me.can(com.eduoj.common.security.Capability.PRACTICE_MANAGE_ALL), ids);
             default -> items = List.of();
         }
+        // 各模块批量 IN 查询不保证顺序。
+        var order = new java.util.HashMap<String, Integer>();
+        for (int i = 0; i < ids.size(); i++) order.put(ids.get(i), i);
+        items = items.stream().sorted(java.util.Comparator.comparingInt(item -> order.getOrDefault(
+                switch (item) {
+                    case com.eduoj.problem.dto.ProblemView p -> String.valueOf(p.getIdInt());
+                    case com.eduoj.course.dto.CourseView c -> c.id();
+                    case com.eduoj.contest.dto.ContestView c -> c.getId();
+                    case com.eduoj.contest.practice.PracticeListItemView p -> p.getId();
+                    case com.eduoj.contest.collection.PracticeCollectionListItemView c -> c.getId();
+                    default -> "";
+                }, ids.size()))).toList();
         return ApiResponse.ok(new FavoritePageResult(items, page.total(), pageNo, pageSize));
     }
 

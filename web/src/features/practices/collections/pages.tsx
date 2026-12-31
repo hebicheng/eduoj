@@ -42,7 +42,7 @@ function CollectionCard({ item, loggedIn, toast, onClick }: { item: PracticeColl
           <span className="cc-meta">{item.practiceCount} 个练习 · {item.problemCount} 题</span>
           <span className="sp" />
           {loggedIn ? <span className="cc-solved">{totalCount > 0 ? `已解 ${item.solved ?? 0}/${totalCount}` : '暂无题目'}</span> : null}
-          <span className="cc-users"><Users size={13} />{item.participants} 人练习</span>
+          <span className="cc-users"><Users size={13} />{item.participants} 人次</span>
         </div>
       </div>
     </button>
@@ -243,7 +243,7 @@ export function PracticeCollectionDetailPage({ user, toast, collectionId }: { us
           {collection.ownerName || (collection.participants ?? 0) > 0 || collection.createdAt ? (
             <p className="muted collection-hero-meta">
               {collection.ownerName ? <span>创建者 {collection.ownerName}</span> : null}
-              {(collection.participants ?? 0) > 0 ? <span>{collection.participants} 人练习</span> : null}
+              {(collection.participants ?? 0) > 0 ? <span>{collection.participants} 人次</span> : null}
               {collection.createdAt ? <span>{collection.createdAt.slice(0, 10)} 创建</span> : null}
             </p>
           ) : null}

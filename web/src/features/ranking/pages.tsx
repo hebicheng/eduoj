@@ -216,7 +216,7 @@ export function RankingPage({ user }: { user: User | null }) {
 
               {!isCourse && movers.length ? (
                 <div className="rank-side-sec">
-                  <div className="rank-side-hd"><TrendingUp style={{ color: 'var(--ac)' }} />{scope === 'weekly' ? '本周冲榜' : scope === 'monthly' ? '本月冲榜' : '冲榜先锋'}</div>
+                  <div className="rank-side-hd"><TrendingUp style={{ color: 'var(--ac)' }} />{scope === 'weekly' ? '近 7 天冲榜' : scope === 'monthly' ? '近 30 天冲榜' : '冲榜先锋'}</div>
                   <div className="stack mt-12">
                     {movers.map((row) => {
                       const delta = row.delta ?? 0;

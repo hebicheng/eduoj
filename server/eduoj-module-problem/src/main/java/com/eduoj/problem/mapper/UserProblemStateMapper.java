@@ -28,8 +28,10 @@ public interface UserProblemStateMapper {
             WHERE user_id = #{userId}
               AND problem_id = #{problemId}
               AND context_type = 'public'
+              AND contest_run_kind IS DISTINCT FROM 'admin_test'
+              AND COALESCE(rejudge_run_kind, 'submit') = 'submit'
               AND judge_status = 'finished'
-            ORDER BY score DESC, submitted_at DESC
+            ORDER BY (verdict = 'AC') DESC, score DESC, submitted_at DESC, id DESC
             LIMIT 1
             """)
     @SuppressWarnings("unchecked")
@@ -82,7 +84,7 @@ public interface UserProblemStateMapper {
                 </otherwise>
               </choose>
               AND judge_status = 'finished'
-            ORDER BY score DESC, submitted_at DESC
+            ORDER BY (verdict = 'AC') DESC, score DESC, submitted_at DESC, id DESC
             LIMIT 1
             </script>
             """)
@@ -109,7 +111,7 @@ public interface UserProblemStateMapper {
               </choose>
               AND judge_status = 'finished'
               AND submitted_at &lt; #{beforeAt}
-            ORDER BY score DESC, submitted_at DESC
+            ORDER BY (verdict = 'AC') DESC, score DESC, submitted_at DESC, id DESC
             LIMIT 1
             </script>
             """)
@@ -254,6 +256,8 @@ public interface UserProblemStateMapper {
             FROM submissions
             WHERE user_id = #{userId}
               AND context_type = 'public'
+              AND contest_run_kind IS DISTINCT FROM 'admin_test'
+              AND COALESCE(rejudge_run_kind, 'submit') = 'submit'
               AND judge_status = 'finished'
               AND problem_id IN
                 <foreach item='id' collection='problemIds' open='(' separator=',' close=')'>
@@ -276,8 +280,17 @@ public interface UserProblemStateMapper {
             FROM submissions
             WHERE user_id = #{userId}
               AND (rejudge_run_kind = 'submit' OR rejudge_run_kind IS NULL)
+              AND contest_run_kind IS DISTINCT FROM 'admin_test'
             GROUP BY DATE(submitted_at AT TIME ZONE 'Asia/Shanghai')
             ORDER BY 1 ASC
             """)
     java.util.List<java.util.Map<String, Object>> selectDailySubmissionCounts(@Param("userId") Long userId);
+
+    @Select("""
+            SELECT DISTINCT problem_id FROM submissions
+            WHERE user_id = #{userId} AND context_type = 'public' AND judge_status = 'finished'
+              AND verdict = 'AC' AND COALESCE(rejudge_run_kind, 'submit') = 'submit'
+              AND contest_run_kind IS DISTINCT FROM 'admin_test'
+            """)
+    java.util.Set<Integer> publicSolvedIds(@Param("userId") Long userId);
 }

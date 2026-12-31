@@ -128,7 +128,7 @@ public class ActivityEngineFacadeImpl implements ActivityEngineFacade {
         return contestService.listProblems(operatorId, SYSTEM_DELEGATED, activityId).stream()
                 .map(p -> new ActivityProblemView(p.getLabel(), p.getProblemId(),
                         p.getAliasTitle() != null ? p.getAliasTitle() : p.getProblemTitle(),
-                        p.getScore() == null ? null : OiScore.fullScore(p.getScore(), p.getWeight()),
+                        OiScore.fullScore(p.getScore(), p.getWeight()),
                         p.getProblemPracticeMode(),
                         p.getAliasTitle(), p.getReleased()))
                 .toList();

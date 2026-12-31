@@ -25,6 +25,7 @@ public class AuthController {
 
     private final AuthService authService;
     private final TokenService tokenService;
+    private final com.eduoj.user.service.UserService userService;
 
     public record LoginRequest(@NotBlank String username, @NotBlank String password, Boolean remember,
                                @NotBlank String captchaVerification) {}
@@ -51,7 +52,7 @@ public class AuthController {
         return ApiResponse.ok(Map.of(
                 "token", result.token(),
                 "refreshToken", result.refreshToken(),
-                "user", UserView.from(result.user())));
+                "user", userService.view(result.user())));
     }
 
     @PostMapping("/api/auth/refresh")
@@ -110,7 +111,7 @@ public class AuthController {
 
     @GetMapping("/api/users/me")
     public ApiResponse<UserView> me(@AuthenticationPrincipal AuthPrincipal principal) {
-        return ApiResponse.ok(UserView.from(authService.requireUser(principal.userId())));
+        return ApiResponse.ok(userService.view(authService.requireUser(principal.userId())));
     }
 
     /** 前端 session.me() 调用的别名(与 /api/users/me 同逻辑) */

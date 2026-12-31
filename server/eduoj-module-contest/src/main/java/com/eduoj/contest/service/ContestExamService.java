@@ -226,7 +226,7 @@ public class ContestExamService {
         List<ContestExamSessionEntity> sessions = sessionMapper.selectList(Wrappers.lambdaQuery(ContestExamSessionEntity.class)
                 .eq(ContestExamSessionEntity::getContestId, contestId)
                 .orderByDesc(ContestExamSessionEntity::getLastSeenAt));
-        Map<Long, UserEntity> users = userMapper.selectByIds(sessions.stream()
+        Map<Long, UserEntity> users = sessions.isEmpty() ? Map.of() : userMapper.selectByIds(sessions.stream()
                         .map(ContestExamSessionEntity::getUserId).distinct().toList())
                 .stream().collect(Collectors.toMap(UserEntity::getId, user -> user, (a, b) -> a));
         Map<Integer, String> problemLabels = loadProblemLabels(contestId);
@@ -287,7 +287,7 @@ public class ContestExamService {
             row.put("status", session.getStatus());
             row.put("presence", presence);
             row.put("online", "online".equals(presence));
-            row.put("offline", offline);
+            row.put("offline", "offline".equals(presence));
             row.put("handedIn", "ended".equals(session.getStatus()));
             row.put("enteredAt", iso(session.getEnteredAt()));
             row.put("lastSeenAt", iso(session.getLastSeenAt()));

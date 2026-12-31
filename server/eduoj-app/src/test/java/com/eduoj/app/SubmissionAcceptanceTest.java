@@ -153,7 +153,7 @@ class SubmissionAcceptanceTest {
         var bank = session.getMapper(ProblemMapper.class);
         stats = session.getMapper(UserStatsMapper.class);
         search = new SearchService(bank, session.getMapper(ContestMapper.class), session.getMapper(CourseMapper.class),
-                session.getMapper(UserMapper.class), session.getMapper(AnnouncementMapper.class), session.getMapper(TagMapper.class),
+                session.getMapper(UserMapper.class), stats, session.getMapper(AnnouncementMapper.class), session.getMapper(TagMapper.class),
                 session.getMapper(PracticeCollectionMapper.class), mock(com.eduoj.contest.collection.PracticeCollectionService.class));
         var cases = session.getMapper(TestcaseMapper.class);
         var scores = new com.eduoj.problem.service.ContestProblemScoreSyncService(bank, cases, db);

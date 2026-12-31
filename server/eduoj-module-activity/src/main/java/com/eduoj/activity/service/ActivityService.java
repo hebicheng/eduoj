@@ -216,7 +216,7 @@ public class ActivityService {
         q.eq(ActivityEntity::getStatus, "published")
                 .eq(ActivityEntity::getBannerEnabled, true)
                 .and(w -> w.isNull(ActivityEntity::getStartAt).or().le(ActivityEntity::getStartAt, now))
-                .and(w -> w.isNull(ActivityEntity::getEndAt).or().ge(ActivityEntity::getEndAt, now))
+                .and(w -> w.isNull(ActivityEntity::getEndAt).or().gt(ActivityEntity::getEndAt, now))
                 .in(ActivityEntity::getVisibility, "public", "password");
         q.orderByDesc(ActivityEntity::getBannerWeight).orderByDesc(ActivityEntity::getStartAt);
         return activityMapper.selectList(q).stream()
@@ -232,13 +232,11 @@ public class ActivityService {
         if (userId == null) {
             q.in(ActivityEntity::getVisibility, "public", "password");
         }
-        if (phase != null && !"all".equals(phase)) {
-            applyPhaseCondition(q, phase, now);
-        }
         if (keyword != null && !keyword.isBlank()) {
             q.like(ActivityEntity::getTitle, keyword.trim());
         }
-        if (mine && userId != null) {
+        if (mine && userId == null) throw ApiException.unauthorized();
+        if (mine) {
             List<String> ids = registrationMapper.selectList(
                             new LambdaQueryWrapper<ActivityRegistrationEntity>()
                                     .eq(ActivityRegistrationEntity::getUserId, userId)
@@ -247,31 +245,25 @@ public class ActivityService {
                     .stream().map(ActivityRegistrationEntity::getActivityId).toList();
             if (ids.isEmpty()) {
                 return new ActivityPageResult(List.of(), 0, pageNo == null ? 1 : pageNo, pageSize == null ? 20 : pageSize,
-                        phaseCounts(now));
+                        Map.of("open", 0L, "upcoming", 0L, "ended", 0L, "all", 0L));
             }
             q.in(ActivityEntity::getId, ids);
         }
+        Map<String, Long> counts = phaseCounts(q.clone(), now);
+        if (phase != null) applyPhaseCondition(q, phase, now);
         long total = activityMapper.selectCount(q);
         int page = pageNo == null || pageNo < 1 ? 1 : pageNo;
         int size = pageSize == null || pageSize < 1 ? 10 : Math.min(pageSize, 200);
-        q.orderByDesc(ActivityEntity::getStartAt).orderByDesc(ActivityEntity::getCreatedAt);
-        q.last("LIMIT " + size + " OFFSET " + Math.max(0, (page - 1) * size));
+        // 在分页前排序。时间来自服务端的 OffsetDateTime，分页参数均为有界整数。
+        String at = "TIMESTAMPTZ '" + now + "'";
+        q.last("ORDER BY CASE WHEN start_at > " + at + " THEN 1 WHEN end_at <= " + at
+                + " THEN 2 ELSE 0 END, start_at DESC, created_at DESC, id LIMIT "
+                + size + " OFFSET " + ((long) (page - 1) * size));
         List<ActivityEntity> entities = activityMapper.selectList(q);
         List<ActivityListItemView> items = new ArrayList<>(entities.stream()
                 .map(e -> ActivityListItemView.from(e, countRegistrations(e.getId()), ActivityListItemView.derivePhase(e, now)))
                 .toList());
-        // 进行中(open)排最前,其次即将开始(upcoming),最后已结束(ended);同阶段保持 startAt 倒序(DB 已排)
-        items.sort((a, b) -> Integer.compare(phaseRank(a.getPhase()), phaseRank(b.getPhase())));
-        return new ActivityPageResult(items, total, page, size, phaseCounts(now));
-    }
-
-    /** 阶段排序权重:进行中最前 */
-    private static int phaseRank(String phase) {
-        return switch (phase) {
-            case "open" -> 0;
-            case "upcoming" -> 1;
-            default -> 2;
-        };
+        return new ActivityPageResult(items, total, page, size, counts);
     }
 
     public ActivityView getActivity(String id, Long userId) {
@@ -297,7 +289,9 @@ public class ActivityService {
     @Transactional
     public ActivityRegistrationView register(Long userId, String id, Map<String, Object> payload) {
         if (userId == null) throw ApiException.unauthorized();
-        ActivityEntity e = requireActivity(id);
+        ActivityEntity e = activityMapper.selectOne(new LambdaQueryWrapper<ActivityEntity>()
+                .eq(ActivityEntity::getId, id).last("FOR UPDATE"));
+        if (e == null) throw ApiException.notFound("活动不存在");
         if (!"published".equals(e.getStatus())) throw new ApiException(ErrorCode.CONFLICT, "活动未发布,无法报名");
         // 口令可见性:服务端校验口令(不放前端),口令错误拦截报名
         if ("password".equals(e.getVisibility())) {
@@ -460,10 +454,10 @@ public class ActivityService {
         return ActivityRegistrationView.from(r, members);
     }
 
-    private Map<String, Long> phaseCounts(OffsetDateTime now) {
+    private Map<String, Long> phaseCounts(LambdaQueryWrapper<ActivityEntity> base, OffsetDateTime now) {
         Map<String, Long> counts = new HashMap<>();
         List<ActivityEntity> published = activityMapper.selectList(
-                new LambdaQueryWrapper<ActivityEntity>().eq(ActivityEntity::getStatus, "published"));
+                base.select(ActivityEntity::getStatus, ActivityEntity::getStartAt, ActivityEntity::getEndAt));
         long open = 0, upcoming = 0, ended = 0;
         for (ActivityEntity e : published) {
             String p = ActivityListItemView.derivePhase(e, now);
@@ -480,7 +474,8 @@ public class ActivityService {
 
     private void applyPhaseCondition(LambdaQueryWrapper<ActivityEntity> q, String phase, OffsetDateTime now) {
         switch (phase) {
-            case "open" -> q.le(ActivityEntity::getStartAt, now).gt(ActivityEntity::getEndAt, now);
+            case "open" -> q.and(w -> w.isNull(ActivityEntity::getStartAt).or().le(ActivityEntity::getStartAt, now))
+                    .and(w -> w.isNull(ActivityEntity::getEndAt).or().gt(ActivityEntity::getEndAt, now));
             case "upcoming" -> q.gt(ActivityEntity::getStartAt, now);
             case "ended" -> q.le(ActivityEntity::getEndAt, now);
             default -> { }

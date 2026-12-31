@@ -13,13 +13,16 @@ export function courseStatusMeta(status: string) {
 /** 作业/考试状态 → Badge tone/中文文案。
  * published 时按时间窗显示阶段（未开始/进行中/已结束），与考试/作业详情页的时间判定保持一致；
  * 不传时间窗或时间缺失时回退状态机标签（进行中）。 */
-export function assignmentStatusMeta(status: string, window?: { startsAt?: string | null; endsAt?: string | null; now?: number }) {
+export function assignmentStatusMeta(status: string, window?: { startsAt?: string | null; endsAt?: string | null; type?: string; allowLate?: boolean; now?: number }) {
   if (status === 'published' && window) {
     const now = window.now ?? Date.now();
     const start = window.startsAt ? new Date(window.startsAt).getTime() : null;
     const end = window.endsAt ? new Date(window.endsAt).getTime() : null;
     if (start != null && Number.isFinite(start) && now < start) return { tone: 'gray', label: '未开始' };
-    if (end != null && Number.isFinite(end) && now >= end) return { tone: 'muted', label: '已结束' };
+    if (end != null && Number.isFinite(end) && now >= end) {
+      if (window.type === 'homework' && window.allowLate !== false) return { tone: 'info', label: '可补交' };
+      return { tone: 'muted', label: '已结束' };
+    }
     return { tone: 'ac', label: '进行中' };
   }
   switch (status) {

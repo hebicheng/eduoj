@@ -47,29 +47,38 @@ export function ProfilePage({ user, toast, onUserChanged }: { user: User; toast:
   const [pubLoading, setPubLoading] = useState(!isSelf);
   useEffect(() => {
     if (isSelf) return;
+    let active = true;
     setPubLoading(true);
+    setPublicProfile(null);
+    setStats(null);
+    setRatingRecords([]);
+    setSubs([]);
+    setHeatmapPoints(undefined);
+    setTopicMastery([]);
     // 他人公开主页：资料卡 + Rating 走势 + 最近公开提交 + 公开统计（热度图/难度分布/知识点掌握，均公开口径）
     Promise.allSettled([
       api.getUserProfile(targetId as number),
       api.getUserRatingRecords(String(targetId)),
-      api.listSubmissions({ userId: String(targetId), pageNo: 1, pageSize: 8 }),
+      api.listSubmissions({ userId: String(targetId), contextType: 'public', pageNo: 1, pageSize: 8 }),
       api.getUserStats(targetId as number),
       api.getUserActivityHeatmap(targetId as number),
       api.getUserTopicMastery(targetId as number),
     ]).then(([profileRes, ratingRes, submissionRes, statsRes, heatmapRes, topicRes]) => {
+      if (!active) return;
       if (profileRes.status === 'fulfilled') setPublicProfile(profileRes.value);
       if (ratingRes.status === 'fulfilled' && Array.isArray(ratingRes.value)) setRatingRecords(ratingRes.value);
       if (submissionRes.status === 'fulfilled') setSubs(submissionRes.value.data ?? []);
       if (statsRes.status === 'fulfilled') setStats(statsRes.value);
-      if (heatmapRes.status === 'fulfilled') setHeatmapPoints(heatmapRes.value);
+      setHeatmapPoints(heatmapRes.status === 'fulfilled' ? heatmapRes.value : null);
       if (topicRes.status === 'fulfilled') setTopicMastery(topicRes.value);
-    }).finally(() => setPubLoading(false));
+    }).finally(() => { if (active) setPubLoading(false); });
+    return () => { active = false; };
   }, [isSelf, targetId]);
 
   const [subs, setSubs] = useState<Submission[]>([]);
   const [selectedSubmission, setSelectedSubmission] = useState<Submission | null>(null);
   const [stats, setStats] = useState<UserStats | null>(null);
-  const [heatmapPoints, setHeatmapPoints] = useState<UserActivityPoint[]>([]);
+  const [heatmapPoints, setHeatmapPoints] = useState<UserActivityPoint[] | null | undefined>(undefined);
   const [topicMastery, setTopicMastery] = useState<UserTopicMastery[]>([]);
   const [ratingRecords, setRatingRecords] = useState<RatingRecord[]>([]);
   /** 最近提交表格的题目字典（从提交行自带字段回退构造） */
@@ -217,6 +226,12 @@ export function ProfilePage({ user, toast, onUserChanged }: { user: User; toast:
 
   useEffect(() => {
     if (!isSelf) return;
+    let active = true;
+    setStats(null);
+    setRatingRecords([]);
+    setSubs([]);
+    setHeatmapPoints(undefined);
+    setTopicMastery([]);
     Promise.allSettled([
       api.listSubmissions({ userId: user.id, pageNo: 1, pageSize: 8 }),
       api.getMyStats(),
@@ -224,12 +239,14 @@ export function ProfilePage({ user, toast, onUserChanged }: { user: User; toast:
       api.getMyTopicMastery(),
       api.getUserRatingRecords(user.id),
     ]).then(([submissionRes, statsRes, heatmapRes, topicRes, ratingRes]) => {
+      if (!active) return;
       if (submissionRes.status === 'fulfilled') setSubs(submissionRes.value.data ?? []);
       if (statsRes.status === 'fulfilled') setStats(statsRes.value);
-      if (heatmapRes.status === 'fulfilled') setHeatmapPoints(heatmapRes.value);
+      setHeatmapPoints(heatmapRes.status === 'fulfilled' ? heatmapRes.value : null);
       if (topicRes.status === 'fulfilled') setTopicMastery(topicRes.value);
       if (ratingRes.status === 'fulfilled' && Array.isArray(ratingRes.value)) setRatingRecords(ratingRes.value);
     });
+    return () => { active = false; };
   }, [user.id, isSelf]);
 
   // 难度环形图
@@ -288,18 +305,19 @@ export function ProfilePage({ user, toast, onUserChanged }: { user: User; toast:
             <div className="k"><div className="v">{stats?.solvedCount ?? publicProfile.solved ?? 0}</div><div className="lab"><CheckCircle2 />已通过题目</div></div>
             <div className="k"><div className="v">{stats?.totalSubmissions ?? publicProfile.submissions ?? 0}</div><div className="lab"><Send />提交次数</div></div>
             <div className="k"><div className="v">{publicProfile.rating ?? 0}</div><div className="lab"><TrendingUp />Rating</div></div>
-            <div className="k"><div className="v">#{publicProfile.rank ?? 0}</div><div className="lab"><Medal />全校排名</div></div>
+            <div className="k"><div className="v">{publicProfile.rank ? '#' + publicProfile.rank : '—'}</div><div className="lab"><Medal />学生榜排名</div></div>
           </div>
         </Card>
 
-        {/* 提交热度图（公开刷题口径） */}
+        {/* 提交热度图（全场景正式提交） */}
         <Card className="mb-16">
-          <CardHeader title={`过去一年提交 ${(stats?.yearlySubmissions ?? 0).toLocaleString()} 次`} icon={<Activity style={{ color: 'var(--brand)' }} />} action={<Badge tone="gray"><Flame style={{ color: 'var(--tle)' }} />当前连续 {stats?.currentStreak ?? 0} 天</Badge>} />
+          <CardHeader title={`过去一年提交 ${stats?.yearlySubmissions?.toLocaleString() ?? '—'} 次`} icon={<Activity style={{ color: 'var(--brand)' }} />} action={<Badge tone="gray"><Flame style={{ color: 'var(--tle)' }} />当前连续 {stats?.currentStreak ?? '—'} 天</Badge>} />
           <div className="card-bd">
-            <Heatmap
-              points={heatmapPoints}
-              totalLabel={`活跃 ${stats?.activeDaysPastYear ?? 0} 天 · 全年提交峰值 ${stats?.peakDailySubmissionsPastYear ?? 0} 次/日`}
-            />
+            {heatmapPoints === undefined ? <Skeleton layout="text" /> : heatmapPoints === null
+              ? <EmptyState title="提交热力图加载失败" tone="warn" />
+              : <Heatmap points={heatmapPoints}
+              totalLabel={`活跃 ${stats?.activeDaysPastYear ?? '—'} 天 · 全年提交峰值 ${stats?.peakDailySubmissionsPastYear ?? '—'} 次/日`}
+            />}
           </div>
         </Card>
 
@@ -384,21 +402,22 @@ export function ProfilePage({ user, toast, onUserChanged }: { user: User; toast:
           </div>
         </div>
         <div className="kstats">
-          <div className="k"><div className="v">{stats?.solvedCount ?? user.solved}</div><div className="lab"><CheckCircle2 />已通过题目</div></div>
-          <div className="k"><div className="v">{stats?.contestCount ?? 0}</div><div className="lab"><Trophy />参加比赛</div></div>
-          <div className="k"><div className="v">{stats?.longestStreak ?? 0}<small>天</small></div><div className="lab"><Flame />最长连续打卡</div></div>
-          <div className="k"><div className="v">#{stats?.rank ?? 0}</div><div className="lab"><Medal />全校排名</div></div>
+          <div className="k"><div className="v">{stats?.solvedCount ?? '—'}</div><div className="lab"><CheckCircle2 />已通过题目</div></div>
+          <div className="k"><div className="v">{stats?.contestCount ?? '—'}</div><div className="lab"><Trophy />有提交的比赛</div></div>
+          <div className="k"><div className="v">{stats?.longestStreak ?? '—'}<small>天</small></div><div className="lab"><Flame />最长连续打卡</div></div>
+          <div className="k"><div className="v">{stats?.rank ? '#' + stats.rank : '—'}</div><div className="lab"><Medal />学生榜排名</div></div>
         </div>
       </Card>
 
       {/* Heatmap */}
       <Card className="mb-16">
-        <CardHeader title={`过去一年提交 ${(stats?.yearlySubmissions ?? 0).toLocaleString()} 次`} icon={<Activity style={{ color: 'var(--brand)' }} />} action={<Badge tone="gray"><Flame style={{ color: 'var(--tle)' }} />当前连续 {stats?.currentStreak ?? 0} 天</Badge>} />
+        <CardHeader title={`过去一年提交 ${stats?.yearlySubmissions?.toLocaleString() ?? '—'} 次`} icon={<Activity style={{ color: 'var(--brand)' }} />} action={<Badge tone="gray"><Flame style={{ color: 'var(--tle)' }} />当前连续 {stats?.currentStreak ?? '—'} 天</Badge>} />
         <div className="card-bd">
-          <Heatmap
-            points={heatmapPoints}
-            totalLabel={`活跃 ${stats?.activeDaysPastYear ?? 0} 天 · 全年提交峰值 ${stats?.peakDailySubmissionsPastYear ?? 0} 次/日`}
-          />
+          {heatmapPoints === undefined ? <Skeleton layout="text" /> : heatmapPoints === null
+              ? <EmptyState title="提交热力图加载失败" tone="warn" />
+              : <Heatmap points={heatmapPoints}
+            totalLabel={`活跃 ${stats?.activeDaysPastYear ?? '—'} 天 · 全年提交峰值 ${stats?.peakDailySubmissionsPastYear ?? '—'} 次/日`}
+          />}
         </div>
       </Card>
 

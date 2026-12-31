@@ -146,11 +146,7 @@ public class CourseController {
                                                                 @RequestParam("ids") String ids) {
         List<Long> idList = Arrays.stream(ids.split(","))
                 .map(String::trim).filter(s -> !s.isEmpty()).map(Long::parseLong).toList();
-        Map<String, CourseStatsView> map = new LinkedHashMap<>();
-        for (Long id : idList) {
-            map.put(String.valueOf(id), assignmentService.courseStats(me, id));
-        }
-        return ApiResponse.ok(map);
+        return ApiResponse.ok(assignmentService.courseStatsBatch(me, idList));
     }
 
     /** 我的课程聚合统计（学生端「我的课程」主页 KPI）：全部成员课程的跨课程聚合 */

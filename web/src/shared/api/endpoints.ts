@@ -291,7 +291,7 @@ export const api = {
     http.post<AckView | Submission>('/api/submissions', { problemId: normalizeProblemIdLike(problemId), contextType, contextId, language, code, answer, requestId }),
   listSubmissions: (filter: SubmissionFilter = {}, signal?: AbortSignal) =>
     http.getEnvelope<Submission[]>('/api/submissions', filter, signal),
-  getSubmissionSummary: (scope: 'all' | 'public' | 'contest' | 'homework' = 'public', userId?: string) =>
+  getSubmissionSummary: (scope: 'all' | 'public' | 'contest' | 'homework' | 'exam' | 'practice' = 'public', userId?: string) =>
     http.get<SubmissionSummary>('/api/submissions/summary', { scope, userId }),
   getSubmission: (id: string, signal?: AbortSignal) => http.get<Submission>(`/api/submissions/${id}`, undefined, signal),
   getSubmissionCode: (id: string) => http.get<string>(`/api/submissions/${id}/code`),

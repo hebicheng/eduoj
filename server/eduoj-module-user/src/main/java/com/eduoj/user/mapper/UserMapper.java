@@ -6,7 +6,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -23,7 +23,7 @@ public interface UserMapper extends BaseMapper<UserEntity> {
 
     /** 某时间点之后注册的人数（页头"今日新增"） */
     @Select("SELECT COUNT(*) FROM users WHERE registered_at >= #{since}")
-    Long countRegisteredSince(@Param("since") LocalDateTime since);
+    Long countRegisteredSince(@Param("since") OffsetDateTime since);
 
     /** 待审核用户数（页头"待审核"） */
     @Select("SELECT COUNT(*) FROM users WHERE status = 'pending'")
