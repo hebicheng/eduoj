@@ -48,7 +48,6 @@ import type { Capability, NavItem, Role, Toast, User } from '../types';
 import { hasCapability } from '../auth';
 import { navigate } from '../lib/router';
 import { SiteBrand } from './SiteBrand';
-import { useSiteInfo } from '../lib/useSiteInfo';
 import { AccountMenu } from './AccountMenu';
 import { api, type AppNotification } from '../api';
 import { AnnouncementDetailModal, type AnnouncementListItem } from '../components/AnnouncementList';
@@ -474,8 +473,6 @@ export function AppShell({
   const pendingRoute = useContext(PendingRoute);
   const switching = pendingRoute !== null;
   const navProps = { user: shellUser, route: (pendingRoute ?? route).split('?')[0] };
-  // 站点公开信息：菜单栏站名 / Logo（useSiteInfo 从系统设置读取；保存后经事件即时刷新）
-  const siteInfo = useSiteInfo();
   // 移动端抽屉打开时锁定 body 滚动
   useEffect(() => {
     if (!navOpen) return;
@@ -593,7 +590,7 @@ export function AppShell({
     <div className={`app${fullscreen ? ' app-fullscreen' : ''}${navOpen ? ' nav-open' : ''}`}>
       {fullscreen ? null : (
         <aside className="sidebar" onClick={() => setNavOpen(false)}>
-          <SiteBrand site={siteInfo} />
+          <SiteBrand />
           <div className="nav-scroll">
             <NavGroup {...navProps} label="学习" items={user ? studentNav : anonymousStudentNav} allowAnonymous={!user} />
             {user ? <NavGroup {...navProps} label="活动管理" items={activitySuperNav} roles={['admin', 'super']} /> : null}

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { DEFAULT_SITE_MARK, fitBrandFontSize, splitBrand } from '../lib/siteBrand';
-import type { PublicSiteInfo } from '../types';
+import { useSiteInfo } from '../lib/useSiteInfo';
 import { AppLink } from './AppLink';
 
 export function SiteMark({ logoUrl, size = 30 }: { logoUrl?: string; size?: number }) {
@@ -49,7 +49,8 @@ function BrandName({ name }: { name: string }) {
   );
 }
 
-export function SiteBrand({ site }: { site: PublicSiteInfo | null | undefined }) {
+export function SiteBrand() {
+  const site = useSiteInfo();
   const name = site?.siteName?.trim() || 'EduOJ';
   return (
     <AppLink className="brand" href="/" aria-label={site === undefined ? '首页' : name}>

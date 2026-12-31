@@ -23,7 +23,7 @@ import { hasCapability } from '../shared/auth';
 import { currentAppRoute, hasPendingLeave, isKnownRoute, navigate, notifyRouteBlocked } from '../shared/lib/router';
 import { DEFAULT_SITE_MARK } from '../shared/lib/siteBrand';
 import { SiteBrand, SiteMark } from '../shared/ui/SiteBrand';
-import { useSiteInfo } from '../shared/lib/useSiteInfo';
+import { SiteInfoContext, useSiteInfo, useSiteInfoSource } from '../shared/lib/useSiteInfo';
 import { displayName } from '../shared/lib/userIdentity';
 import type { Capability, PublicSiteInfo, Role, Toast, User } from '../shared/types';
 import { parseProblemEditorRoute } from '../features/problems/editorRoutes';
@@ -84,6 +84,7 @@ type PageMeta = { title: string; crumb: string; capability?: Capability };
 const AUTH_REDIRECT_KEY = 'auth_redirect_after_login';
 
 export function App() {
+  const site = useSiteInfoSource();
   const [route, setRoute] = useState(currentAppRoute);
   const [switching, startSwitch] = useTransition();
   const lastRoute = useRef(route);
@@ -124,10 +125,12 @@ export function App() {
   // 查询参数同步（筛选、分页等）不锁定当前输入框。
   const pending = switching && route.split('?')[0] !== currentAppRoute().split('?')[0];
   return (
-    <PendingRoute.Provider value={pending ? currentAppRoute() : null}>
-      <RoutedApp route={route} />
-      {pending && <PageLoading bar />}
-    </PendingRoute.Provider>
+    <SiteInfoContext.Provider value={site}>
+      <PendingRoute.Provider value={pending ? currentAppRoute() : null}>
+        <RoutedApp route={route} />
+        {pending && <PageLoading bar />}
+      </PendingRoute.Provider>
+    </SiteInfoContext.Provider>
   );
 }
 
@@ -727,7 +730,7 @@ function LoginPage({ onLogin, toast, site }: {
     <div className="login-page">
       <div className="login-card">
         <section className="login-intro">
-          <SiteBrand site={site} />
+          <SiteBrand />
           <h1>{site?.subtitle?.trim() || '在线评测与教学一体化平台'}</h1>
           <p>从公开刷题、课程作业、比赛训练到教学统计，统一账号和统一权限边界。</p>
         </section>

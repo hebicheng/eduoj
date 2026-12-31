@@ -17,7 +17,7 @@ function AuthShell({ children }: { children: React.ReactNode }) {
     <div className="login-page">
       <div className="login-card">
         <section className="login-intro">
-          <SiteBrand site={siteInfo} />
+          <SiteBrand />
           <h1>{siteInfo?.subtitle?.trim() || '在线评测与教学一体化平台'}</h1>
           <p>从公开刷题、课程作业、比赛训练到教学统计，统一账号和统一权限边界。</p>
         </section>

@@ -1,7 +1,6 @@
 import { AppLink } from '../../../shared/ui/AppLink';
-import { useEffect, useState } from 'react';
+import { SiteBrand } from '../../../shared/ui/SiteBrand';
 import {
-  Braces,
   ChevronLeft,
   ChevronRight,
   List,
@@ -9,8 +8,6 @@ import {
 } from 'lucide-react';
 import type { Problem, ProblemSolveEnvelope, User } from '../../../shared/types';
 import { navigate } from '../../../shared/lib/router';
-import { splitBrand } from '../../../shared/lib/siteBrand';
-import { useSiteInfo } from '../../../shared/lib/useSiteInfo';
 import { Avatar, Badge } from '../../../shared/ui';
 import { FavoriteButton } from '../../../shared/components/FavoriteButton';
 import { displayName } from '../../../shared/lib/userIdentity';
@@ -44,8 +41,6 @@ export function ProblemNavBar(props: {
   const { user, problem, problemNo, solveMode, contextId, courseId, solved, tried = false, submitted = false, hasHiddenSubmission = false, envelope, contextNow, contestPhase, examMode = false, toast } = props;
   const topContext = getProblemTopContext(solveMode, contextId, envelope?.context, contextNow, contestPhase);
   const TopIcon = topContext?.icon ?? null;
-  const siteInfo = useSiteInfo();
-  const brandParts = splitBrand(siteInfo?.siteName?.trim() || 'EduOJ');
 
   // 优先使用 envelope.navigation 的真实相邻题 ID（阶段 0 已打通）
   const prevId = envelope?.navigation?.prevProblemId;
@@ -54,7 +49,7 @@ export function ProblemNavBar(props: {
 
   return (
     <nav className="pnav">
-      {!examMode ? <><AppLink className="home" href="/"><span className="mark">{siteInfo?.logoUrl ? <img src={siteInfo.logoUrl} alt="logo" /> : <Braces />}</span>{siteInfo === undefined ? <span className="brand-skeleton" aria-hidden /> : <span className="name">{brandParts.accent ? <><span>{brandParts.prefix}</span><span>{brandParts.accent}</span></> : brandParts.prefix}</span>}</AppLink><div className="sep" /></> : null}
+      {!examMode && <><SiteBrand /><div className="sep" /></>}
       <div className="pswitch">
         <button className="btn btn-icon btn-sm btn-ghost" title="上一题" disabled={!prevId} onClick={() => { if (prevId) navigate(problemHref(solveMode, prevId, contextId, courseId)); }}><ChevronLeft /></button>
         {!examMode ? <AppLink href={listHref} className="btn btn-icon btn-sm btn-ghost" title="题目列表"><List /></AppLink> : null}

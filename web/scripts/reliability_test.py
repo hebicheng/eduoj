@@ -187,7 +187,7 @@ class Reliability(unittest.TestCase):
         p = self.p
         site = {"siteName": "SICNU OJ", "logoUrl": "", "faviconUrl": "", "openRegister": True}
         p.route("**/api/system/public", lambda r: r.fulfill(json={"data": site}))
-        for path in ["/problems", "/login", "/register", "/forgot-password"]:
+        for path in ["/problems", "/problems/1001", "/login", "/register", "/forgot-password"]:
             with self.subTest(path=path):
                 self.visit(path, login=False)
                 home = p.get_by_role("link", name="SICNU OJ", exact=True)
@@ -202,6 +202,57 @@ class Reliability(unittest.TestCase):
         mark = p.locator(".maintenance-card .site-mark")
         self.assertEqual(mark.bounding_box()["width"], 52)
         self.assertEqual(mark.get_attribute("src"), p.locator('link[rel=icon]').get_attribute("href"))
+
+    def test_solve_shares_brand_with_sidebar(self):
+        p = self.p
+        site = {"siteName": "SICNU OJ"}
+        requests = []
+        def public_site(r):
+            requests.append(r.request.url)
+            r.fulfill(json={"data": site})
+        p.route("**/api/system/public", public_site)
+        self.visit("/problems")
+        sidebar = p.locator(".sidebar a.brand")
+        wordmark = sidebar.locator(".site-wordmark").evaluate("e => e.outerHTML")
+        icon = sidebar.locator(".site-mark").get_attribute("src")
+        pending = []
+        p.route("**/api/problems/1001/solve*", lambda r: pending.append(r))
+        with p.expect_request("**/api/problems/1001/solve*"):
+            p.locator(".problem-table a.title").first.click()
+        brand = p.locator(".pnav a.brand")
+        self.assertEqual(brand.locator(".site-wordmark").evaluate("e => e.outerHTML"), wordmark)
+        pending.pop().fulfill(json={"data": dict(solve, problem=dict(problem, type="blank"))})
+        p.locator(".blank-answer-editor").wait_for()
+        self.assertEqual(brand.locator(".site-mark").get_attribute("src"), icon)
+        self.assertEqual(len(requests), 1)
+        p.set_viewport_size({"width": 390, "height": 844})
+        self.assertTrue(brand.locator(".site-wordmark").is_visible())
+        self.assertTrue(p.locator(".pnav").evaluate("e => e.scrollWidth <= e.clientWidth"))
+        p.route("**/logo.svg", lambda r: r.fulfill(path=dist / "favicon.svg"))
+        site.update(siteName="课程 OJ", logoUrl="/logo.svg")
+        p.evaluate("window.dispatchEvent(new Event('eduoj:site-changed'))")
+        brand.locator('.site-mark[src="/logo.svg"]').wait_for()
+        self.assertEqual(brand.locator(".name").text_content(), site["siteName"])
+        p.get_by_title("题目列表", exact=True).click()
+        self.assertEqual(sidebar.locator(".name").text_content(), site["siteName"])
+        self.assertEqual(sidebar.locator(".site-mark").get_attribute("src"), "/logo.svg")
+        self.assertEqual(len(requests), 2)
+
+    def test_solve_exam_has_no_home_link(self):
+        p = self.p
+        pending = []
+        p.route("**/api/problems/1001/solve*", lambda r: pending.append(r))
+        p.add_init_script("localStorage.setItem('eduoj_token','test-only')")
+        with p.expect_request("**/api/problems/1001/solve*"):
+            p.goto("https://oj.test/courses/401/exam/402/problems/1001", wait_until="domcontentloaded")
+        p.locator(".pnav").wait_for()
+        self.assertEqual(p.locator(".pnav a").count(), 0)
+        data = dict(solve, problem=dict(problem, type="blank"),
+                    context={"examMode": True, "activityId": "403", "contextTitle": "考试"},
+                    policy={"contestRunKind": "admin_test", "canSubmit": True})
+        pending.pop().fulfill(json={"data": data})
+        p.locator(".exam-pnav").wait_for()
+        self.assertEqual(p.locator(".pnav a").count(), 0)
 
     def test_site_brand_custom_settings(self):
         p = self.p
